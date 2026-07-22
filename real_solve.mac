@@ -1,0 +1,25 @@
+load("/home/serge/src/diophantine/linear_algebra_solver.wxm");
+display2d : false;
+
+print("==========================================");
+print("MAXIMA QUADRATIC DIOPHANTINE SOLVER");
+print("Equation: 3*x^2 - 17*y^2 = 19");
+print("==========================================");
+print("");
+
+/* Define the equation */
+eqn : 3*x^2 - 17*y^2 - 19;
+
+/* Call the solver */
+report : solve_form(eqn, x, y);
+
+/* Display results */
+print("SOLVER RESULTS:");
+print("Classification:", report[1]);
+print("Number of solutions:", length(report[2]));
+
+if length(report[2]) > 0 then (
+  print("First solutions:");
+  for i:1 thru min(10, length(report[2])) do
+    print("  ", report[2][i])
+);

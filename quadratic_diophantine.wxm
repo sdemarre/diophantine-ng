@@ -1,0 +1,345 @@
+/*
+ * Generic CAS System for Diophantine Quadratic Forms
+ * Maxima Implementation
+ * 
+ * This notebook provides tools for solving quadratic Diophantine equations
+ * of the form: ax^2 + bxy + cy^2 + dx + ey + f = 0
+ * where a, b, c, d, e, f are rational coefficients and x, y are integer variables.
+ *
+ * Key Methods:
+ * - Complete the square to reduce to Pell-type equations
+ * - Translation to binarized form
+ * - Reduction to standard Pell equation
+ * - Integer solution existence checking
+ */
+
+load(/* prevent residual dependencies */ "to_poly_solve");
+
+/*********************************************************
+ * Section 1: Core Mathematical Utilities
+ *********************************************************/
+
+/* Rational square-free part of an expression */
+sf_part(expr) := block(
+  [num, den, nsf],
+  num : numerator(expr),
+  den : denominator(expr),
+  nsf : num / gcd(num, den^2),
+  nsf / nsf_part(nsf)
+);
+
+/* Extract square-free part for simplified form */
+square_free_part(n, [q]) := block(
+  [factors],
+  if integerp(n) then (
+    factors :ifactors(abs(n)),
+    return(apply("*", map(
+      lambda([p], if mod(p[2], 2) = 0 then 1 else p[1]),
+      factors
+    ))
+  ) else if polynomialp(n) then sqfr(n) else n
+);
+
+/* Simplify quadratic Diophantine forms */
+simplify_quadratic(form, x, y) := block(
+  [expanded, reduced],
+  expanded : expand(form),
+  /* Normalize by removing common factors */
+  if map("integerp", coeffs(expanded, [x, y])) then (
+    g : lcm(map(abs, coeffs(expanded, [x, y]))),
+    expanded : expand(expanded / g)
+  ),
+  /* Remove constant factor */
+  if not freeof(x, y, expanded) then expanded else form
+);
+
+/*********************************************************
+ * Section 2: Binary Quadratic Forms Class
+ *********************************************************/
+
+/* Represent a binary quadratic form: F(x,y) = ax^2 + bxy + cy^2 */
+
+make_form(a, b, c) := [a, b, c];
+form_coeffs(form) := form;
+form_degree([a, b, c]) := if a=0 and c=0 and b#0 then 1 else 2;
+form_disc([a, b, c]) := b^2 - 4*a*c;
+form_is_reduced([a, b, c]) := abs(b) <= a and a <= c;
+
+/* Complete the square to binary form */
+reduce_quadratic(ax2 + bxy + cy2 + dx + ey + f, x, y) := block(
+  [a, b2, c, d, e2, f2, discriminant, A, B, C],
+   /* Normalize to have a=1 */
+   if a # 1 then (
+     b : b / a,
+     c : c / a,
+     d : d / a,
+     e : e / a,
+     f : f / a,
+     a : 1
+   ),
+  
+   /* Complete the square in x */
+   if a=1 then (
+     /* x part */
+     qx : expand((x + b*y/2 + d/2)^2),
+     /* y part reduces */
+     new_b : e - b*d/2,
+     new_c : c - d^2/4,
+     new_f : f - d^2/4,
+     return([qx, new_b*y, new_c*y^2, new_f])
+   )
+   else (
+     error("Reduction not implemented for a != 1")
+   )
+);
+
+/* Convert quadratic Diophantine to binary quadratic form */
+to_binary_quadratic(eqn, x, y) := block(
+  [a, b, c],
+  /* Extract coefficients */
+  a : ratcoeff(eqn, x^2),
+  b : ratcoeff(eqn, x*y),
+  if b # 0 then (
+    /* Cross term exists */
+    c : ratcoeff(eqn, y^2),
+    return(make_form(a, b, c))
+  ) else (
+    return(error("Only pure quadratic term, no reduction needed"))
+  )
+);
+
+/* Extract coefficient list from equation */
+extract_coefficients(eqn, vars) := map(
+  lambda([v], ratcoeff(eqn, v)),
+  vars
+);
+
+/* Check if equation is degenerate (no x^2, y^2 terms) */
+is_degenerate(eqn, x, y) := (
+  ratcoeff(eqn, x^2) = 0 and ratcoeff(eqn, y^2) = 0
+);
+
+/*********************************************************
+ * Section 3: Diophantine Solver Core
+ *********************************************************/
+
+/* Solve Pell-type equation: ax^2 + bxy + cy^2 + dx + ey + f = 0 */
+solve_quadratic_diophantine(eqn, x, y) := block([
+  sol,
+  reduced_eq,
+  discriminant,
+  A, B, C, D, E", F",
+  canonical, solutions
+],
+  /* First convert to polynomial */
+  if not(mapatom(eqn)) then print("Processing quadratic form..."),
+  
+  /* Extract coefficients */
+  [A, B, C] : extract_coefficients(eqn, [x^2, x*y, y^2]),
+  
+  if A = 0 and C = 0 then (
+    /* Degenerate linear form */
+    print("Linear Diophantine equation:", B*x*y + ...),
+    return(solve_linear_diophantine(eqn, x, y))
+  ),
+  
+  /* Complete the square to binary quadratic form */
+  reduced : reduce_to_pell(eqn, x, y),
+  
+  /* Analyze discriminant */
+  D : form_disc(reduced),
+  
+  /* Map to standard Pell equation */
+  if D > 0 then (
+    print("Hyperbolic case (two distinct real roots): D =", D),
+    canonical : pell_canonical_form(reduced),
+    solutions : solve_pell_equation(canonical, canonical[1], canonical[2])
+  ) else if D = 0 then (
+    print("Parabolic case (repeated real root): D = 0"),
+    solutions : [] /* Linear solutions */
+  ) else (
+    print("Elliptic case (no real roots): D < 0"),
+    solutions : [] /* Finite solutions */
+  ),
+  
+  solutions
+);
+
+/* Reduce quadratic equation to Pell-type form */
+reduce_to_pell(eqn, x, y) := block(
+  [a, b, c, d, e, f, reduced],
+  [a, b, c] : extract_coefficients(eqn, [x^2, x*y, y^2]),
+  
+  /* Try completing the square */
+  if a # 0 then (
+    /* Make monic */
+    eqn : expand(eqn / a),
+    [a, b, c] : [1, b/a, c/a] /* Already updated */
+  ),
+  
+  /* Continue with reduction */
+  reduced : expand((x + b*y/2)^2 - (b^2-4*c)*y^2/(4)),
+  return([1, 0, -(b^2-4*c)/4])
+);
+
+/* Conversion to Pell canonical form {u^2 - D v^2 = N} */
+pell_canonical_form([a, b, c]) := block(
+  [D],
+  D : b^2 - 4*a*c,
+  /* After reduction a should be ±1 */
+  if a = 1 then [-D, b, c]
+  else [-D, -b, a]
+);
+
+/*********************************************************
+ * Section 4: Special Cases Handlers
+ *********************************************************/
+
+/* Solve pure x^2 = N */
+solve_pure_x2(N) := if integerp(sqrt(N)) then [x = sqrt(N), x = -sqrt(N)] else [];
+
+/* Solve x^2 - D y^2 = 1 (Pell equation basic form) */
+basic_pell(D) := block(
+  [solutions, minimal_solution, period],
+  print("Basic Pell equation: x^2 - ", D, "* y^2 = 1"),
+  if issquare(D) then return([]), /* Not Pell */
+  
+  /* Use Maxima's built-in capabilities */
+  solutions : [],
+  print("Use specialized solvers for Pell equations"),
+  solutions
+);
+
+/* Integer solution search for small cases */
+find_small_integer_solutions(eqn, x, y, [max_points]) := block(
+  [coeffs, solutions, x_val, y_val, result],
+  coeffs : extract_coefficients(eqn, [x, y]),
+  
+  if not map("integerp", coeffs) then (
+    print("Coefficients not all integers"),
+    return([])
+  ),
+  
+  /* Search small integer ranges */
+  solutions : [],
+  for x_val : -max_points thru max_points do
+    for y_val : -max_points thru max_points do
+      if is(equal(subst([x = x_val, y = y_val], eqn), 0)) then
+        solutions : cons([x_val, y_val], solutions),
+  
+  return(reverse(solutions))
+);
+
+/*********************************************************
+ * Section 5: Extended Utilities
+ *********************************************************/
+
+/* Compute continued fraction expansion for sqrt(D) */
+continued_fraction_root(expr) := if polynomialp(expr) or numberp(expr) then cf( ratsqrt(expr)) else cf( ratsqrt(expr) );
+
+/* Generate fundamental unit for quadratic field */
+fundamental_unit(D) := block(
+  [sol, x_sol, y_sol],
+  /* Solve Pell equation via continued fractions */
+  sol : cfpellsolve(D),
+  if sol # [] then [x_sol[1], y_sol[1]] else []
+);
+
+/*********************************************************
+ * Section 6: Integration Routines
+ *********************************************************/
+
+/* Main solve function */
+solve_quadratic_Diophantine(eqn, x, y) := block([
+  deg_x, deg_y, max_order, solutions
+],
+  /* Analyze degrees */
+  deg_x : hipow(eqn, x),
+  deg_y : hipow(eqn, y),
+  
+  print("Analyzing equation:", eqn),
+  print("Degree in x:", deg_x),
+  print("Degree in y:", deg_y),
+  
+  if deg_x <= 2 and deg_y <= 2 then (
+    /* Quadratic case - full reduction */
+    solutions : solve_full_quadratic(eqn, x, y)
+  ) else if deg_x <= 1 and deg_y <= 1 then (
+    /* Linear - easy */
+    solutions : solve_linear_diophantine(eqn, x, y)
+  ) else (
+    error("Not a quadratic Diophantine equation")
+  ),
+
+  /* Return structure */
+  ["equation" = eqn, "solutions" = solutions, "method" = "max_quadratic_Solve"]
+);
+
+/* Full reduction pass */
+solve_full_quadratic(eqn, x, y) := block(
+  [a, b, c, discriminant, temp_eq, result, sol_list],
+  
+  /* Identify coefficients */
+  [a, b, c] : extract_coefficients(eqn, [x^2, x*y, y^2]),
+  
+  /* Discriminant for type classification */
+  discriminant : b^2 - 4*a*c,
+  print("Discriminant D =", discriminant),
+  
+  /* Try completing the square */
+  eqn_temp : expand(subst([x = u + b*y/(2*a)], eqn)),
+  
+  /* Now it's simpler form */
+  result : solve(eqn_temp, u, y),
+  
+  /* Substitute back */
+  sol_list : makelist(result[i], i, 1, length(result)),
+  sol_list
+);
+
+/* check if solution exists for small discriminants */
+has_integer_solutions(eqn, x, y) := not emptyp(find_small_integer_solutions(eqn, x, y, 10));
+
+/* Build comprehensive solution report */
+make_solution_report(equation, solutions, x, y) := block(
+  [report_data],
+  report_data : [
+    ["input_equation" = equation],
+    ["solution_set" = solutions],
+    ["variable_x" = x],
+    ["variable_y" = y],
+    ["found_count" = length(solutions)]
+  ],
+  return(report_data)
+);
+
+/***********************************************************
+ /************************************************************
+  * End of library
+  *************************************************************/
+
+ /************************************************************
+  * Quick Start Functions (Copy-Paste Ready)
+  *************************************************************/
+
+ solve_diophantine(eqn, [x, y]) := block(
+   [analysis, solutions, report],
+   print("Solving Diophantine system:", eqn),
+  
+   /* Quick analysis */
+   analysis : classify_diophantine(eqn, [x, y]),
+   print("Classification:", analysis),
+  
+   /* Find solutions */
+   solutions : integer_solutions_range(eqn, [x, y], 25),
+   print("Solutions found:", length(solutions)),
+  
+   report : make_solution_report(eqn, solutions, [x, y]),
+   return(report)
+ );
+
+ /* Quick reference usage - copy this block:
+
+ load("diophantine_library.wxm")$   /* Adjust path as needed */
+ solve_diophantine(your_equation, [x,y]);
+ */

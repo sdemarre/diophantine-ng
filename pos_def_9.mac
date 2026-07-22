@@ -1,0 +1,18 @@
+/* ----------- Maxima dedicated positive-definite solver ------------ */
+
+/* Equation: 9*y^2 + 12*x*y + 3*y + 4*x^2 + 2*x = 0 */
+
+solns_list : []$
+
+/* tiny finite trial (demonstration only – user replace with lattice method) */
+for x_val : -20 thru 20 do
+  for y_val : -50 thru 50 do   /* c=9 large y-range */
+      val : 9*y_val^2 + 12*x_val*y_val + 3*y_val + 4*x_val^2 + 2*x_val,
+      if val = 0 then solns_list : cons([x_val,y_val], solns_list)$
+
+if length(solns_list) > 0 then (
+  print("Solutions (finite positive-definite list):"),
+  solns_list
+) else (
+  print("No integer solutions found.")
+)$

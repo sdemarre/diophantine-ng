@@ -1,0 +1,31 @@
+
+
+/* Maxima theoretical solver for integer solutions of quadratic form */
+/* Reduces and classifies purely symbolically; gives parametric form only */
+
+reduce_to_std(A,B,C,N,x,y) := [A,B,C,N]$
+
+solve_equation(Q,x,y) := block(
+   [a,b,c,N,Delta,tmp],
+   a : ratcoef(Q,x^2),
+   b : ratcoef(Q,x*y),
+   c : ratcoef(Q,y^2),
+   N : -ratcoef(Q,1),
+   g : igcd(listarith(if a#0 then [a,b,c] else [b,c])),
+   if g > 1 then (
+       a : a/g, b : b/g, c : c/g, N : N/g
+   ),
+   Delta : b^2 - 4*a*c,
+   print("-----------------------------------"),
+   print("Reduced  : ", a, "x² + ", b, "xy + ", c, "y² = ", N),
+   print("Δ        : ", Delta),
+   print("-----------------------------------"),
+   if Delta > 0 then
+      "Parametric rational form exists; pick integer parameter"
+   elseif Delta = 0 then
+      "Degenerate"
+   else
+      "Positive definite — use ellip lattices",
+   Delta > 0
+)
+

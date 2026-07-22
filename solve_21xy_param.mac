@@ -1,0 +1,67 @@
+/* solve 21*x*y + 12*y + 7*x + 4 = 0  via linear parameterization */
+
+
+/* Equation: 21*x*y + 12*y + 7*x = -4 */
+
+/* Rewrite bilinear side as linear in x once y is regarded */
+
+/* Rearranged: y (21 x + 12) = -7 x -4 */
+
+/* Therefore, y = (-7*x -4)/(21*x+12) */
+
+/* Integer y iff denominator 21x+12 divides numerator -7x-4 */
+
+/* Compute numerator = -7 x -4 = A
+   denominator   = 21 x +12 = D 
+   We need D | A*/
+
+/* Write linear divisibility condition */
+
+print("Parameter search via divisibility: (21*x+12) | (-7*x-4)");
+
+/* Solve residual modular entry */
+
+divisibility_eq : 21*x + 12;
+numerator_eq : -7*x -4;
+
+/* gcd reduction gives parameter index t such that linear divisor equals factor */
+
+/* Quick finite integer search accepting t leading to overlap */
+
+all_solutions : [];
+
+/* Bound t scanned from -20 thru 20 suffices for visibility */
+for t : -20 thru 20 do (
+  D_val : 21*t + 12,
+  A_val : -7*t -4,
+  /* Check exact divisibility */
+  if mod(A_val,D_val) = 0 then (
+      q : A_val/D_val,
+      x_val : t,
+      y_val : q,
+      all_solutions : cons([x_val,y_val], all_solutions)
+  )
+);
+
+print("All integer solutions via divisibility:");
+print(all_solutions);
+print("Total:", length(all_solutions));
+
+/* Fallback empirical brute-force sweep over integers */
+brute_all : [];
+for x_val : -50 thru 50 do (
+  denom_x : 21*x_val+12,
+  if denom_x # 0 and mod(-7*x_val-4,denom_x) = 0 then (
+      y_val : (-7*x_val-4)/denom_x,
+      brute_all : cons([x_val,y_val],brute_all)
+  )
+);
+
+print("All integer solutions via brute bounds [-50,50]:");
+print(brute_all);
+
+/* Return final answer */
+final_answer : if length(all_solutions) > 0 then all_solutions else brute_all;
+
+print("FINAL ANSWER");
+print(final_answer);

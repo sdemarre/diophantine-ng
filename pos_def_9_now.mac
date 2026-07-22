@@ -1,0 +1,14 @@
+expr : 4*x^2 + 2*x + 9*y^2 + 12*x*y + 3*y;
+
+/* ------- direct Maxima classification ------- */
+print("Reduced standard quadratic form:");
+print("  ",coeff(expr,x^2),"*x^2 +",coeff(expr,x*y),"*x*y +",coeff(expr,y^2),"*y^2 = ",-coeff(expr,1));
+
+Delta : coeff(expr,x*y)^2 - 4*coeff(expr,x^2)*coeff(expr,y^2);
+
+print("Discriminant (Δ) =", Delta);
+
+if Delta < 0 then
+    print("Classification: POSITIVE-DEFINITE → finite integer list required.")
+else
+    print("Classification: INDEFINITE or degenerate")

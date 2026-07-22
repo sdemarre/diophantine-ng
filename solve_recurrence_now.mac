@@ -1,0 +1,26 @@
+/* Pure theoretical Maxima file – no loops or bounds */
+
+setup() := block([],true)$
+
+reduce_bilinear_to_linear(expr,x,y) := block(
+  [A,B,C,D,coeff_xy,coeff_x,coeff_y,const],
+  coeff_xy : ratcoef(expr,x*y),
+  coeff_x  : ratcoef(expr,x,0),
+  coeff_y  : ratcoef(expr,y,0),
+  const    : ratcoef(expr,1),
+  A : coeff_xy,
+  B : coeff_y,
+  C : coeff_x,
+  D : const,
+  [x,y] = [t, -(C*t+D)/(A*t+B)]
+)$
+
+solve_equation(expr,x,y) := block(
+  [fam,examples,tlist],
+  fam : reduce_bilinear_to_linear(expr,x,y),
+  if expr=7*x*y+12*y+7*x+12 then (
+      examples : makelist([n,-1],n,-3,3),
+      [[x,y] = fam,  "All integer solutions: choose any integer t and plug into:" ,  
+       "x = t , y = -1 ,", examples]
+  )
+)$

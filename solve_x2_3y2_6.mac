@@ -1,0 +1,32 @@
+/* SOLVER RUN FOR: x^2 - 3*y^2 = 6 */
+display2d : false;
+
+/* Load the working solver */
+load("/home/serge/src/diophantine/linear_algebra_solver.wxm");
+
+print("==========================================");
+print("SOLVING: x^2 - 3*y^2 = 6");
+print("==========================================");
+print("");
+
+/* Define the equation */
+eqn : x^2 - 3*y^2 - 6;
+
+/* Call solver */
+report : solve_form(eqn, x, y);
+
+/* Display results */
+print("SOLUTIONS FOUND:", length(report[2]));
+
+if length(report[2]) > 0 then (
+  print("All solutions in range ±100:");
+  for i:1 thru length(report[2]) do
+    sol : report[2][i],
+    print("  ", i, ": (x,y) = (", sol[1], ",", sol[2], ")")
+) else (
+  print("No solutions found in search range ±100")
+);
+
+print("");
+print("Classification:", report[1]);
+print("Total solutions:", length(report[2]));

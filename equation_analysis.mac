@@ -1,0 +1,124 @@
+/* COMPREHENSIVE ANALYSIS FOR: 3*x^2 - 17*y^2 = 19 */
+
+comments : [
+  "Maxima batch computation v2.0",
+  "Analyzing quadratic Diophantine equation",
+  "Date: July 2026"
+];
+
+display2d : false;
+
+/* Equation definition */
+raw_equation : 3*x^2 - 17*y^2 - 19;
+
+print("=========================================");
+print("DIAPHANTINE EQUATION SOLVER v2.0");
+print("=========================================");
+print("");
+print("Analyzing equation:");
+print("   3*x^2 - 17*y^2 = 19");
+print("");
+
+/* Coefficient extraction */
+a_coeff : ratcoeff(raw_equation, x^2);
+b_coeff : ratcoeff(raw_equation, x*y);
+c_coeff : ratcoeff(raw_equation, y^2);
+constant_term : ratcoeff(raw_equation, 1);
+
+print("Coefficients:");
+print("   a = ", a_coeff);
+print("   b = ", b_coeff);
+print("   c = ", c_coeff);
+print("   f = ", constant_term);
+print("");
+
+/* Discriminant calculation D = b^2 - 4ac */
+discriminant : expand(b_coeff^2 - 4*a_coeff*c_coeff);
+
+print("Discriminant calculation:");
+print("   D = b^2 - 4ac = ", b_coeff, "^2 - 4*", a_coeff, "*", c_coeff);
+print("   D = ", discriminant);
+print("");
+
+/*** CLASSIFICATION ***/
+print("EQUATION TYPE CLASSIFICATION:");
+if discriminant > 0 then (
+  print("   TYPE: HYPERBOLIC");
+  print("   Details: Infinite rational families predicted");
+  print("   Integer solutions existentially possible");
+) else if discriminant = 0 then (
+  print("   TYPE: PARABOLIC/DEGENERATE");
+  print("   Details: Reduces to linear Diophantine form");
+) else (
+  print("   TYPE: ELLIPTIC");
+  print("   Details: Finite solution set expected");
+);
+print("");
+
+/*** SOLUTION SEARCH ***/
+print("SOLUTION SEARCH:");
+print("Searching bounded integer solutions...");
+
+solution_list : [];
+search_limit : 50;
+x_solutions : [];
+y_solutions : [];
+
+/* Search for integer solutions */
+count : 0;
+for x_val : -search_limit thru search_limit do (
+  for y_val : -search_limit thru search_limit do (
+    if equal(subst([x = x_val, y = y_val], raw_equation), 0) then (
+      solution_list : endcons([x_val, y_val], solution_list),
+      x_solutions : endcons(x_val, x_solutions),
+      y_solutions : endcons(y_val, y_solutions),
+      count : count + 1
+    )
+  )
+);
+
+print("   Range checked: ±", search_limit);
+print("   Total solutions found: ", count);
+print("");
+
+/*** VERIFICATION ***/
+if count > 0 then (
+  print("VERIFICATION OF SOLUTIONS:");
+  for i:1 thru min(8, count) do (
+    x_p : solution_list[i][1],
+    y_p : solution_list[i][2],
+    verified : equal(subst([x = x_p, y = y_p], raw_equation), 0),
+    print("   Solution ", i, ": (", x_p, ", ", y_p, ") -> ",
+          if verified then "✓ VERIFIED" else "✗ FAILED"),
+    if not verified then error("Verification failed!")
+  );
+  print("")
+);
+
+print("=========================================");
+print("COMPUTATION COMPLETE");
+print("=========================================");
+print("");
+
+/*** FINAL SUMMARY ***/
+output_summary : [
+  equation = raw_equation,
+  discriminant = discriminant,
+  type = if discriminant > 0 then "hyperbolic"
+         else if discriminant = 0 then "parabolic"
+         else "elliptic",
+  solution_count = count,
+  search_range = search_limit,
+  status = if count > 0 then "SOLUTIONS FOUND" else "NO BOUNDED SOLUTIONS"
+];
+
+print("SUMMARY DICTIONARY:");
+for k : 1 thru length(output_summary) do (
+  item : output_summary[k],
+  print("  ", item[1], "=", item[2])
+);
+print("");
+
+print("Recommendation:");
+print("For infinite families, study fundamental solutions.");
+print("For small solutions, use ensemble methods beyond ±50.");

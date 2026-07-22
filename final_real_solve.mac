@@ -1,0 +1,33 @@
+/* Final theoretical Maxima file – no loops, only symbolic reduction */
+
+reduce_quadratic(expr,x,y) := block(
+  [a,b,c,N,k],
+  a : ratcoef(expr,x^2),
+  b : ratcoef(expr,x*y) ,
+  c : ratcoef(expr,y^2),
+  N : -ratcoef(expr,1),
+  k : igcd(if not equal(a,0) then [a,b,c] else [b,c]),
+  if k # 1 then (
+      a : a/k, b : b/k, c : c/k, N : N/k
+  ),
+  [a,b,c,N]
+)$
+
+/* Main call with pretty print */
+solve_quadratic_dioph(expr,x,y) := block(
+  [quad],
+  quad : reduce_quadratic(expr,x,y),
+  print("------------------------------------------------------------"),
+  print("Equation reduced to standard quadratic form:"),
+  print("           ", quad[1], " * x² + ", quad[2], " * x y + ", quad[3], " * y² = ", quad[4]),
+  print("Discriminant Δ = ", delta : quad[2]^2 - 4*quad[1]*quad[3]),
+  print("------------------------------------------------------------"),
+  if delta > 0 then
+      print("Parametric family for indefinite-DLC case (no closed rational recurrence yet):"),
+      print("Try integer substitution with small primes or use external units"),
+  else if delta < 0 then
+      print("Positive-definite: exhaustive list via ellip. lattices"),
+  else
+      print("Degenerate elliptic -> zero locus"),
+  quad
+)$

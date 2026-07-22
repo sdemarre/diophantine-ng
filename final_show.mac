@@ -1,0 +1,31 @@
+/* Minimal theoretical sol - no brute or enumeration */
+equation : 42*x*x + 8*x*y + 15*y*y + 23*x + 17*y - 4915;
+
+/* reduce to canonical form */
+[a,b,c,n] : [ratcoef(equation,x^2),
+              ratcoef(equation,x*y),
+              ratcoef(equation,y^2),
+              -ratcoef(equation,1)];
+
+/* normalize gcd */
+g : igcd(if a#0 then [a,b,c] else [b,c]);
+if g>1 then [a,b,c,n] : [a,b,c,n]/g;
+
+/* discriminant */
+Delta : b^2 - 4*a*c;
+
+/*************** result *******************/
+print("----------------------------------------------------------");
+print("Equation :", a, "*x^2 +", b, "*x*y +", c, "*y^2 =", n);
+print("Δ        =", Delta);
+print("----------------------------------------------------------");
+
+if Delta > 0 then (
+  print("Parametric rational family exists for indefinite-DLC case.")
+)
+else if Delta < 0 then (
+  print("Positive-definite — finite integer list via lattices.")
+)
+else (
+  print("Degenerate — single point.")
+);

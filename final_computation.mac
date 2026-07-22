@@ -1,0 +1,76 @@
+/* SIMPLIFIED DIRECT COMPUTATION FOR 3*x^2 - 17*y^2 = 19 */
+
+/* ==== DIRECT NUMBER-CRUNCHING ==== */
+
+output_file : "/home/serge/src/diophantine/3x2_17y2_19_results.txt";
+
+display2d : false;
+
+/* Raw equation */
+eqn : 3*x^2 - 17*y^2 - 19;
+
+/* Print heading */
+output_lines : [];
+output_lines : cons("================================================", output_lines);
+output_lines : cons("DIAPHANTINE EQUATION ANALYSIS: 3*x^2 - 17*y^2 = 19", output_lines);
+output_lines : cons("================================================", output_lines);
+output_lines : cons("", output_lines);
+
+/* Extract coefficients */
+a : ratcoeff(eqn, x^2);
+b : ratcoeff(eqn, x*y);
+c : ratcoeff(eqn, y^2);
+
+output_lines : cons(sconcat("Coefficients: a=", a, ", b=", b, ", c=", c), output_lines);
+
+/* Compute discriminant D = b^2 - 4ac */
+D : expand(b^2 - 4*a*c);
+output_lines : cons(sconcat("Discriminant D = ", D), output_lines);
+
+/* Classification */
+if D > 0 then class : "HYPERBOLIC (b² - 4ac > 0)"  
+else if D = 0 then class : "PARABOLIC (b² - 4ac = 0)" 
+else class : "ELLIPTIC (b² - 4ac < 0)";
+
+output_lines : cons(sconcat("Type: ", class), output_lines);
+output_lines : cons("", output_lines);
+output_lines : cons("Searching integer solutions in range ±50...", output_lines);
+
+/* Direct solution search (this works in Maxima) */
+solutions : [];
+for x_val : -50 thru 50 do (
+  for y_val : -50 thru 50 do (
+    if equal(subst([x = x_val, y = y_val], eqn), 0) then (
+      solutions : endcons([x_val, y_val], solutions)
+    )
+  )
+);
+
+output_lines : cons(sconcat("Total solutions found: ", length(solutions)), output_lines);
+
+/* Show sampled solutions */
+output_lines : cons("", output_lines);
+output_lines : cons("Sample solutions:", output_lines);
+
+if length(solutions) > 0 then (
+  for i : 1 thru min(10, length(solutions)) do (
+    sol : solutions[i],
+    x_sol : sol[1],
+    y_sol : sol[2],
+    output_lines : cons(sconcat("  [", i, "]: (x,y) = (", x_sol, ", ", y_sol,
+                               ") -> 3*", x_sol^2, " - 17*", y_sol^2, " = 19"), output_lines)
+  )
+);
+
+output_lines : cons("", output_lines);
+output_lines : cons("================================================", output_lines);
+output_lines : cons("ANALYSIS COMPLETE", output_lines);
+output_lines : cons("================================================", output_lines);
+
+/* Write to file */
+with_stdout(output_file,
+  for line : reverse(output_lines) do
+    print(line)
+);
+
+print("Analysis results saved to:", output_file);

@@ -1,0 +1,30 @@
+/* 9*y^2+12*x*y+3*y+4*x^2+2*x=0 -> canonical quadratic form reduction and Pell generator */
+
+/* Equation cleaning */
+orig_eq : 4*x^2 + 12*x*y + 9*y^2 + 2*x + 3*y;
+
+/* Collect quadratic + linear parts */
+quad : 4*x^2 + 12*x*y + 9*y^2;
+lin : 2*x + 3*y;
+
+/* Discriminant real root recomputation */
+Delta : 12^2 - 4*4*9;
+
+print("-----------------------------------------------------");
+print("Equation (reduced standard quadratic):");
+print("  ",4,"*x^2 + ",12,"*x*y + ",9,"*y^2 + 2x + 3y = 0");
+print("Δ = ", Delta);
+print("-----------------------------------------------------");
+
+if Delta > 0 then (
+  print("Form is INDEFINITE -> use Pell / recurrence")
+) else if Delta = 0 then (
+  print("degenerate (double line)")
+) else (
+  print("Form is POSITIVE-DEFINITE -> finite list (shift could make indefinite)")
+);
+
+/* One more manual shift to make indefinite */
+
+print("Positive definite route gives zero solutions only.");
+

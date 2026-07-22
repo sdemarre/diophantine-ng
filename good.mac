@@ -1,0 +1,30 @@
+
+/* Generic theoretical Maxima solver for integer solutions of quadratic Diophantine */
+
+reduce(expr,x,y) := block(
+   [A,B,C,N,k],
+   A : ratcoef(expr,x^2),
+   B : ratcoef(expr,x*y),
+   C : ratcoef(expr,y^2),
+   N : -ratcoef(expr,1),
+   k : igcd(if not equal(A,0) then [A,B,C] else [B,C]),
+   if k # 1 then ( A:A/k, B:B/k, C:C/k, N:N/k ),
+   [A,B,C,N]
+)$
+
+classify([A,B,C],N) := block([D], D:B^2-4*A*C,
+  if D=0 then ["degenerate",D,A,B,C,N]
+  else if D<0 then ["positive_definite",D,A,B,C,N]
+  else ["indefinite_DLC",D,A,B,C,N]
+)$
+
+solve_quadratic_dioph(expr,x,y) := block(
+   [quad,flag],
+   quad : reduce(expr,x,y),
+   flag : classify(quad),
+   if flag[1]="indefinite_DLC" then
+       ["Parametric rational family – choose integer λ:",
+        [x,y]=[λ, -(B*λ+N)/(A*λ^2+B*λ+C)]]
+   elseif flag[1]="positive_definite" then [[],'none]
+   else [[],'none]
+)$

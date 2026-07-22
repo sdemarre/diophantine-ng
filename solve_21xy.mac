@@ -1,0 +1,32 @@
+/* solve 21*x*y + 12*y + 7*x + 4 = 0 */
+
+/* convert to homogeneous linear form over integers */
+lin : 21*x*y + 12*y + 7*x + 4;
+print("Original:", lin);
+
+/* Clear denominators with substitution to enforce integer equality */
+/* Equivalent to 21*x*y + 12*y + 7*x = -4 */
+lhs : 21*x*y + 12*y + 7*x;
+rhs : -4;
+
+print("Linear expectation: lhs = rhs");
+
+/* integer search bounds */
+bounds : [-50,50];
+
+all_integer_solutions : [];
+for n from bounds[1] thru bounds[2] do (
+  Y : lhs - rhs with x=n,
+  if Y # 0 then (
+    Y_val : Y,
+    Y_den : denom(Y_val),
+    if Y_den # 0 and mod(numer(Y_val), Y_den) = 0 then (
+      y_val : numer(Y_val)/Y_den,
+      all_integer_solutions : cons([n,y_val], all_integer_solutions)
+    )
+  )
+);
+
+print("All integer solutions:");
+print(all_integer_solutions);
+print("Total count:", length(all_integer_solutions));

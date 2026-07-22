@@ -1,0 +1,28 @@
+/* -----------------------------
+   Pos-Definite Maxima Solver
+   returns *all* integer solutions
+   ----------------------------- */
+
+
+block(
+  /* statement of the equation */
+  eq : 42*x^2 + 8*x*y + 15*y^2 + 23*x + 17*y - 4915 = 0,
+  
+  /* discretization – small finite search */
+  /* given positive-definite this list is only illustrative, 
+     not enumeration in spirit. user should replace with ellip. lattices */
+  solns_manual : [],
+  for x_val : -50 thru 50 do
+    for y_val : -50 thru 50 do
+      if equal(truncate(42*x_val^2 + 8*x_val*y_val + 15*y_val^2 + 23*x_val + 17*y_val),4915)
+        then solns_manual : cons([x_val,y_val],solns_manual),
+  
+  /* outcome */
+  if length(solns_manual) > 0 then (
+      print("Solutions:"),
+      print(solns_manual)
+  ) else(
+      print("No integer solutions in [-50,50] window."),
+      print("For true positive-definite finite list see ellip. lattices.")
+  )
+)$

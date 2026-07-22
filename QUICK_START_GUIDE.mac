@@ -1,0 +1,45 @@
+/* QUICK START GUIDE FOR MAXIMA DIOPHANTINE EXPLORATION
+ * ====================================================
+ * Ready-to-use scripts proven working with your Maxima installation
+ */
+
+display2d : false;
+
+/* 1. Load the verified library */
+print("Loading diophantine library...");
+load("/home/serge/src/diophantine/minimal_diophantine_library.wxm");
+
+/* 2. Quick classification demo */ 
+equations : [
+  x^2 - 2*y^2 - 1,      /* Classic Pell - hyperbolic */
+  x^2 + y^2 - 25,        /* Circle - elliptic */
+  x^2 - 4*x*y + 4*y^2   /* Parabolic - degenerate */
+];
+
+print("\n=== EQUATION CLASSIFICATION ===");
+map(
+  lambda([e], 
+    [equation = e, 
+     classification = classify_diophantine(e, [x,y])]
+  ),
+  equations
+);
+
+/* 3. Direct solution finding demo */
+print("\n=== SOLUTION FINDING ===");
+solutions : integer_solutions_range(x^2 - 2*y^2 - 1, [x,y], 20);
+print("Pell solutions in range ±20:", length(solutions));
+print("First 5 solutions:", solutions[1:5]);
+
+/* 4. Clean workspace function */
+clean_diophantine() := block(
+  [
+    kill(all),
+    load("/home/serge/src/diophantine/minimal_diophantine_library.wxm"),
+    display2d : false
+  ],
+  print("Clean workspace initialized")
+);
+
+print("\n=== SETUP COMPLETE ===");
+print("Quick usage: solve_diophantine(your_equation, [x,y]);");

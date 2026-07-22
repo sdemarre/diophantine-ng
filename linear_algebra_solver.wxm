@@ -1,0 +1,44 @@
+/* REAL DIAPHANTINE SOLVER v2.2 - Clean Syntax */
+display2d : false;
+
+/* ========================================= */
+/* MINIMAL WORKING SOLVER                    */
+/* ========================================= */
+
+coeff_extract(expr, vars) := block(
+  [result],
+  result : map(lambda([v], ratcoeff(expr, v)), vars),
+  return(result)
+);
+
+classify_diophantine(eqn, vars) := block(
+  [coeffs, a, b, c, D],
+  coeffs : coeff_extract(eqn, [vars[1]^2, vars[1]*vars[2], vars[2]^2]),
+  [a, b, c] : coeffs,
+  D : b^2 - 4*a*c,
+  [type = if D > 0 then "hyperbolic" else if D = 0 then "parabolic" else "elliptic", discriminant = D]
+);
+
+solve_form(eqn, x, y) := block(
+  [coeffs, a, b, c, classification, solutions, x_val, y_val],
+  
+  /* Extract coefficients */
+  coeffs : coeff_extract(eqn, [x^2, x*y, y^2]),
+  [a, b, c] : coeffs,
+  
+  /* Classify */
+  classification : classify_diophantine(eqn, [x, y]),
+  
+  /* Search solutions */
+  solutions : [],
+  for x_val : -100 thru 100 do (
+    for y_val : -100 thru 100 do (
+      if equal(subst([x = x_val, y = y_val], eqn), 0) then
+        solutions : endcons([x_val, y_val], solutions)
+    )
+  ),
+  
+  return([classification, solutions])
+);
+
+print("Linear algebra-based solver ready");

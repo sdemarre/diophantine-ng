@@ -1,0 +1,28 @@
+/* EXECUTABLE DEMO: Real quadratic form solver in action */
+display2d : false;
+
+/* Load the actual solver library */
+load("/home/serge/src/diophantine/quadratic_form_solver.wxm");
+
+print("==========================================");
+print("QUADRATIC DIOPHANTINE SOLVER - MAXIMA");
+print("Executable binary quadratic form solver");
+print("==========================================");
+print("");
+
+/* RUN THE ACTUAL SOLVER */
+print("Solving your equation: 3*x^2 - 17*y^2 = 19");
+print("");
+
+solution_result : solve_quadratic_diophantine(
+  3*x^2 - 17*y^2 - 19,  /* Note: move everything to left side */
+  [x, y]                   /* Variable list */
+);
+
+print("");
+print("==========================================");
+print("SOLVER EXECUTION COMPLETE");
+print("==========================================");
+print("");
+print("Result returned by solver:");
+disp(solution_result);

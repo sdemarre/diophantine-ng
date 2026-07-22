@@ -1,0 +1,156 @@
+/* Maxima Diophantine Test Suite - Auto-run all tests */
+
+/* Load the path-corrected library */
+load("/home/serge/src/diophantine/quadratic_diophantine.wxm");
+
+display2d : false;
+
+print("=== MAXIMA DIAPHANTINE SOLVER TEST SUITE ===");
+
+
+/* Interactive test suite */
+declare_test_suite() := block(
+  [results, test_equations],
+  
+  print("=== MAXIMA DIAPHANTINE SOLVER TEST SUITE ==="),
+  print(""),
+  
+  test_equations : [
+    /* Test 1: Classic Pell equation - should have infinite solutions */
+    [
+      name = "Test 1: Classic Pell x² - 2y² = 1",
+      eq = x^2 - 2*y^2 - 1,
+      range = 15,
+      expected_min_solutions = 3  /* (3,2), (17,12), (99,70) */
+    ],
+    
+    /* Test 2: Varied Pell without leading coefficient */
+    [
+      name = "Test 2: Pell x² - 3y² = 1",
+      eq = x^2 - 3*y^2 - 1,
+      range = 15,
+      expected_min_solutions = 2
+    ],
+    
+    /* Test 3: Mixed quadratic form with linear terms */
+    [
+      name = "Test 3: Mixed quadratic 2x² + 3xy - 4y² + 5x - 2y + 7 = 0",
+      eq = 2*x^2 + 3*x*y - 4*y^2 + 5*x - 2*y + 7,
+      range = 10
+    ],
+    
+    /* Test 4: Circle equation - elliptic case */
+    [
+      name = "Test 4: Circle x² + y² = 25",
+      eq = x^2 + y^2 - 25,
+      range = 10
+    ],
+    
+    /* Test 5: Degenerate parabolic case */
+    [
+      name = "Test 5: Parabolic (x-2y)^2 = 9",
+      eq = x^2 - 4*x*y + 4*y^2 - 9,
+      range = 10
+    ]
+  ],
+  
+  /* Execute all tests */
+  map(
+    lambda([t],
+      print("--- ", t[name], " ---"),
+      result : test_diophantine_equation(t[eq], x, y, t[range]),
+      print("Result:", result)
+    ),
+    test_equations
+  ),
+  
+  print("=== TEST SUITE COMPLETE ===")
+);
+
+/* Core test function */
+test_diophantine_equation(eqn, x, y, range) := block(
+  [classification, solutions, direct_sols, report],
+  
+  /* Step 1: Classification */
+  print("Step 1: Classifying equation..."),
+  classification : classify_diophantine(eqn, x, y),
+  disp(classification),
+  
+  /* Step 2: Find integer solutions */
+  print("\nStep 2: Finding integer solutions (range ±", range, ")..."),
+  direct_sols : integer_solutions_range(eqn, [x, y], range),
+  print("Solutions found:", length(direct_sols)),
+  
+  if length(direct_sols) > 0 then (
+    print("Smallest solutions:"),
+    map(print, direct_sols[1 to min(5, length(direct_sols))])
+  ),
+  
+  /* Step 3: Report generation */
+  report : [
+    equation = eqn,
+    classification = classification,
+    solutions_count = length(direct_sols),
+    solutions_list = direct_sols[1 to min(10, length(direct_sols))]
+  ],
+  
+  return(report)
+);
+
+/* Quick validation */
+run_validation() := block(
+  [test_eq, solutions, validations],
+  
+  test_eq : x^2 - 2*y^2 - 1,
+  solutions : [[3,2], [17,12], [-3,2]],
+  
+  print("=== SOLUTION VALIDATION TEST ==="),
+  print("Test equation:", test_eq),
+  print("Test solutions:", solutions),
+  
+  validations : map(
+    lambda([sol], [sol[1], sol[2], verify_solution(test_eq, sol)]),
+    solutions
+  ),
+  
+  print("Validation results:"),
+  map(print, validations)
+);
+
+/* Run everything automatically */
+run_all_tests() := (
+  declare_test_suite(),
+  run_validation()
+);
+
+/* Save the results automatically */
+output_to_file() := block(
+  [output_file, result],
+  output_file : "/home/serge/src/diophantine/test_results.wxm",
+  
+  print("Saving results to:", output_file),
+  
+  result : run_all_tests(),
+  
+  /* Create clean output version */
+  with_stdout(
+    output_file,
+    print("/* Maxima Diophantine Test Results */"),
+    print("display2d : false;"),
+    print(""),
+    print(result)
+  ),
+  
+  print("✅ Results saved to", output_file)
+);
+
+/* Execute and save */
+output_to_file();
+
+print("\n" + "="*50);
+print("ALL TESTS COMPLETED");
+print("="*50);
+print("");
+print("The system is ready for exploring new equations!");
+print("Load the test suite by running:");
+print("  load(\"/home/serge/src/diophantine/test_results.wxm\");");

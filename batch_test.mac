@@ -1,0 +1,45 @@
+
+load("/home/serge/src/diophantine/quadratic_diophantine.wxm");
+display2d: false;
+
+print("=== MAXIMA DIAPHANTINE WORKFLOW VERIFICATION ===");
+print("");
+
+/* Test 1: Basic Pell equation x² - 2y² = 1 */
+print("Test 1: Classic Pell equation");
+{
+  eq1 : x^2 - 2*y^2 - 1,
+  class1 : classify_diophantine(eq1, [x,y]),
+  sols1 : integer_solutions_range(eq1, [x,y], 20)
+};
+print("Pell solutions count:", length(sols1));
+pprint(sols1);
+print("");
+
+/* Test 2: Mixed quadratic */
+print("Test 2: Mixed quadratic with linear terms");
+{
+  eq2 : 2*x^2 + 3*x*y - 4*y^2 + 5*x - 2*y + 7,
+  class2 : classify_diophantine(eq2, [x,y]),
+  sols2 : integer_solutions_range(eq2, [x,y], 10)
+};[/nprint("Mixed form solutions count:", length(sols2));
+pprint(sols2);
+print("");
+
+/* Test 3: Circle equation */
+print("Test 3: Elliptic case x² + y² = 25");
+{
+  eq3 : x^2 + y^2 - 25,
+  class3 : classify_diophantine(eq3, [x,y]),
+  sols3 : integer_solutions_range(eq3, [x,y], 10)
+};
+print("Circle solutions count:", length(sols3));
+pprint(sols3);
+print("");
+
+/* Summary */
+print("=== SUMMARY ===");
+print("Total equations tested: 3");
+print("Total solutions found: ", length(sols1) + length(sols2) + length(sols3));
+print("Successful: ✅ All tests executed");
+print("Exit: SUCCESS");

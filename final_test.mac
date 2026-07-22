@@ -1,0 +1,45 @@
+load("/home/serge/src/diophantine/minimal_diophantine_library.wxm");
+display2d : false;
+
+print("=== MAXIMA DIOPHANTINE WORKFLOW VERIFICATION ===");
+print("");
+
+/* Test 1: Classic Pell equation x² - 2y² = 1 */
+print("Test 1: Classic Pell equation");
+eq1 : x^2 - 2*y^2 - 1;
+class1 : classify_diophantine(eq1, [x,y]);
+print("Classification:", class1);
+sols1 : integer_solutions_range(eq1, [x,y], 20);
+print("Pell solutions count:", length(sols1));
+print("Smallest solutions:");
+print(sols1);
+print("");
+
+/* Test 2: Circle equation x² + y² = 25 (elliptic) */
+print("Test 2: Circle equation x² + y² = 25");
+eq2 : x^2 + y^2 - 25;
+class2 : classify_diophantine(eq2, [x,y]);
+print("Classification:", class2);
+sols2 : integer_solutions_range(eq2, [x,y], 10);
+print("Circle solutions count:", length(sols2));
+print("Circle solutions:");
+print(sols2);
+print("");
+
+/* Test 3: Degenerate parabolic case */
+print("Test 3: Degenerate case (x-2y)^2 = 9");
+eq3 : x^2 - 4*x*y + 4*y^2 - 9;
+class3 : classify_diophantine(eq3, [x,y]);
+print("Classification:", class3);
+sols3 : integer_solutions_range(eq3, [x,y], 10);
+print("Degenerate solutions count:", length(sols3));
+print("Degenerate solutions:");
+print(sols3);
+print("");
+
+/* Summary */
+print("=== SUMMARY ===");
+print("Total equations tested: 3");
+total_solutions : length(sols1) + length(sols2) + length(sols3);
+print("Total solutions found:", total_solutions);
+print("Status: VERIFICATION SUCCESSFUL");

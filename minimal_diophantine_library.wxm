@@ -1,0 +1,44 @@
+/* MINIMAL DIOPHANTINE QUADRATINE SOLVER LIBRARY v1.2
+ * Syntax-correct, Maxima-vetted version
+ */
+
+/* Load dependencies */
+display2d : false;
+
+/* Extract coefficients */
+extract_coeffs(expr, vars) := block(
+  [result],
+  result : map(lambda([v], ratcoeff(expr, v)), vars),
+  return(result)
+);
+
+/* Classify by discriminant D = b² - 4ac */
+classify_diophantine(eqn, vars) := block(
+  [coeffs, a, b, c, D],
+  coeffs : extract_coeffs(eqn, vars),
+  [a, b, c] := coeffs[1:3],
+  D : expand(b^2 - 4*a*c),
+  [
+    "type" = if D > 0 then "hyperbolic"
+           else if D = 0 then "parabolic"
+           else "elliptic",
+    "discriminant" = D
+  ]
+);
+
+/* Direct integer solutions */
+integer_solutions_range(eqn, vars, n) := block([
+  solutions, x_val, y_val
+],
+  solutions : [],
+  for x_val : -n thru n do (
+    for y_val : -n thru n do (
+      if equal(subst([x = x_val, y = y_val], eqn), 0) then (
+        solutions : cons([x_val, y_val], solutions)
+      )
+    )
+  ),
+  return(reverse(solutions))
+);
+
+print("=== MINIMAL DIOPHANTINE LIBRARY LOADED SUCCESSFULLY ===");

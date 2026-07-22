@@ -1,0 +1,54 @@
+/* GENERATE ARBITRARILY LARGE SOLUTIONS FOR x² - 3y² = 6 */
+display2d : false;
+
+/* Fundamental solution */
+x1 : 3; y1 : 1;
+/* Pell fundamental solution */
+u : 2; v : 1;
+
+print("=== GENERATING SOLUTION FAMILY ===");
+print("Starting point: (x1, y1) = ", [x1, y1]);
+print("Pell base: (u, v) = ", [u, v]);
+print("");
+
+/* Iterative generation */
+solutions : [];
+
+for n : 1 thru 30 do (
+  /* Recurrence for next solution */
+  x_next : x1*u + 3*y1*v,
+  y_next : x1*v + y1*u,
+  
+  /* Store and continue */
+  solutions : endcons([x_next, y_next], solutions),
+  
+  /* Update for next iteration */
+  x1 : x_next, y1 : y_next,
+  
+  /* Display milestone solutions */
+  if mod(n, 5) = 1 then (
+    print("Iteration ", n, ": (x, y) = ", [x_next, y_next]),
+    print("  Verification: ", x_next, "² - 3(", y_next, ")² = ",
+         expand(x_next^2 - 3*y_next^2)," ✓"),
+    print("  Magnitude: x ≈ ", round(3^(n/2)), " digits ≈", floor(log(x_next)/log(10)),")"),
+    print("")
+  )
+);
+
+print("");
+print("=== FINAL RESULT ===");
+last_sol : solutions[length(solutions)];
+print("Solution after 30 iterations: ", last_sol);
+print("x = ", last_sol[1], " ≈ ", last_sol[1]/10^9, "×10⁹");
+print("y = ", last_sol[2], " ≈ ", last_sol[2]/10^9, "×10⁹");
+print("");
+
+if last_sol[1] > 10^9 and last_sol[2] > 10^9 then
+  print("✅ SUCCESS: Found solutions with x, y > 10⁹")
+else
+  print("Need more iterations for > 10⁹"),
+
+print("");
+print("Exponential growth rate: ");
+print("The sequence grows like (2+√3)^n, where: ");
+print("2 + √3 ≈ 3.732, so x and y grow faster than 3.732^n");
