@@ -108,9 +108,32 @@ test_coefficient_extraction() := block([result, coeffs, vars],
 
   print("")
 )$
-test_classification() := block([],
+test_classification() := block([result, type, D],
   print("--- Section C: Classification ---"),
-  print("  (not yet implemented)")
+
+  result : classify_form(x^2 - 2*y^2 - 1),
+  check("Pell equation type", result[1], "hyperbolic"),
+  check("Pell equation discriminant", result[2], 8),
+
+  result : classify_form(x^2 + y^2 - 25),
+  check("Circle type", result[1], "elliptic"),
+  check("Circle discriminant", result[2], -4),
+
+  result : classify_form(x^2 - 4*x*y + 4*y^2 - 9),
+  check("Perfect square type", result[1], "parabolic"),
+  check("Perfect square discriminant", result[2], 0),
+
+  result : classify_form(6*x + 9*y + 3),
+  check("Linear type", result[1], "linear"),
+
+  result : classify_form(5*x*y + 3*x + 7*y + 1),
+  check("XY-only type", result[1], "xy-only"),
+
+  result : classify_form(2*x^2 + 3*x*y + 5*y^2 - 7),
+  check("Elliptic with cross term", result[1], "elliptic"),
+  check("Cross term discriminant", result[2], -31),
+
+  print("")
 )$
 test_solubility() := block([],
   print("--- Section D: Local Solubility ---"),

@@ -149,7 +149,35 @@ display2d : false$
 /* Section C: Classification                                        */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 3) ... */
+/* Full classification with coefficients extracted */
+/* Returns [type, discriminant, [a,b,c,d,e,f], [v1,v2]] */
+%classify_full(eqn) := block([extracted, coeffs, vars, a, b, c, d, e, f, D],
+  extracted : %extract_coeffs(eqn),
+  coeffs : extracted[1],
+  vars : extracted[2],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+
+  /* Special cases first */
+  if a = 0 and b = 0 and c = 0 then
+    return(["linear", 0, coeffs, vars]),
+  if a = 0 and c = 0 then
+    return(["xy-only", 0, coeffs, vars]),
+
+  D : b^2 - 4*a*c,
+  if D > 0 then
+    return(["hyperbolic", D, coeffs, vars])
+  else if D = 0 then
+    return(["parabolic", D, coeffs, vars])
+  else
+    return(["elliptic", D, coeffs, vars])
+)$
+
+/* Public: classify without solving */
+classify_form(eqn) := block([result],
+  result : %classify_full(eqn),
+  [result[1], result[2]]
+)$
 
 /* ================================================================ */
 /* Section D: Local Solubility Tests                                */
