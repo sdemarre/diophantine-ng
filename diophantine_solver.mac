@@ -90,7 +90,60 @@ display2d : false$
 /* Section B: Coefficient Extraction                                */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 2) ... */
+/* Extract unique sorted symbols from an expression */
+%expr_symbols(expr) := block([_syms],
+  _syms : [],
+  /* Recursive helper: collect symbols into _syms */
+  %collect_syms(e) := block([s],
+    if atom(e) then (
+      if symbolp(e) then _syms : endcons(e, _syms),
+      return()
+    ),
+    for s in args(e) do %collect_syms(s),
+    true
+  ),
+  %collect_syms(expr),
+  /* Remove duplicates while preserving order */
+  block([uniq, s],
+    uniq : [],
+    for s in _syms do
+      if not member(s, uniq) then uniq : endcons(s, uniq),
+    sort(uniq)
+  )
+)$
+
+/* Auto-detect the two variables in the equation */
+%auto_vars(eqn) := block([syms],
+  syms : %expr_symbols(eqn),
+  if length(syms) # 2 then
+    error("solve_diophantine: equation must have exactly 2 variables, found: ", syms),
+  syms
+)$
+
+/* Extract coefficients [a,b,c,d,e,f] from ax²+bxy+cy²+dx+ey+f */
+/* Returns [[a,b,c,d,e,f], [v1, v2]] where v1, v2 are the variables */
+%extract_coeffs(eqn) := block([vars, v1, v2, a, b, c, d, e, f, lin_x, lin_y],
+  vars : %auto_vars(eqn),
+  v1 : vars[1],
+  v2 : vars[2],
+
+  /* Quadratic coefficients — ratcoeff works correctly for these */
+  a : ratcoeff(eqn, v1^2),
+  b : ratcoeff(eqn, v1*v2),
+  c : ratcoeff(eqn, v2^2),
+
+  /* Linear coefficients — ratcoeff(eq, v1) returns d + b*v2, so subtract b*v2 */
+  lin_x : ratcoeff(eqn, v1),
+  d : ratsimp(lin_x - b * v2),
+
+  lin_y : ratcoeff(eqn, v2),
+  e : ratsimp(lin_y - b * v1),
+
+  /* Constant term: substitute both variables = 0 */
+  f : ratsimp(subst([v1 = 0, v2 = 0], eqn)),
+
+  [[a, b, c, d, e, f], [v1, v2]]
+)$
 
 /* ================================================================ */
 /* Section C: Classification                                        */
