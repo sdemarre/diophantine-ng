@@ -51,9 +51,11 @@ All functions live in the `Section I: Hyperbolic Solver` region of `diophantine_
 | `%pqa(P0, Q0, D)` | PQa engine: expand `(P0+√D)/Q0`, return one period of rows `[i, a_i, P_i, Q_i, G_i, B_i]` |
 | `%pell_classes(D, N)` | LMM: list of primitive class seeds `[x, y]` for `x² − D·y² = N` |
 | `%pell_solve(D, N)` | assemble all classes (seeds + unit recurrence) for `x² − D·y² = N` |
-| `%reduce_to_pell(coeffs)` | affine reduction of the general form to `[D, M, Amat, b0]` |
+| `%reduce_to_pell(coeffs, vars)` | affine reduction: returns `[D, M, Uexpr, Vexpr]` (symbolic `U(x,y)`, `V(x,y)`) |
 | `%hyperbolic_factored(...)` | `Δ = k²` perfect-square case via divisor enumeration |
 | `%solve_hyperbolic(eqn, coeffs, vars)` | dispatcher → the spec output contract |
+
+**Coordinate recovery uses Maxima's symbolic solver, not hand-rolled matrix algebra.** Given the symbolic reduction forms `U(x,y)`, `V(x,y)` and the unit step in `(U,V)` space, `linsolve` solves directly for the next `(x,y)` as affine expressions; `ratcoeff` + a constant substitution read off `[[P,Q],[R,S]]` and `[K,L]` (the same pattern as `%extract_coeffs`). Recurrence composition (when the one-step map isn't integral) uses Maxima's exact matrix power `^^` on the augmented affine matrix `matrix([P,Q,K],[R,S,L],[0,0,1])`. This removes all manual 2×2 inversion and the coordinate-direction pitfalls.
 
 Test anchors (ground-truth, verified by brute force — the solver never uses brute force):
 
@@ -464,42 +466,38 @@ git commit -m "feat: add %pell_solve pure-Pell class assembler"
 - Test: `test_diophantine_solver.mac`
 
 **Interfaces:**
-- Produces: `%reduce_to_pell(coeffs)` → `[D, M, Amat, b0]` mapping `a·x²+b·xy+c·y²+d·x+e·y+f = 0` (with `Δ = b²−4ac > 0`, non-square) to `U² − D·V'² = M`, where
+- Consumes: `vars = [v1, v2]` (the actual variable symbols, e.g. `[x, y]`), so the returned expressions are in the caller's variables.
+- Produces: `%reduce_to_pell(coeffs, vars)` → `[D, M, Uexpr, Vexpr]` mapping `a·x²+b·xy+c·y²+d·x+e·y+f = 0` (with `Δ = b²−4ac > 0`, non-square) to `U² − D·V'² = M`, where `Uexpr`, `Vexpr` are **symbolic linear expressions in `v1, v2`**:
 
   ```
-  D  = b² − 4·a·c
-  U  = 2·D·y + 2·(b·d − 2·a·e)          /* row 1 of the affine map */
-  V' = 4·a·x + 2·b·y + 2·d              /* row 2 */
-  M  = 4·[ (b·d − 2·a·e)² − D·(d² − 4·a·f) ]
+  D     = b² − 4·a·c
+  Uexpr = 2·D·v2 + 2·(b·d − 2·a·e)
+  Vexpr = 4·a·v1 + 2·b·v2 + 2·d
+  M     = 4·[ (b·d − 2·a·e)² − D·(d² − 4·a·f) ]
   ```
 
-  Return `Amat = [[0, 2·D], [4·a, 2·b]]` and `b0 = [2·(b·d − 2·a·e), 2·d]` so that
-  `[U, V'] = Amat·[x, y] + b0`. (Derivation and verification: doc §-notes; confirmed on cases 1, 8, 10.)
-
-- Recovery (inverse map), for any `(U, V')` solution: `y = (U − b0[1]) / (2·D)`, then `x = (V' − 2·b·y − 2·d) / (4·a)`. A `(U, V')` yields an **integer** `(x, y)` iff both divisions are exact — this is the congruence filter the dispatcher applies.
+  Identity: substituting any solution `(v1,v2)` of the original equation into `Uexpr, Vexpr` gives a `(U,V')` with `U² − D·V'² = M`. (Verified on cases 1, 8, 10.) Returning symbolic expressions — rather than a numeric matrix — lets the dispatcher recover `(x,y)` and derive the recurrence with `linsolve`/`ratcoeff` instead of manual inversion.
 
 - [ ] **Step 1: Write the failing test**
 
 Append to `test_hyperbolic_solver()`:
 
 ```maxima
-  /* case 1: x²−2y²−1 → D=8, and (x,y)=(1,0) maps to a U²−8V'²=M solution */
-  block([red, D, M, Amat, b0, U, V],
-    red : %reduce_to_pell([1, 0, -2, 0, 0, -1]),
-    D : red[1], M : red[2], Amat : red[3], b0 : red[4],
+  /* case 1: x²−2y²−1 → D=8; substituting (x,y)=(1,0) into U,V satisfies U²−8V²=M */
+  block([red, D, M, Ue, Ve, U, V],
+    red : %reduce_to_pell([1, 0, -2, 0, 0, -1], [x, y]),
+    D : red[1], M : red[2], Ue : red[3], Ve : red[4],
     check("reduce case1 D", D, 8),
-    U : Amat[1][1]*1 + Amat[1][2]*0 + b0[1],
-    V : Amat[2][1]*1 + Amat[2][2]*0 + b0[2],
+    U : subst([x=1, y=0], Ue),  V : subst([x=1, y=0], Ve),
     check("reduce case1 satisfies", U^2 - D*V^2, M)
   ),
-  /* case 10: x²−7y²+3x−2y−5 → D=28, M=−3184; (2,−1)→U=−48,V'=14 */
-  block([red, D, M, Amat, b0, U, V],
-    red : %reduce_to_pell([1, 0, -7, 3, -2, -5]),
-    D : red[1], M : red[2], Amat : red[3], b0 : red[4],
+  /* case 10: x²−7y²+3x−2y−5 → D=28, M=−3184; (2,−1)→U=−48,V=14 */
+  block([red, D, M, Ue, Ve, U, V],
+    red : %reduce_to_pell([1, 0, -7, 3, -2, -5], [x, y]),
+    D : red[1], M : red[2], Ue : red[3], Ve : red[4],
     check("reduce case10 D", D, 28),
     check("reduce case10 M", M, -3184),
-    U : Amat[1][1]*2 + Amat[1][2]*(-1) + b0[1],
-    V : Amat[2][1]*2 + Amat[2][2]*(-1) + b0[2],
+    U : subst([x=2, y=-1], Ue),  V : subst([x=2, y=-1], Ve),
     check("reduce case10 U,V", [U, V], [-48, 14]),
     check("reduce case10 satisfies", U^2 - D*V^2, M)
   ),
@@ -511,16 +509,18 @@ Append to `test_hyperbolic_solver()`:
 
 ```maxima
 /* Affine reduction of the general hyperbolic form to U² − D·V'² = M.
+ * Returns [D, M, Uexpr, Vexpr] with U,V symbolic in vars = [v1, v2].
  * See docs/pell-algorithms-jetir2202033.md and plan Task 5 header. */
-%reduce_to_pell(coeffs) := block([a, b, c, d, e, f, D, M, Amat, b0],
+%reduce_to_pell(coeffs, vars) := block([a, b, c, d, e, f, D, M, v1, v2, Ue, Ve],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
   D : b^2 - 4*a*c,
   if D <= 0 then error("%reduce_to_pell: expected Δ > 0, got ", D),
-  M : 4 * ((b*d - 2*a*e)^2 - D*(d^2 - 4*a*f)),
-  Amat : [[0, 2*D], [4*a, 2*b]],
-  b0 : [2*(b*d - 2*a*e), 2*d],
-  [D, M, Amat, b0]
+  M  : 4 * ((b*d - 2*a*e)^2 - D*(d^2 - 4*a*f)),
+  Ue : 2*D*v2 + 2*(b*d - 2*a*e),
+  Ve : 4*a*v1 + 2*b*v2 + 2*d,
+  [D, M, Ue, Ve]
 )$
 ```
 
@@ -621,33 +621,40 @@ git commit -m "feat: add %hyperbolic_factored perfect-square branch (homogeneous
 - Consumes: `%reduce_to_pell`, `%pell_solve`, `%hyperbolic_factored`, `%is_perfect_square`, `_pell_fundamental`.
 - Produces: `%solve_hyperbolic(eqn, coeffs, vars)` → the full spec output contract (see "Output Contract" above), with `classes` expressed in original `(x, y)` coordinates.
 
-Dispatcher logic:
+Dispatcher logic (symbolic recovery via `linsolve`):
 
 ```
 D = b² − 4ac
 if %is_perfect_square(D):
     return { method="factorization",
-             solutions = %hyperbolic_factored(coeffs, vars), infinite_p = <false unless a full line> }
+             solutions = %hyperbolic_factored(coeffs, vars), infinite_p = false }
 else:
-    [Dp, M, Amat, b0] = %reduce_to_pell(coeffs)      /* Dp = D */
-    pell = %pell_solve(Dp, M)                          /* classes in (U,V') space */
-    for each class in pell:
-        walk the class's (U,V') recurrence from its seed to the FIRST member whose
-        recovery (x,y) is integral (finite: bounded by the recurrence period modulo
-        mod_lcm = lcm(2·D, 4·a); if none in that many steps, the class contributes
-        no integer solutions — drop it).  This yields an original-coordinate seed (x0,y0).
-    compute the ORIGINAL-COORDINATE recurrence once:
-        Mu = [[u1, D·v1],[v1, u1]]           /* unit step in (U,V') */
-        k  = smallest k ≥ 1 such that Mu^k maps the recovery sublattice to itself
-             (i.e. Amat⁻¹·(Mu^k·b0 − b0) is integral AND Amat⁻¹·Mu^k·Amat is integral)
-        T  = affine map in (x,y):  matrix = Amat⁻¹ · Mu^k · Amat,
-                                    shift  = Amat⁻¹ · (Mu^k · b0 − b0)
-    emit each (x0,y0) with recurrence_matrix = matrix(T), shift = shift(T)
-    return { infinite_p=true, fundamental_unit=_pell_fundamental(D), classes=[...],
-             method="pell_lmm" }
+    [D, M, Uexpr, Vexpr] = %reduce_to_pell(coeffs, vars)   /* U,V symbolic in v1,v2 */
+    (u1,v1) = _pell_fundamental(D)                          /* unit of x²−D·y²=1 */
+
+    /* (1) DERIVE THE RECURRENCE symbolically, once.
+       The unit step in (U,V) space: Unext = u1·U + D·v1·V ;  Vnext = v1·U + u1·V.
+       Solve for the next (v1,v2) so that U(v1,v2)=Unext and V(v1,v2)=Vnext: */
+    Unext = u1·Uexpr + D·v1·Vexpr ;  Vnext = v1·Uexpr + u1·Vexpr
+    sol   = linsolve([ subst v2→n2 in Uexpr = Unext,
+                       subst v1→n1 in Vexpr = Vnext ], [n1, n2])    /* affine in v1,v2 */
+    read [[P,Q],[R,S]], [K,L] off rhs(sol) with ratcoeff + subst(0,0)
+    Aff = matrix([P,Q,K],[R,S,L],[0,0,1])
+    find smallest k≥1 with Aff^^k all-integer   /* usually k=1; bounded, see note */
+    (recurrence_matrix, shift) = top 2×2 block and last column of Aff^^k
+
+    /* (2) FIND ONE INTEGER SEED per Pell class of U²−D·V'²=M.
+       %pell_solve(D,M) gives class seeds (X,Y) that ARE (U,V') coordinates.
+       Recover (x,y) by linsolve([Uexpr=X, Vexpr=Y],[v1,v2]); if non-integral, step
+       (X,Y) by the (U,V') unit matrix [[u1,D·v1],[v1,u1]] and retry — bounded walk. */
+    for each Pell class seed (X,Y):
+        (x0,y0) = first integral recover([Uexpr=X,Vexpr=Y]) walking (X,Y) by the unit
+        if found: emit { seed=(x0,y0), recurrence_matrix, shift }
+
+    return { infinite_p=true, fundamental_unit=(u1,v1), classes=[...], method="pell_lmm" }
 ```
 
-The "walk to first integral member" and "smallest `k`" are finite modular computations over `mod_lcm = lcm(2·D, 4·a)`; the multiplicative order of `Mu` modulo `mod_lcm` bounds both. This is normalization, not a search of the solution set.
+Everything is exact: `linsolve`/`ratcoeff` keep rationals symbolic, and `Aff^^k` is Maxima's exact matrix power. The `k`-search and the seed-walk are finite normalizations bounded by `lcm(2·D, 4·a)` (the multiplicative order of the unit modulo that lcm) — not searches of the solution set. In practice the one-step map is already integral (`k=1`) for the spec cases, including case 10.
 
 - [ ] **Step 1: Write the failing tests (anchored on real solutions)**
 
@@ -692,36 +699,46 @@ The "walk to first integral member" and "smallest `k`" are finite modular comput
 
 - [ ] **Step 2: Run to verify it fails** — `%solve_hyperbolic` undefined.
 
-- [ ] **Step 3: Implement `%solve_hyperbolic`** with the recovery helpers. Build incrementally, running the case-1 test (pure Pell, `a=1,b=0,d=e=0`, where `k=1`, `shift=[0,0]`, and recovery is exact) before the case-10 path. Implement `%mat2_mul`, `%mat2_vec`, `%mat2_inv_scaled` (2×2 integer matrix helpers over ℚ), the class-walk, and the `k`-search. Anchor every branch on the Step-1 tests; **do not** proceed to case 10 until case 1 passes.
+- [ ] **Step 3: Implement `%solve_hyperbolic`** using symbolic recovery. Build incrementally: get the case-1 test (pure Pell, where the recurrence is the unit matrix and `shift=[0,0]`) green before attempting case 10. Two small helpers plus the dispatcher.
 
 ```maxima
-/* --- 2×2 rational matrix helpers --- */
-%mat2_mul(A, B) := [
-  [A[1][1]*B[1][1] + A[1][2]*B[2][1], A[1][1]*B[1][2] + A[1][2]*B[2][2]],
-  [A[2][1]*B[1][1] + A[2][2]*B[2][1], A[2][1]*B[1][2] + A[2][2]*B[2][2]]]$
-%mat2_vec(A, v) := [A[1][1]*v[1] + A[1][2]*v[2], A[2][1]*v[1] + A[2][2]*v[2]]$
-%mat2_inv(A) := block([det], det : A[1][1]*A[2][2] - A[1][2]*A[2][1],
-  [[ A[2][2]/det, -A[1][2]/det], [-A[2][1]/det, A[1][1]/det]])$
-%is_int_mat(A) := integerp(A[1][1]) and integerp(A[1][2])
-                  and integerp(A[2][1]) and integerp(A[2][2])$
-%is_int_vec(v) := integerp(v[1]) and integerp(v[2])$
+/* Extract the affine recurrence in (v1,v2) from the reduction.
+ * Returns matrix([P,Q,K],[R,S,L],[0,0,1]) — the augmented affine map carrying
+ * one solution to the next, derived by linsolve so direction is never in doubt. */
+%hyp_recurrence(D, Ue, Ve, u1, v1, vars, kbound) := block(
+  [x, y, n1, n2, Un, Vn, sol, xe, ye, P, Q, K, R, S, L, Aff, k, Ak],
+  x : vars[1],  y : vars[2],
+  Un : u1*Ue + D*v1*Ve,
+  Vn : v1*Ue + u1*Ve,
+  /* solve U(n1,n2)=Un, V(n1,n2)=Vn for the next point (n1,n2) in terms of (x,y) */
+  sol : linsolve([ subst([x=n1, y=n2], Ue) = Un,
+                   subst([x=n1, y=n2], Ve) = Vn ], [n1, n2]),
+  xe : rhs(sol[1]),  ye : rhs(sol[2]),
+  P : ratcoeff(xe, x),  Q : ratcoeff(xe, y),  K : subst([x=0, y=0], xe),
+  R : ratcoeff(ye, x),  S : ratcoeff(ye, y),  L : subst([x=0, y=0], ye),
+  Aff : matrix([P, Q, K], [R, S, L], [0, 0, 1]),
+  /* smallest k ≥ 1 making the composed map all-integer (usually k=1) */
+  Ak : Aff,  k : 1,
+  while not %mat_all_integer(Ak) and k < kbound do
+    (k : k + 1, Ak : Aff^^k),
+  Ak
+)$
 
-/* recover (x,y) from (U,V'); return false if non-integral */
-%recover_xy(coeffs, D, b0, U, V) := block([a, b, d, yy, xx],
-  a : coeffs[1], b : coeffs[2], d : coeffs[4],
-  yy : (U - b0[1]) / (2*D),
-  if not integerp(yy) then return(false),
-  xx : (V - 2*b*yy - 2*d) / (4*a),
-  if not integerp(xx) then return(false),
-  [xx, yy]
+/* true iff every entry of a 3×3 Maxima matrix is an integer */
+%mat_all_integer(Mx) := block([r, c, ok],
+  ok : true,
+  for r : 1 thru 3 do for c : 1 thru 3 do
+    if not integerp(Mx[r,c]) then ok : false,
+  ok
 )$
 
 %solve_hyperbolic(eqn, coeffs, vars) := block(
-  [a, b, c, d, e, f, D, red, M, Amat, b0, pell, unit, u1, v1, Mu,
-   Ainv, modlcm, kk, Mk, Tmat, Tshift, classes_out, cl, seed_uv,
-   xy, steps, curr, next, found_seed, mstep],
+  [a, b, c, d, e, f, D, x, y, red, M, Ue, Ve, unit, u1, v1,
+   Aff, Prec, Qrec, Krec, Rrec, Srec, Lrec, umat, pell, classes_out,
+   cl, seedXY, curr, i, rec, xy, found_seed, order_bound],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  x : vars[1],  y : vars[2],
   D : b^2 - 4*a*c,
 
   if %is_perfect_square(D) then
@@ -729,45 +746,36 @@ The "walk to first integral member" and "smallest `k`" are finite modular comput
              solutions = %hyperbolic_factored(coeffs, vars),
              method = "factorization" ]),
 
-  red : %reduce_to_pell(coeffs),
-  M : red[2], Amat : red[3], b0 : red[4],
-  pell : %pell_solve(D, M),
+  red : %reduce_to_pell(coeffs, vars),
+  M : red[2], Ue : red[3], Ve : red[4],
   unit : _pell_fundamental(D),  u1 : unit[1], v1 : unit[2],
-  Mu : [[u1, D*v1], [v1, u1]],
-  Ainv : %mat2_inv(Amat),
-  modlcm : lcm(2*D, 4*a),
+  order_bound : lcm(2*D, 4*a) + 2,
 
-  /* smallest k ≥ 1 s.t. the (x,y)-space map from Mu^k is integral */
-  kk : 1,  Mk : Mu,
-  block([done],
-    done : false,
-    for kk : 1 thru modlcm + 1 do (
-      Mk : block([acc, j], acc : Mu, for j : 2 thru kk do acc : %mat2_mul(acc, Mu), acc),
-      Tmat  : %mat2_mul(%mat2_mul(Ainv, Mk), Amat),
-      Tshift : %mat2_vec(Ainv, [Mk[1][1]*b0[1] + Mk[1][2]*b0[2] - b0[1],
-                                Mk[2][1]*b0[1] + Mk[2][2]*b0[2] - b0[2]]),
-      if done = false and %is_int_mat(Tmat) and %is_int_vec(Tshift) then done : true,
-      if done then return(true)
-    )
-  ),
+  /* (1) recurrence in (x,y), as augmented 3×3 affine matrix */
+  Aff : %hyp_recurrence(D, Ue, Ve, u1, v1, vars, order_bound),
+  Prec : Aff[1,1], Qrec : Aff[1,2], Krec : Aff[1,3],
+  Rrec : Aff[2,1], Srec : Aff[2,2], Lrec : Aff[2,3],
 
-  /* for each Pell class, walk the (U,V') unit-recurrence to the first integral (x,y) */
+  /* (2) one integer seed per Pell class of U²−D·V'²=M.
+     %pell_solve returns class seeds (X,Y) that are (U,V') coordinates.
+     umat is the unit step in (U,V') space, used to walk to an integral (x,y). */
+  umat : matrix([u1, D*v1], [v1, u1]),
+  pell : %pell_solve(D, M),
   classes_out : [],
-  for cl in assoc(classes, pell) do block([sd, uv, i, ok],
-    sd : assoc(seed, cl),
-    uv : [Amat[1][1]*sd[1] + Amat[1][2]*sd[2] + b0[1],
-          Amat[2][1]*sd[1] + Amat[2][2]*sd[2] + b0[2]],
-    /* NB: sd is already in (x,y) space from %pell_solve → convert to (U,V') */
+  for cl in assoc(classes, pell) do block([X, Y, cv, j],
+    seedXY : assoc(seed, cl),
+    cv : matrix([seedXY[1]], [seedXY[2]]),   /* (U,V') column */
     found_seed : false,
-    curr : uv,
-    for i : 1 thru modlcm + 1 do (
-      xy : %recover_xy(coeffs, D, b0, curr[1], curr[2]),
+    for j : 1 thru order_bound do (
+      xy : %recover_from_UV(Ue, Ve, cv[1,1], cv[2,1], vars),
       if xy # false and found_seed = false then found_seed : xy,
-      curr : %mat2_vec(Mu, curr)
+      cv : umat . cv
     ),
     if found_seed # false then
       classes_out : endcons(
-        [ seed = found_seed, recurrence_matrix = Tmat, shift = Tshift ],
+        [ seed = found_seed,
+          recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
+          shift = [Krec, Lrec] ],
         classes_out)
   ),
 
@@ -776,15 +784,25 @@ The "walk to first integral member" and "smallest `k`" are finite modular comput
     classes = classes_out,
     method = "pell_lmm" ]
 )$
+
+/* recover integer (x,y) from (U,V')=(Uval,Vval) via linsolve; false if non-integral */
+%recover_from_UV(Ue, Ve, Uval, Vval, vars) := block([x, y, sol, xv, yv],
+  x : vars[1],  y : vars[2],
+  sol : linsolve([Ue = Uval, Ve = Vval], [x, y]),
+  if sol = [] then return(false),
+  xv : rhs(sol[1]),  yv : rhs(sol[2]),
+  if integerp(xv) and integerp(yv) then [xv, yv] else false
+)$
 ```
 
-> **Implementation caution:** `%pell_solve` returns class seeds already in `(x,y)`
-> of the *pure* Pell equation `X² − D·Y² = M`; those `(X, Y)` ARE `(U, V')`. The
-> conversion `Amat·sd + b0` above is therefore WRONG for that input — the seed is
-> already `(U, V')`. Use `curr : sd` directly. This is exactly the kind of off-by-a-
-> transform error the anchored case-10 test (`(2,−1)`, `(155,59)`) will catch: if the
-> seed doesn't satisfy the original equation, the coordinate mapping is inverted.
-> Fix by walking `curr : sd` (already `(U,V')`) and recovering `(x,y)` from it.
+> **Why symbolic recovery removes the previous risk:** the earlier draft inverted a
+> numeric 2×2 by hand and had to track which of `(x,y)` / `(U,V')` a seed lived in —
+> the single most error-prone spot. Here `linsolve` solves the actual equations, so
+> the direction is defined by the math, not by a hand-transcribed inverse. The
+> anchored case-10 assertions (`(2,−1) → (155,59)`) still guard it, but the class of
+> "inverted transform" bugs is gone. **Define `%mat_all_integer` and
+> `%recover_from_UV` before `%solve_hyperbolic`** (Maxima needs them at call time,
+> though top-level `:=` order does not matter for loaded files).
 
 - [ ] **Step 4: Run to verify it passes**
 
@@ -887,5 +905,6 @@ Explicitly out of scope — no spec test case exercises these; document, don't s
 ## Self-Review Notes
 
 - **Spec coverage:** cases 1, 2 (single-class Pell), 8 (multi-class), 10 (linear terms) → Tasks 4, 7, 8. Perfect-square Δ → Task 6. Local solubility already exists (Section D). ✓
-- **Type consistency:** `recurrence_matrix` is `[[P,Q],[R,S]]` everywhere; `shift` is `[K,L]`; seeds are `[x,y]`. `%pqa` rows are `[i,a,P,Q,G,B]` (6-tuples) consumed consistently in Tasks 3 and 4. ✓
-- **Known risk (flagged in Task 7):** the `(x,y)` ↔ `(U,V')` mapping direction is the single most error-prone spot; the anchored case-10 test with the real solution `(2,−1)` is the guard. Implementer must get case 1 green before attempting case 10.
+- **Type consistency:** `recurrence_matrix` is `[[P,Q],[R,S]]` everywhere; `shift` is `[K,L]`; seeds are `[x,y]`. `%pqa` rows are `[i,a,P,Q,G,B]` (6-tuples) consumed consistently in Tasks 3 and 4. `%reduce_to_pell` returns `[D, M, Uexpr, Vexpr]` (Task 5), consumed by `%solve_hyperbolic` (Task 7). ✓
+- **Recovery approach:** coordinate recovery and recurrence derivation use Maxima's `linsolve` + `ratcoeff` + exact matrix power `^^`, not hand-rolled inversion. Verified during planning: for case 10 the one-step map is `matrix([127,336,237],[48,127,90],[0,0,1])`, integral at `k=1`, and it sends `(2,−1)→(155,59)→(39746,15023)` — all on the variety. This eliminates the coordinate-direction bug class the earlier draft had to guard against.
+- **Remaining check to watch in Task 7:** `%pell_solve` seeds are `(U,V')` coordinates (the pure-Pell `X,Y`), fed directly into `%recover_from_UV`; the case-10 assertions (`(2,−1)` reachable, one step stays on the variety) are the guard. Get case 1 green before case 10.

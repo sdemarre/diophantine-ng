@@ -1373,6 +1373,15 @@ git commit -m "feat: add parabolic solver (Δ=0, degenerate cases)
 
 ### Task 9: Hyperbolic Homogeneous Solver
 
+> **⚠️ SUPERSEDED (2026-07-23).** Tasks 9 and 10 below describe the original
+> Alpertron automorph approach, which relied on **bounded search** for seeds and
+> the automorph — rejected by the project's no-bounded-search constraint. They are
+> replaced by the self-terminating PQa/LMM design in
+> **`docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md`**. Execute that
+> plan for the hyperbolic branch instead. The text here is retained only for
+> historical context. Task 6 (Pell Fundamental Solver) is done; Tasks 7, 8, 11,
+> 12 remain valid.
+
 **Files:**
 - Modify: `diophantine_solver.mac` — Section I
 - Modify: `test_diophantine_solver.mac` — add Section I tests
@@ -1676,6 +1685,9 @@ git commit -m "feat: add hyperbolic homogeneous solver
 ---
 
 ### Task 10: Hyperbolic General Solver (with Linear Terms)
+
+> **⚠️ SUPERSEDED (2026-07-23)** — see the note on Task 9. Use
+> `docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md` instead.
 
 **Files:**
 - Modify: `diophantine_solver.mac` — Section I (extend)
