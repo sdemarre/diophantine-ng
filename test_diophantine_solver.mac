@@ -1,0 +1,148 @@
+/* Test harness for diophantine_solver.mac */
+display2d : false$
+
+/* Load the solver library */
+load("diophantine_solver.mac")$
+
+tests_passed : 0$
+tests_failed : 0$
+
+/* Test assertion: check that actual equals expected */
+check(test_name, actual, expected) := block([res],
+  if actual = expected then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name),
+    print("    expected: ", expected),
+    print("    actual:   ", actual)
+  ),
+  res : true
+)$
+
+/* Test: check that actual is a boolean true/false */
+check_bool(test_name, actual) := block([res],
+  if actual then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name)
+  ),
+  res : true
+)$
+
+/* Test: check that actual is NOT a boolean true/false */
+check_not(test_name, actual) := block([res],
+  if not actual then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name)
+  ),
+  res : true
+)$
+
+/* ========== Section A: Utility Tests ========== */
+test_utilities() := block([sol],
+  print("--- Section A: Utilities ---"),
+
+  check("is_perfect_square(0)", %is_perfect_square(0), true),
+  check("is_perfect_square(1)", %is_perfect_square(1), true),
+  check("is_perfect_square(4)", %is_perfect_square(4), true),
+  check("is_perfect_square(49)", %is_perfect_square(49), true),
+  check("is_perfect_square(2)", %is_perfect_square(2), false),
+  check("is_perfect_square(3)", %is_perfect_square(3), false),
+  check("is_perfect_square(-1)", %is_perfect_square(-1), false),
+
+  check("integer_sqrt(49)", %integer_sqrt(49), 7),
+  check("integer_sqrt(100)", %integer_sqrt(100), 10),
+
+  check("extended_gcd(35,15)", %extended_gcd(35,15), [5,1,-2]),
+  check("extended_gcd(6,9)", %extended_gcd(6,9), [3,-1,1]),
+  check("extended_gcd(12,0)", %extended_gcd(12,0), [12,1,0]),
+
+  check("legendre(4,7)", %legendre(4,7), 1),
+  check("legendre(2,7)", %legendre(2,7), 1),
+  check("legendre(3,7)", %legendre(3,7), -1),
+  check("legendre(7,7)", %legendre(7,7), 0),
+
+  check("issquare_mod_n(1,5)", %issquare_mod_n(1,5), true),
+  check("issquare_mod_n(4,5)", %issquare_mod_n(4,5), true),
+  check("issquare_mod_n(2,5)", %issquare_mod_n(2,5), false),
+  check("issquare_mod_n(3,5)", %issquare_mod_n(3,5), false),
+
+  print("")
+)$
+
+/* Placeholder test functions for sections not yet implemented */
+test_coefficient_extraction() := block([],
+  print("--- Section B: Coefficient Extraction ---"),
+  print("  (not yet implemented)")
+)$
+test_classification() := block([],
+  print("--- Section C: Classification ---"),
+  print("  (not yet implemented)")
+)$
+test_solubility() := block([],
+  print("--- Section D: Local Solubility ---"),
+  print("  (not yet implemented)")
+)$
+test_linear_solver() := block([],
+  print("--- Section E: Linear & XY-Only Solvers ---"),
+  print("  (not yet implemented)")
+)$
+test_pell_fundamental() := block([],
+  print("--- Section F: Pell Fundamental Solver ---"),
+  print("  (not yet implemented)")
+)$
+test_elliptic_solver() := block([],
+  print("--- Section G: Elliptic Solver ---"),
+  print("  (not yet implemented)")
+)$
+test_parabolic_solver() := block([],
+  print("--- Section H: Parabolic Solver ---"),
+  print("  (not yet implemented)")
+)$
+test_hyperbolic_solver() := block([],
+  print("--- Section I: Hyperbolic Solver ---"),
+  print("  (not yet implemented)")
+)$
+test_solve_diophantine() := block([],
+  print("--- Section J: solve_diophantine Integration ---"),
+  print("  (not yet implemented)")
+)$
+test_full_integration() := block([],
+  print("--- Full Integration Tests ---"),
+  print("  (not yet implemented)")
+)$
+
+/* Run all tests */
+run_all_tests() := block([],
+  print("========================================"),
+  print("Diophantine Solver — Test Suite"),
+  print("========================================"),
+  print(""),
+  test_utilities(),
+  test_coefficient_extraction(),
+  test_classification(),
+  test_solubility(),
+  test_linear_solver(),
+  test_pell_fundamental(),
+  test_elliptic_solver(),
+  test_parabolic_solver(),
+  test_hyperbolic_solver(),
+  test_solve_diophantine(),
+  test_full_integration(),
+  print(""),
+  print("========================================"),
+  print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
+  print("========================================"),
+  tests_failed = 0
+)$
+
+/* Run the tests */
+run_all_tests();
+quit();

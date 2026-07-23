@@ -1,0 +1,141 @@
+/* diophantine_solver.mac — Binary Quadratic Diophantine Equation Solver
+ *
+ * Solves: ax² + bxy + cy² + dx + ey + f = 0
+ *
+ * Public API:
+ *   solve_diophantine(eqn)  — main entry point
+ *   classify_form(eqn)      — classification without solving
+ *   test_solubility(eqn)    — local solubility test only
+ *
+ * Methods: purely algebraic (no brute-force bounded search)
+ * For finite cases: returns ALL solutions
+ * For infinite cases: returns recurrence relations with seeds
+ */
+display2d : false$
+
+/* ================================================================ */
+/* Section A: Utility Functions                                     */
+/* ================================================================ */
+
+/* Check if n is a perfect square (n >= 0) */
+%is_perfect_square(n) := block([s],
+  if n < 0 then return(false),
+  if n = 0 then return(true),
+  s : floor(sqrt(n)),
+  is(s*s = n)
+)$
+
+/* Integer square root (n >= 0, n is a perfect square) */
+%integer_sqrt(n) := floor(sqrt(n))$
+
+/* Extended GCD: returns [g, x, y] such that a*x + b*y = g = gcd(a,b) */
+%extended_gcd(a, b) := block([old_r, r, old_s, s, old_t, t, quotient, temp],
+  if b = 0 then return([a, 1, 0]),
+  old_r : a,  r : b,
+  old_s : 1,  s : 0,
+  old_t : 0,  t : 1,
+  while r # 0 do (
+    quotient : floor(old_r / r),
+    temp : r,
+    r : old_r - quotient * r,
+    old_r : temp,
+    temp : s,
+    s : old_s - quotient * s,
+    old_s : temp,
+    temp : t,
+    t : old_t - quotient * t,
+    old_t : temp
+  ),
+  [old_r, old_s, old_t]
+)$
+
+/* Get all integer divisors of n (including negative) */
+%get_divisors(n) := block([absn, pos_divs, all_divs, i],
+  if n = 0 then return([]),
+  absn : abs(n),
+  pos_divs : [],
+  for i : 1 thru absn do
+    if mod(absn, i) = 0 then pos_divs : endcons(i, pos_divs),
+  all_divs : [],
+  for i : 1 thru length(pos_divs) do (
+    all_divs : endcons(-pos_divs[i], all_divs),
+    all_divs : endcons(pos_divs[i], all_divs)
+  ),
+  all_divs
+)$
+
+/* Legendre symbol (a/p) for odd prime p. Returns 1, -1, or 0 */
+%legendre(a, p) := block([a_mod, result],
+  if p = 2 then error("legendre: p must be an odd prime"),
+  a_mod : mod(a, p),
+  if a_mod = 0 then return(0),
+  /* Euler criterion: a^((p-1)/2) mod p */
+  result : power_mod(a_mod, (p - 1) / 2, p),
+  if result = 1 then return(1),
+  -1
+)$
+
+/* Check if a is a quadratic residue modulo n */
+%issquare_mod_n(a, n) := block([a_mod, found],
+  if n <= 1 then return(true),
+  a_mod : mod(a, n),
+  /* Brute force for small n (n is a small prime in our usage) */
+  found : false,
+  for x : 0 thru n - 1 do
+    if mod(x * x, n) = a_mod then found : true,
+  found
+)$
+
+/* ================================================================ */
+/* Section B: Coefficient Extraction                                */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 2) ... */
+
+/* ================================================================ */
+/* Section C: Classification                                        */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 3) ... */
+
+/* ================================================================ */
+/* Section D: Local Solubility Tests                                */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 4) ... */
+
+/* ================================================================ */
+/* Section E: Linear and XY-Only Solvers                            */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 5) ... */
+
+/* ================================================================ */
+/* Section F: Pell Solver (Continued Fractions)                     */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 6) ... */
+
+/* ================================================================ */
+/* Section G: Elliptic Solver                                       */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 7) ... */
+
+/* ================================================================ */
+/* Section H: Parabolic Solver                                      */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 8) ... */
+
+/* ================================================================ */
+/* Section I: Hyperbolic Solver                                     */
+/* ================================================================ */
+
+/* ... (to be implemented in Tasks 9-10) ... */
+
+/* ================================================================ */
+/* Section J: Main Entry Point                                      */
+/* ================================================================ */
+
+/* ... (to be implemented in Task 11) ... */
