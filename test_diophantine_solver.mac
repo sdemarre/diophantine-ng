@@ -402,6 +402,21 @@ test_hyperbolic_solver() := block([r],
   check("classes(5,4) has (3,1)",  member([3, 1],  r), true),
   check("classes(5,4) has (3,-1)", member([3, -1], r), true),
 
+  /* pure Pell x²−2y²=1: one class, seed (1,0), unit (3,2), matrix [[3,4],[2,3]] */
+  r : %pell_solve(2, 1),
+  check("pell_solve(2,1) infinite", assoc(infinite_p, r), true),
+  check("pell_solve(2,1) unit", assoc(fundamental_unit, r), [3, 2]),
+  block([cls, seed, mat, nx, ny],
+    cls : assoc(classes, r),
+    check("pell_solve(2,1) one class", length(cls), 1),
+    seed : assoc(seed, cls[1]),   mat : assoc(recurrence_matrix, cls[1]),
+    /* apply matrix to seed → next solution, must satisfy x²−2y²=1 */
+    nx : mat[1][1]*seed[1] + mat[1][2]*seed[2],
+    ny : mat[2][1]*seed[1] + mat[2][2]*seed[2],
+    check("pell_solve(2,1) step valid", nx^2 - 2*ny^2, 1),
+    check("pell_solve(2,1) step is (3,2)", [nx, ny], [3, 2])
+  ),
+
   print("")
 )$
 test_solve_diophantine() := block([],

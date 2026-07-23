@@ -860,6 +860,23 @@ _pell_fundamental(D) := block(
   dedup
 )$
 
+/* Full solution structure for x² − D·y² = N (pure Pell). D>0 non-square. */
+%pell_solve(D, N) := block([unit, u1, v1, seeds, cls, sd, mat],
+  unit : _pell_fundamental(D),
+  u1 : unit[1], v1 : unit[2],
+  mat : [[u1, D*v1], [v1, u1]],
+  seeds : %pell_classes(D, N),
+  cls : [],
+  for sd in seeds do
+    cls : endcons(
+      [seed = sd, recurrence_matrix = mat, shift = [0, 0]],
+      cls),
+  [ infinite_p = true,
+    fundamental_unit = unit,
+    classes = cls,
+    method = "pell_lmm" ]
+)$
+
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
 /* ================================================================ */
