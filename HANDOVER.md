@@ -130,14 +130,21 @@ Execute `docs/superpowers/plans/2026-07-22-diophantine-solver-impl.md` task by t
 - Commits through Task 5 (linear/XY-only solvers), plus the Pell fundamental fix
 - All existing `.mac`/`.wxm` files committed
 
-### Pell solver fix (2026-07-23)
+### Pell solver fix + rewrite (2026-07-23)
 
-`_pell_fundamental` never returned — Maxima's `return()` inside a `for … do`
-loop exits only the loop (and inside a `block(...)` loop body, only that inner
-block), never the enclosing function, so the found convergent was discarded and
-the function fell through to `error(...)`. Fixed by using a plain `(...)` loop
-body, capturing the loop's value, and factoring the search into
-`_pell_convergent_scan(D, max_terms)`. All 61 tests pass.
+First fixed a control-flow bug: `_pell_fundamental` never returned because
+Maxima's `return()` inside a `for … do` loop exits only the loop (and inside a
+`block(...)` loop body, only that inner block), never the enclosing function —
+so the found convergent was discarded and the function fell through to
+`error(...)`.
+
+Then **rewrote** `_pell_fundamental` around the period-detecting complete-quotient
+state machine of √D (integer-only, no float `sqrt`, no `cf()`/`cflength`). It
+self-terminates: it returns the first convergent with hₖ² - D·kₖ² = 1, guaranteed
+within two CF periods, using Qₖ = 1 (period close) as a finite termination guard.
+This removes the previous fixed 200/1000 term budget entirely. See
+`docs/pell-algorithms-jetir2202033.md` for the underlying theory and the roadmap
+for the generalized case `x² - d·y² = N` (PQa + LMM). All 61 tests pass.
 
 > Note: HANDOVER's earlier claim that `power_mod` is absent from Maxima is
 > stale — `%legendre` uses it and its tests pass on Maxima 5.49.
