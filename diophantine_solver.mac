@@ -711,6 +711,16 @@ _pell_fundamental(D) := block(
 /* Section I: Hyperbolic Solver                                     */
 /* ================================================================ */
 
+/* All z in [0, n-1] with z² ≡ a (mod n). Finite residue scan (LMM step 2). */
+%sqrt_mod(a, n) := block([am, z, roots],
+  if n <= 1 then return([0]),
+  am : mod(a, n),
+  roots : [],
+  for z : 0 thru n - 1 do
+    if mod(z*z, n) = am then roots : endcons(z, roots),
+  roots
+)$
+
 /* ... (to be implemented in Tasks 9-10) ... */
 
 /* ================================================================ */

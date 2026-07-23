@@ -370,9 +370,15 @@ test_parabolic_solver() := block([eqn, result, branch_offsets],
 
   print("")
 )$
-test_hyperbolic_solver() := block([],
+test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
-  print("  (not yet implemented)")
+
+  check("sqrt_mod(2,7)", %sqrt_mod(2, 7), [3, 4]),
+  check("sqrt_mod(4,7)", %sqrt_mod(4, 7), [2, 5]),
+  check("sqrt_mod(0,5)", %sqrt_mod(0, 5), [0]),
+  check("sqrt_mod(1,8)", %sqrt_mod(1, 8), [1, 3, 5, 7]),
+
+  print("")
 )$
 test_solve_diophantine() := block([],
   print("--- Section J: solve_diophantine Integration ---"),
