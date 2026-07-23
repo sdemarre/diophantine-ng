@@ -2,8 +2,8 @@
 
 > **Created:** 2026-07-22
 > **Updated:** 2026-07-23
-> **Status:** Tasks 1–6 complete. Sections A–F implemented; **61/61 tests pass** (Pell fundamental solver fixed).
-> **Next:** Task 7 — Elliptic solver (Sections G–J still stubs)
+> **Status:** Tasks 1–8 complete. Sections A–H implemented; **101/101 tests pass**. (Elliptic + parabolic solvers added; Pell solver already fixed.)
+> **Next:** Section I — Hyperbolic solver (new 8-task plan below), then Task 11 (main entry). Sections I–J still stubs.
 
 ---
 
@@ -44,8 +44,10 @@ The project root contains scattered experimental `.mac` and `.wxm` files with:
 | `ifactors(n)` | ✅ Prime factorization |
 | `sqrt(n)` | ✅ Exact for perfect squares |
 | `integerp(expr)` | ✅ Integer check |
-| `cfpellsolve(D)` | ❌ **DOES NOT EXIST** — must be written |
-| `power_mod(base, exp, mod)` | ❌ **DOES NOT EXIST** — use `rem(base^exp, mod)` |
+| `cfpellsolve(D)` | ❌ **DOES NOT EXIST** — written manually (Pell state machine) |
+| `power_mod(base, exp, mod)` | ✅ **EXISTS** — used by `%legendre`, verified on 5.49 |
+| `mod(a, n)` | ✅ Integer modulo — the library's remainder primitive |
+| `rem(a, n)` | ❌ **ERRORS** — `rem` is not integer remainder in this Maxima; use `mod` |
 
 ### CF Convergent Behavior (verified)
 
@@ -78,8 +80,11 @@ f : ratsimp(subst([x=0, y=0], eqn))
 |------|---------|-------|
 | `docs/superpowers/specs/2026-07-22-diophantine-solver-design.md` | Design spec | **Complete, approved** |
 | `docs/superpowers/plans/2026-07-22-diophantine-solver-impl.md` | 12-task impl plan | **Complete, ready to execute** |
-| `diophantine_solver.mac` | Target library | **Does not exist yet** |
-| `test_diophantine_solver.mac` | Test harness | **Does not exist yet** |
+| `diophantine_solver.mac` | Target library | **Sections A–H implemented** (I, J are stubs) |
+| `test_diophantine_solver.mac` | Test harness | **101/101 passing** (Sections G, H stubs replaced) |
+| `docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md` | 8-task hyperbolic (PQa/LMM) plan | **Ready to execute** |
+| `docs/alpertron-methods.md` | Alpertron methods reference | Complete |
+| `docs/pell-algorithms-jetir2202033.md` | PQa/LMM Pell theory reference | Complete |
 
 ## Next Steps
 
@@ -92,21 +97,19 @@ Execute `docs/superpowers/plans/2026-07-22-diophantine-solver-impl.md` task by t
 3. **Classification** — `classify_form(eqn)` by discriminant
 4. **Local solubility** — `test_solubility(eqn)` at primes 2–31
 5. **Linear + XY-only solvers** — extended GCD + divisor enumeration
-6. **Pell fundamental solver** — `%pell_fundamental(D)` via continued fractions
-7. **Elliptic solver** — algebraic discriminant-bounded enumeration
-8. **Parabolic solver** — perfect-square factorization
-9. **Hyperbolic homogeneous** — factorization + generalized Pell
-10. **Hyperbolic general** — Alpertron variable transformation + shift
-11. **Main entry point** — `solve_diophantine(eqn)` pipeline
+6. ✅ **Pell fundamental solver** — `_pell_fundamental(D)`, period-detecting CF state machine
+7. ✅ **Elliptic solver** — `%solve_elliptic`, exact discriminant bounds, returns ALL solutions
+8. ✅ **Parabolic solver** — `%solve_parabolic`, perfect-square substitution, structured parametric output
+9. **Hyperbolic** — SUPERSEDED by the standalone 8-task plan `docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md` (PQa/LMM reduction to standard Pell; the original Tasks 9–10 grid-search sketch is retired). Do this next, in a separate session.
+11. **Main entry point** — `solve_diophantine(eqn)` pipeline (after hyperbolic)
 12. **Integration tests** — all 10 spec test cases
 
 ### Critical Implementation Notes
 
-- **No `power_mod` in Maxima** — use `rem(a^b, m)` instead (works for small exponents as in Legendre symbol)
-- **No `cfpellsolve`** — implemented manually via `cf(sqrt(D))` + convergent testing
-- **Automorph computation** — `%find_integer_automorph` needs a bounded search to find integer `(r, s_a)` satisfying `r² + b·r·s_a + a·c·s_a² = 1`. The plan's inline code has extensive reasoning about this — follow the implemented approach.
-- **`%find_pell_seeds`** uses bounded search for SEEDS only (not final solutions). This is acceptable — the bound is algebraically derived from Lagrange bounds, and recurrence generates all solutions from seeds.
-- **Maxima `rem()` with negatives**: `rem(-7, 3)` returns `-1` in Maxima (truncation toward zero). Always normalize: `if r < 0 then r : r + m`.
+- **`power_mod` EXISTS** in Maxima 5.49 — `%legendre` uses it directly (the earlier "does not exist" note was wrong).
+- **Use `mod(a, n)`, never `rem(a, n)`** — `rem` errors in this Maxima (not integer remainder). The entire library uses `mod`. `mod(a,n) = 0` is a sign-safe divisibility test.
+- **No `cfpellsolve`** — implemented manually as a period-detecting CF state machine (`_pell_fundamental`).
+- **No bounded search anywhere** — this replaces the original plan's seed-grid sketch. `docs/alpertron-methods.md` §8 corrects the record: Alpertron uses NO brute-force seed search (the elliptic bound is the exact ellipse extent). The new hyperbolic plan reduces to a standard Pell `U²−D·V²=M` solved by PQa (self-terminating on the CF period) + LMM class enumeration — all finite, no scan of the solution set. Any earlier "bounded search for seeds is acceptable" note is retired.
 
 ### 10 Spec Test Cases
 
@@ -127,7 +130,9 @@ Execute `docs/superpowers/plans/2026-07-22-diophantine-solver-impl.md` task by t
 
 - Repository initialized at `/home/serge/src/diophantine/.git`
 - Branch: `worktree-diophantine-solver` (worktree at `.claude/worktrees/diophantine-solver`)
-- Commits through Task 5 (linear/XY-only solvers), plus the Pell fundamental fix
+- Commits through Task 8: Pell fix + rewrite, elliptic solver (`ec944e5`), parabolic solver (`2967b05`, `7475fcc`)
+- Progress ledger at `.superpowers/sdd/progress.md` (Tasks 1–8 marked complete)
+- One minor open item for final review: `%parabolic_from_linear` `fixed_v1`/`fixed_v2` arms untested (unreachable for the a=b=c=0 layout)
 - All existing `.mac`/`.wxm` files committed
 
 ### Pell solver fix + rewrite (2026-07-23)
