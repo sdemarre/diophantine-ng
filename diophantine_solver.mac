@@ -394,7 +394,90 @@ _pell_fundamental(D) := block(
 /* Section G: Elliptic Solver                                       */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 7) ... */
+/* Solve ax²+bxy+cy²+dx+ey+f=0 for Δ < 0 (definite form).
+ * Returns ALL integer solutions as [[x1,y1], [x2,y2], ...].
+ *
+ * Algorithm (Alpertron):
+ * Treat as quadratic in y: c·y² + (bx+e)·y + (ax²+dx+f) = 0
+ * Discriminant in y must be non-negative perfect square:
+ *   Δ_y = (bx+e)² - 4c(ax²+dx+f)
+ *   = (b²-4ac)x² + 2(be-2cd)x + (e²-4cf)
+ * Since b²-4ac < 0, this is a downward parabola giving exact bounds on x.
+ *
+ * Note: x_min/x_max are derived from float(root1)/float(root2) via
+ * ceiling/floor, then widened by 1 on each side. Floating-point rounding
+ * can shift a root that lands exactly (or very near) an integer, causing
+ * ceiling/floor to drop a valid boundary x. Widening the scanned range
+ * is safe because every x in range is independently re-verified via the
+ * exact perfect-square and integer-divisibility tests below, so a wider
+ * range can only catch a missed boundary — it cannot admit a spurious
+ * solution. */
+%solve_elliptic(eqn, coeffs, vars) := block([
+  a, b, c, d, e, f, v1, v2,
+  quad_A, quad_B, quad_C,
+  disc_quad, sqrt_disc,
+  root1, root2, x_min, x_max,
+  x_val, disc_y, sqrt_disc_y, y_num1, y_num2, y_den,
+  y_val1, y_val2, solutions
+],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
+
+  solutions : [],
+
+  /* Discriminant as quadratic in x: (b²-4ac)x² + 2(be-2cd)x + (e²-4cf) >= 0 */
+  quad_A : b^2 - 4*a*c,    /* < 0 since Δ < 0 */
+  quad_B : 2*(b*e - 2*c*d),
+  quad_C : e^2 - 4*c*f,
+
+  /* Find roots of quad_A*x² + quad_B*x + quad_C = 0 */
+  disc_quad : quad_B^2 - 4*quad_A*quad_C,
+
+  if disc_quad < 0 then (
+    /* The discriminant is always negative — no real x gives non-negative Δ_y */
+    return([])
+  ),
+
+  /* Roots: (-B ± sqrt(disc)) / (2*A) */
+  sqrt_disc : sqrt(disc_quad),
+  root1 : ratsimp((-quad_B - sqrt_disc) / (2*quad_A)),
+  root2 : ratsimp((-quad_B + sqrt_disc) / (2*quad_A)),
+
+  /* x_min = ceil(min(root1,root2)), x_max = floor(max(root1,root2)) */
+  /* Use float conversion for ceil/floor, then convert back to integer.
+   * Widen by 1 on each side to guard against float rounding dropping a
+   * boundary x — the per-x checks below reject any spurious x. */
+  x_min : ceiling(min(float(root1), float(root2))) - 1,
+  x_max : floor(max(float(root1), float(root2))) + 1,
+
+  /* For each integer x in [x_min, x_max], solve the quadratic in y */
+  for x_val : x_min thru x_max do (
+    /* Δ_y = (b·x+e)² - 4c(a·x²+d·x+f) */
+    disc_y : (b*x_val + e)^2 - 4*c*(a*x_val^2 + d*x_val + f),
+
+    if disc_y >= 0 and %is_perfect_square(disc_y) then (
+      sqrt_disc_y : %integer_sqrt(disc_y),
+      y_num1 : -(b*x_val + e) + sqrt_disc_y,
+      y_num2 : -(b*x_val + e) - sqrt_disc_y,
+      y_den : 2*c,
+
+      /* Check y = y_num1 / y_den is integer */
+      if y_den # 0 and mod(y_num1, y_den) = 0 then (
+        y_val1 : y_num1 / y_den,
+        solutions : endcons([x_val, y_val1], solutions)
+      ),
+
+      /* Check y = y_num2 / y_den is integer (distinct from y_num1) */
+      if disc_y # 0 and y_den # 0 and mod(y_num2, y_den) = 0 then (
+        y_val2 : y_num2 / y_den,
+        solutions : endcons([x_val, y_val2], solutions)
+      )
+    )
+  ),
+
+  solutions
+)$
 
 /* ================================================================ */
 /* Section H: Parabolic Solver                                      */

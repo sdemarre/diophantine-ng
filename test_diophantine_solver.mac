@@ -234,9 +234,32 @@ test_pell_fundamental() := block([sol, u, v, D],
 
   print("")
 )$
-test_elliptic_solver() := block([],
+test_elliptic_solver() := block([result, sol_count],
   print("--- Section G: Elliptic Solver ---"),
-  print("  (not yet implemented)")
+
+  /* x² + y² = 25: solutions (±3,±4), (±4,±3), (±5,0), (0,±5) = 12 solutions */
+  result : %solve_elliptic(x^2 + y^2 - 25, [1, 0, 1, 0, 0, -25], [x, y]),
+  sol_count : length(result),
+  check("x²+y²=25 count", sol_count, 12),
+  /* Verify every solution */
+  for sol in result do
+    check("x²+y²=25 solution valid", sol[1]^2 + sol[2]^2, 25),
+
+  /* 2x² + 3xy + 5y² = 7: Δ = 9-40 = -31 < 0 */
+  result : %solve_elliptic(2*x^2 + 3*x*y + 5*y^2 - 7, [2, 3, 5, 0, 0, -7], [x, y]),
+  for sol in result do
+    check("2x²+3xy+5y²=7 valid", 2*sol[1]^2 + 3*sol[1]*sol[2] + 5*sol[2]^2, 7),
+
+  /* x² + y² = 1: (±1,0), (0,±1) = 4 solutions */
+  result : %solve_elliptic(x^2 + y^2 - 1, [1, 0, 1, 0, 0, -1], [x, y]),
+  sol_count : length(result),
+  check("x²+y²=1 count", sol_count, 4),
+
+  /* x² + y² = 0: only (0,0) */
+  result : %solve_elliptic(x^2 + y^2, [1, 0, 1, 0, 0, 0], [x, y]),
+  check("x²+y²=0", result, [[0, 0]]),
+
+  print("")
 )$
 test_parabolic_solver() := block([],
   print("--- Section H: Parabolic Solver ---"),
