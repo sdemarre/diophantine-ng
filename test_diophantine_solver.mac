@@ -135,9 +135,26 @@ test_classification() := block([result, type, D],
 
   print("")
 )$
-test_solubility() := block([],
+test_local_solubility() := block([result],
   print("--- Section D: Local Solubility ---"),
-  print("  (not yet implemented)")
+
+  /* 3x² - 17y² = 19 has obstruction mod 17 */
+  result : test_solubility(3*x^2 - 17*y^2 - 19),
+  check("obstruction mod 17 for 3x²-17y²-19", result[1], 17),
+
+  /* x² - 2y² = 1 should have no local obstruction */
+  result : test_solubility(x^2 - 2*y^2 - 1),
+  check("no obstruction for x²-2y²-1", result, true),
+
+  /* x² + y² = 25 should have no local obstruction */
+  result : test_solubility(x^2 + y^2 - 25),
+  check("no obstruction for x²+y²-25", result, true),
+
+  /* x² - 5y² = 4 should have no local obstruction */
+  result : test_solubility(x^2 - 5*y^2 - 4),
+  check("no obstruction for x²-5y²-4", result, true),
+
+  print("")
 )$
 test_linear_solver() := block([],
   print("--- Section E: Linear & XY-Only Solvers ---"),
@@ -177,7 +194,7 @@ run_all_tests() := block([],
   test_utilities(),
   test_coefficient_extraction(),
   test_classification(),
-  test_solubility(),
+  test_local_solubility(),
   test_linear_solver(),
   test_pell_fundamental(),
   test_elliptic_solver(),

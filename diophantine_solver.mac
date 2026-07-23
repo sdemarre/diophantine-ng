@@ -183,7 +183,70 @@ classify_form(eqn) := block([result],
 /* Section D: Local Solubility Tests                                */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 4) ... */
+/* Test local solubility at a single prime p */
+/* Returns true if solutions exist mod p, false otherwise */
+%local_test_p(eqn, coeffs, vars, p) := block([a, b, c, d, e, f, v1, v2, x, disc_y, found],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
+
+  found : false,
+
+  if p = 2 then (
+    /* Exhaustive check mod 2 — try all 4 combinations */
+    for x : 0 thru 1 do
+      for y : 0 thru 1 do (
+        if is(mod(ratsimp(subst([v1=x, v2=y], eqn)), 2) = 0) then found : true
+      )
+  ) else (
+    /* For odd primes: treat as quadratic in y */
+    /* c*y² + (b*x+e)*y + (a*x²+d*x+f) = 0 */
+    /* Discriminant in y: (b*x+e)² - 4*c*(a*x²+d*x+f) */
+    for x : 0 thru p - 1 do (
+      /* Compute discriminant mod p */
+      disc_y : mod((b*x + e)^2 - 4*c*(a*x^2 + d*x + f), p),
+
+      /* Special case: if c ≡ 0 mod p, equation is linear in y */
+      if mod(c, p) = 0 then (
+        /* Linear: (b*x+e)*y + (a*x²+d*x+f) ≡ 0 (mod p) */
+        if mod(b*x + e, p) # 0 then (
+          /* Has a solution for y */
+          found : true
+        ) else if mod(a*x^2 + d*x + f, p) = 0 then (
+          /* 0 = 0, any y works */
+          found : true
+        )
+      ) else if %issquare_mod_n(disc_y, p) then (
+        found : true
+      )
+    )
+  ),
+
+  found
+)$
+
+/* Test local solubility at multiple primes */
+/* Returns true (no obstruction) or [p, "obstruction mod p"] */
+test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction],
+  result : %classify_full(eqn),
+  coeffs : result[3],
+  vars : result[4],
+
+  /* Skip for purely linear equations (handled differently) */
+  if result[1] = "linear" then return(true),
+
+  primes : [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31],
+
+  obstruction : true,
+  for i : 1 thru length(primes) do (
+    if obstruction # true then break,
+    p : primes[i],
+    if not %local_test_p(eqn, coeffs, vars, p) then
+      obstruction : [p, "obstruction mod " + string(p)]
+  ),
+
+  obstruction
+)$
 
 /* ================================================================ */
 /* Section E: Linear and XY-Only Solvers                            */
