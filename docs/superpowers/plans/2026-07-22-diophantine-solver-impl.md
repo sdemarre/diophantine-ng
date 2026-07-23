@@ -1373,10 +1373,15 @@ git commit -m "feat: add parabolic solver (Δ=0, degenerate cases)
 
 ### Task 9: Hyperbolic Homogeneous Solver
 
-> **⚠️ SUPERSEDED (2026-07-23).** Tasks 9 and 10 below describe the original
-> Alpertron automorph approach, which relied on **bounded search** for seeds and
-> the automorph — rejected by the project's no-bounded-search constraint. They are
-> replaced by the self-terminating PQa/LMM design in
+> **⚠️ SUPERSEDED (2026-07-23).** Tasks 9 and 10 below implement seed-finding
+> (`%find_pell_seeds`) and the automorph (`%find_integer_automorph`) with a
+> **bounded brute-force grid search** — see the double `for` loop over
+> `[-search_bound, search_bound]²` in `%find_pell_seeds`. That was a shortcut in
+> *this plan*, not the algorithm it cited: Alpertron's actual method for the
+> generalized Pell / binary-quadratic case is the same self-terminating
+> continued-fraction (PQa/LMM) approach, which needs no search box. The bounded
+> grid is rejected by the project's no-bounded-search constraint. These tasks are
+> replaced by the PQa/LMM design in
 > **`docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md`**. Execute that
 > plan for the hyperbolic branch instead. The text here is retained only for
 > historical context. Task 6 (Pell Fundamental Solver) is done; Tasks 7, 8, 11,
