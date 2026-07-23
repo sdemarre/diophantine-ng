@@ -417,6 +417,25 @@ test_hyperbolic_solver() := block([r],
     check("pell_solve(2,1) step is (3,2)", [nx, ny], [3, 2])
   ),
 
+  /* case 1: x²−2y²−1 → D=8; substituting (x,y)=(1,0) into U,V satisfies U²−8V²=M */
+  block([red, D, M, Ue, Ve, U, V],
+    red : %reduce_to_pell([1, 0, -2, 0, 0, -1], [x, y]),
+    D : red[1], M : red[2], Ue : red[3], Ve : red[4],
+    check("reduce case1 D", D, 8),
+    U : subst([x=1, y=0], Ue),  V : subst([x=1, y=0], Ve),
+    check("reduce case1 satisfies", U^2 - D*V^2, M)
+  ),
+  /* case 10: x²−7y²+3x−2y−5 → D=28, M=−3184; (2,−1)→U=−48,V=14 */
+  block([red, D, M, Ue, Ve, U, V],
+    red : %reduce_to_pell([1, 0, -7, 3, -2, -5], [x, y]),
+    D : red[1], M : red[2], Ue : red[3], Ve : red[4],
+    check("reduce case10 D", D, 28),
+    check("reduce case10 M", M, -3184),
+    U : subst([x=2, y=-1], Ue),  V : subst([x=2, y=-1], Ve),
+    check("reduce case10 U,V", [U, V], [-48, 14]),
+    check("reduce case10 satisfies", U^2 - D*V^2, M)
+  ),
+
   print("")
 )$
 test_solve_diophantine() := block([],

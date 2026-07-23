@@ -877,6 +877,21 @@ _pell_fundamental(D) := block(
     method = "pell_lmm" ]
 )$
 
+/* Affine reduction of the general hyperbolic form to U² − D·V'² = M.
+ * Returns [D, M, Uexpr, Vexpr] with U,V symbolic in vars = [v1, v2].
+ * See docs/pell-algorithms-jetir2202033.md and plan Task 5 header. */
+%reduce_to_pell(coeffs, vars) := block([a, b, c, d, e, f, D, M, v1, v2, Ue, Ve],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
+  D : b^2 - 4*a*c,
+  if D <= 0 then error("%reduce_to_pell: expected Δ > 0, got ", D),
+  M  : 4 * ((b*d - 2*a*e)^2 - D*(d^2 - 4*a*f)),
+  Ue : 2*D*v2 + 2*(b*d - 2*a*e),
+  Ve : 4*a*v1 + 2*b*v2 + 2*d,
+  [D, M, Ue, Ve]
+)$
+
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
 /* ================================================================ */
