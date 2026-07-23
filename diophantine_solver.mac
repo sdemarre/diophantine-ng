@@ -331,7 +331,59 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
 /* Section F: Pell Solver (Continued Fractions)                     */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 6) ... */
+/* Scan continued-fraction convergents of sqrt(D) for the fundamental
+ * Pell solution, using at most `max_terms` CF terms.
+ * Returns [u, v] with u² - Dv² = 1, or false if not found within the bound.
+ *
+ * Maxima control-flow note: `return()` inside a `for … do` loop terminates
+ * the LOOP (making the loop expression evaluate to the returned value) but
+ * does NOT return from the enclosing block. A `block(...)` loop body is even
+ * worse — `return` there exits only that inner block and the loop keeps
+ * going. So the loop body must be a plain `(...)` sequence and we capture the
+ * loop's value, then propagate it out of the function explicitly. */
+_pell_convergent_scan(D, max_terms) := block([
+  cf_terms, n_terms, p_km2, p_km1, p_k, q_km2, q_km1, q_k, a_k, k, res
+],
+  cflength : max_terms,
+  cf_terms : cf(sqrt(D)),
+  n_terms : length(cf_terms),
+
+  /* Convergent 0: a₀/1 */
+  p_km2 : 1,      p_km1 : cf_terms[1],
+  q_km2 : 0,      q_km1 : 1,
+  if p_km1^2 - D * q_km1^2 = 1 and q_km1 > 0 then return([p_km1, q_km1]),
+
+  /* Convergents k = 1, 2, … — capture the loop's early-return value */
+  res : for k : 2 thru n_terms do (
+    a_k : cf_terms[k],
+    p_k : a_k * p_km1 + p_km2,
+    q_k : a_k * q_km1 + q_km2,
+
+    if p_k^2 - D * q_k^2 = 1 and q_k > 0 then return([p_k, q_k]),
+
+    p_km2 : p_km1,  p_km1 : p_k,
+    q_km2 : q_km1,  q_km1 : q_k
+  ),
+
+  if listp(res) then res else false
+)$
+
+/* Find fundamental solution to x² - Dy² = 1 using continued fractions.
+ * D must be a positive non-square integer.
+ * Returns [u, v] with u² - Dv² = 1 and v > 0 minimal. */
+_pell_fundamental(D) := block([result],
+  if D <= 0 then error("_pell_fundamental: D must be positive"),
+  if %is_perfect_square(D) then error("_pell_fundamental: D must not be a perfect square"),
+
+  /* Try 200 terms first, then escalate to 1000 if needed */
+  result : _pell_convergent_scan(D, 200),
+  if listp(result) then return(result),
+
+  result : _pell_convergent_scan(D, 1000),
+  if listp(result) then return(result),
+
+  error("_pell_fundamental: could not find fundamental solution for D=", D)
+)$
 
 /* ================================================================ */
 /* Section G: Elliptic Solver                                       */

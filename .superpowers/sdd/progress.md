@@ -1,0 +1,5 @@
+Task 1: complete (commit dc9270c, review clean)
+Task 2: complete (commit 4b3042c, review clean)
+Task 3: complete (commit d27a079, review clean)
+Task 4: complete (commit a9b0765, review clean)
+Task 5: complete (commit b77d292, review clean)

@@ -1,8 +1,9 @@
 # Handover: Diophantine Solver Implementation
 
 > **Created:** 2026-07-22
-> **Status:** Design approved, implementation plan written, **0 code written**
-> **Next:** Execute the 12-task implementation plan
+> **Updated:** 2026-07-23
+> **Status:** Tasks 1–6 complete. Sections A–F implemented; **61/61 tests pass** (Pell fundamental solver fixed).
+> **Next:** Task 7 — Elliptic solver (Sections G–J still stubs)
 
 ---
 
@@ -125,6 +126,18 @@ Execute `docs/superpowers/plans/2026-07-22-diophantine-solver-impl.md` task by t
 ## Git State
 
 - Repository initialized at `/home/serge/src/diophantine/.git`
-- 2 commits: design spec + implementation plan
+- Branch: `worktree-diophantine-solver` (worktree at `.claude/worktrees/diophantine-solver`)
+- Commits through Task 5 (linear/XY-only solvers), plus the Pell fundamental fix
 - All existing `.mac`/`.wxm` files committed
-- Branch: `master`
+
+### Pell solver fix (2026-07-23)
+
+`_pell_fundamental` never returned — Maxima's `return()` inside a `for … do`
+loop exits only the loop (and inside a `block(...)` loop body, only that inner
+block), never the enclosing function, so the found convergent was discarded and
+the function fell through to `error(...)`. Fixed by using a plain `(...)` loop
+body, capturing the loop's value, and factoring the search into
+`_pell_convergent_scan(D, max_terms)`. All 61 tests pass.
+
+> Note: HANDOVER's earlier claim that `power_mod` is absent from Maxima is
+> stale — `%legendre` uses it and its tests pass on Maxima 5.49.
