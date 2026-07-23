@@ -388,6 +388,20 @@ test_hyperbolic_solver() := block([r],
   check("pqa(0,1,7) G3,B3 => x²−7y²=1",
     block([g, b], g : r[4][5], b : r[4][6], g^2 - 7*b^2), 1),
 
+  /* negative Pell */
+  check("neg_unit(2) = [1,1]", %pell_neg_unit(2), [1, 1]),   /* 1−2 = −1 */
+  check("neg_unit(3) none", %pell_neg_unit(3), false),       /* period even */
+
+  /* classes: x²−3y²=1 → single class, rep (1,0) */
+  check("classes(3,1) count", length(%pell_classes(3, 1)), 1),
+  check("classes(3,1) rep", member([1, 0], %pell_classes(3, 1)), true),
+
+  /* classes: x²−5y²=4 → seeds must generate (2,0),(3,1),(3,−1) families */
+  r : %pell_classes(5, 4),
+  check("classes(5,4) has (2,0)",  member([2, 0],  r), true),
+  check("classes(5,4) has (3,1)",  member([3, 1],  r), true),
+  check("classes(5,4) has (3,-1)", member([3, -1], r), true),
+
   print("")
 )$
 test_solve_diophantine() := block([],

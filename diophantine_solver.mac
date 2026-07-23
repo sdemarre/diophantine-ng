@@ -763,7 +763,102 @@ _pell_fundamental(D) := block(
   res
 )$
 
-/* ... (to be implemented in Tasks 9-10) ... */
+/* Minimal solution of t² − D·u² = −1, or false if none exists.
+ * Exists iff the period of √D is odd; the seed is the last convergent of the
+ * first period (Q_i = 1 with value −1). We scan one period via %pqa. */
+%pell_neg_unit(D) := block([rows, row, g, b, res],
+  if %is_perfect_square(D) then error("%pell_neg_unit: D must be non-square"),
+  rows : %pqa(0, 1, D),
+  res : false,
+  for row in rows do (
+    g : row[5], b : row[6],
+    if g^2 - D*b^2 = -1 and res = false then res : [g, b]
+  ),
+  res
+)$
+
+/* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
+ * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
+%same_class(D, N, x1, y1, x2, y2) := block([P, Q],
+  P : (x1*x2 - D*y1*y2) / N,
+  Q : (y1*x2 - x1*y2) / N,
+  integerp(P) and integerp(Q) and (P^2 - D*Q^2 = 1)
+)$
+
+/* One primitive representative per class of x² − D·y² = N (LMM, doc §7). */
+%pell_classes(D, N) := block(
+  [seeds, fdivs, f, m, zs, z, rows, i, r, s, neg, t, u, found, dedup, sd, keep, x0, y0],
+  if N = 0 then error("%pell_classes: N must be nonzero"),
+  seeds : [],
+
+  /* enumerate f > 0 with f² | N */
+  fdivs : [],
+  for f in _all_divisors(abs(N)) do
+    if f > 0 and mod(N, f*f) = 0 then fdivs : endcons(f, fdivs),
+
+  for f in fdivs do block([mm],
+    m : N / (f*f),
+    mm : abs(m),
+
+    /* Axis solutions when N = f² (m = 1): [f,0] plus its sign siblings.
+     * Added FIRST (ahead of the z-loop below) so this trivial, minimal
+     * representative wins the class-dedup priority over any larger
+     * associate the PQa convergent scan would otherwise produce for the
+     * same class. */
+    if m = 1 then (
+      x0 : f, y0 : 0,
+      seeds : endcons([x0, y0], seeds),
+      seeds : endcons([x0, -y0], seeds),
+      seeds : endcons([-x0, y0], seeds)
+    ),
+
+    /* class parameters z with z² ≡ D (mod |m|), normalized to (−|m|/2, |m|/2] */
+    zs : [],
+    for z in %sqrt_mod(D, mm) do
+      block([zn], zn : z, if zn > mm/2 then zn : zn - mm, zs : endcons(zn, zs)),
+    for z in zs do (
+      rows : %pqa(z, mm, D),
+      /* first i ≥ 1 with |Q_i| = 1 */
+      found : false,
+      for i : 2 thru length(rows) do (
+        if abs(rows[i][4]) = 1 and found = false then (
+          found : true,
+          r : rows[i-1][5],  s : rows[i-1][6],
+          if r^2 - D*s^2 = m then (
+            x0 : f*r, y0 : f*s,
+            /* seed + sign siblings, added immediately (inline) so this
+             * (smaller, earlier) representative takes dedup priority over
+             * whatever a later (f,z) branch produces for the same class. */
+            seeds : endcons([x0, y0], seeds),
+            seeds : endcons([x0, -y0], seeds),
+            seeds : endcons([-x0, y0], seeds)
+          )
+          else (
+            neg : %pell_neg_unit(D),
+            if neg # false then (
+              t : neg[1], u : neg[2],
+              x0 : f*(r*t + s*u*D), y0 : f*(r*u + s*t),
+              seeds : endcons([x0, y0], seeds),
+              seeds : endcons([x0, -y0], seeds),
+              seeds : endcons([-x0, y0], seeds)
+            )
+            /* TODO extra-period branch */
+          )
+        )
+      )
+    )
+  ),
+
+  /* dedupe: drop exact duplicates and same-class duplicates */
+  dedup : [],
+  for sd in seeds do (
+    keep : true,
+    for kd in dedup do
+      if %same_class(D, N, sd[1], sd[2], kd[1], kd[2]) then keep : false,
+    if keep then dedup : endcons(sd, dedup)
+  ),
+  dedup
+)$
 
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
