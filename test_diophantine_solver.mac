@@ -446,6 +446,48 @@ test_hyperbolic_solver() := block([r],
     check("factored x²−y²=24 has (7,5)", member([7, 5], s), true)
   ),
 
+  /* --- dispatcher %solve_hyperbolic --- */
+
+  /* case 1: classic Pell x²−2y²=1 */
+  block([res, cls, sd, mat, sh, nx, ny],
+    res : %solve_hyperbolic(x^2 - 2*y^2 - 1, [1, 0, -2, 0, 0, -1], [x, y]),
+    check("case1 infinite", assoc(infinite_p, res), true),
+    cls : assoc(classes, res),
+    sd : assoc(seed, cls[1]),
+    check("case1 seed valid", sd[1]^2 - 2*sd[2]^2, 1),
+    mat : assoc(recurrence_matrix, cls[1]),  sh : assoc(shift, cls[1]),
+    nx : mat[1][1]*sd[1] + mat[1][2]*sd[2] + sh[1],
+    ny : mat[2][1]*sd[1] + mat[2][2]*sd[2] + sh[2],
+    check("case1 next valid", nx^2 - 2*ny^2, 1)
+  ),
+
+  /* case 10: with linear terms; seeds and recurrence must land on real solutions.
+     FORWARD chain of the recurrence T (matrix [[127,336],[48,127]], shift [237,90]):
+       (2,−1) --T--> (155,59) --T--> (39746,15023) ...
+     and BACKWARD: T(731,−277) = (2,−1), so (731,−277) is the *predecessor* of (2,−1).
+     A second class: (−158,59) --T--> (−5,−1) --T--> (−734,−277). */
+  block([res, cls, sol_ok, cc, sd, mat, sh, nx, ny, reach],
+    res : %solve_hyperbolic(x^2 - 7*y^2 + 3*x - 2*y - 5, [1, 0, -7, 3, -2, -5], [x, y]),
+    cls : assoc(classes, res),
+    /* every seed satisfies the original equation */
+    sol_ok : true,
+    for cc in cls do block([s2],
+      s2 : assoc(seed, cc),
+      if s2[1]^2 - 7*s2[2]^2 + 3*s2[1] - 2*s2[2] - 5 # 0 then sol_ok : false),
+    check("case10 all seeds valid", sol_ok, true),
+    /* one recurrence step stays on the variety */
+    cc : cls[1], sd : assoc(seed, cc),
+    mat : assoc(recurrence_matrix, cc), sh : assoc(shift, cc),
+    nx : mat[1][1]*sd[1] + mat[1][2]*sd[2] + sh[1],
+    ny : mat[2][1]*sd[1] + mat[2][2]*sd[2] + sh[2],
+    check("case10 step stays on variety",
+      nx^2 - 7*ny^2 + 3*nx - 2*ny - 5, 0),
+    /* the set {(2,−1),(155,59),(731,−277),(−5,−1),(−158,59),(−734,−277)} must be
+       reachable: check (2,−1) appears as some seed */
+    check("case10 contains (2,-1)",
+      member(true, map(lambda([c], is(assoc(seed, c) = [2, -1])), cls)), true)
+  ),
+
   print("")
 )$
 test_solve_diophantine() := block([],

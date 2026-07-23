@@ -925,6 +925,115 @@ _pell_fundamental(D) := block(
   sols
 )$
 
+/* true iff every entry of a 3×3 Maxima matrix is an integer */
+%mat_all_integer(Mx) := block([r, c, ok],
+  ok : true,
+  for r : 1 thru 3 do for c : 1 thru 3 do
+    if not integerp(Mx[r,c]) then ok : false,
+  ok
+)$
+
+/* Recover integer (x,y) from (U,V')=(Uval,Vval) via linsolve; false if the
+ * unique rational preimage is not integral (that (U,V') is a Pell solution
+ * that does not lift to an integer point of the original equation). */
+%recover_from_UV(Ue, Ve, Uval, Vval, vars) := block([x, y, sol, xv, yv],
+  x : vars[1],  y : vars[2],
+  sol : linsolve([Ue = Uval, Ve = Vval], [x, y]),
+  if sol = [] then return(false),
+  xv : rhs(sol[1]),  yv : rhs(sol[2]),
+  if integerp(xv) and integerp(yv) then [xv, yv] else false
+)$
+
+/* Extract the affine recurrence in (v1,v2) from the reduction.
+ * Returns matrix([P,Q,K],[R,S,L],[0,0,1]) — the augmented affine map carrying
+ * one solution to the next, derived by linsolve so direction is never in doubt.
+ * The unit step in (U,V') space is Unext = u1·U + D·v1·V, Vnext = v1·U + u1·V;
+ * we solve U(n1,n2)=Unext, V(n1,n2)=Vnext for the next point (n1,n2). */
+%hyp_recurrence(D, Ue, Ve, u1, v1, vars, kbound) := block(
+  [x, y, n1, n2, Un, Vn, sol, xe, ye, P, Q, K, R, S, L, Aff, k, Ak],
+  x : vars[1],  y : vars[2],
+  Un : u1*Ue + D*v1*Ve,
+  Vn : v1*Ue + u1*Ve,
+  sol : linsolve([ subst([x = n1, y = n2], Ue) = Un,
+                   subst([x = n1, y = n2], Ve) = Vn ], [n1, n2]),
+  xe : rhs(sol[1]),  ye : rhs(sol[2]),
+  P : ratcoeff(xe, x),  Q : ratcoeff(xe, y),  K : subst([x = 0, y = 0], xe),
+  R : ratcoeff(ye, x),  S : ratcoeff(ye, y),  L : subst([x = 0, y = 0], ye),
+  Aff : matrix([P, Q, K], [R, S, L], [0, 0, 1]),
+  /* smallest k ≥ 1 making the composed map all-integer (usually k=1) */
+  Ak : Aff,  k : 1,
+  while not %mat_all_integer(Ak) and k < kbound do
+    (k : k + 1, Ak : Aff^^k),
+  Ak
+)$
+
+/* Full solver for the hyperbolic case Δ = b²−4ac > 0.
+ * Δ a perfect square → the form factors, finite solution list.
+ * Otherwise reduce to U²−D·V'²=M, derive the (x,y) recurrence symbolically,
+ * and lift one integer seed per Pell class back to original coordinates. */
+%solve_hyperbolic(eqn, coeffs, vars) := block(
+  [a, b, c, d, e, f, D, x, y, red, M, Ue, Ve, unit, u1, v1,
+   Aff, Prec, Qrec, Krec, Rrec, Srec, Lrec, umat, pell, classes_out,
+   cl, seedXY, xy, found_seed, order_bound],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  x : vars[1],  y : vars[2],
+  D : b^2 - 4*a*c,
+
+  if %is_perfect_square(D) then
+    return([ infinite_p = false,
+             solutions = %hyperbolic_factored(coeffs, vars),
+             method = "factorization" ]),
+
+  red : %reduce_to_pell(coeffs, vars),
+  M : red[2], Ue : red[3], Ve : red[4],
+  unit : _pell_fundamental(D),  u1 : unit[1], v1 : unit[2],
+  /* integrality of the lift is a congruence condition modulo lcm(2D, 4a);
+   * the unit step is invertible mod that lcm, so its orbit is purely periodic
+   * and a walk of this many steps is exhaustive, not a search.
+   * (lcm computed via gcd: Maxima's lcm() needs load(functs).) */
+  order_bound : abs(2*D * 4*a) / gcd(2*D, 4*a) + 2,
+
+  /* (1) recurrence in (x,y), as augmented 3×3 affine matrix */
+  Aff : %hyp_recurrence(D, Ue, Ve, u1, v1, vars, order_bound),
+  Prec : Aff[1,1], Qrec : Aff[1,2], Krec : Aff[1,3],
+  Rrec : Aff[2,1], Srec : Aff[2,2], Lrec : Aff[2,3],
+
+  /* (2) one integer seed per Pell class of U²−D·V'²=M.
+     %pell_solve returns class seeds (X,Y) that are (U,V') coordinates.
+     umat is the unit step in (U,V') space, used to walk to an integral (x,y).
+     %pell_classes identifies (X,Y) with −(X,Y) (they are the same class, via
+     the norm-1 unit P=−1, Q=0), so each walk step must test both signs. */
+  umat : matrix([u1, D*v1], [v1, u1]),
+  pell : %pell_solve(D, M),
+  classes_out : [],
+  for cl in assoc(classes, pell) do block([cv, j],
+    seedXY : assoc(seed, cl),
+    cv : matrix([seedXY[1]], [seedXY[2]]),   /* (U,V') column */
+    found_seed : false,
+    j : 1,
+    while found_seed = false and j <= order_bound do (
+      xy : %recover_from_UV(Ue, Ve, cv[1,1], cv[2,1], vars),
+      if xy = false then
+        xy : %recover_from_UV(Ue, Ve, -cv[1,1], -cv[2,1], vars),
+      if xy # false then found_seed : xy,
+      cv : umat . cv,
+      j : j + 1
+    ),
+    if found_seed # false then
+      classes_out : endcons(
+        [ seed = found_seed,
+          recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
+          shift = [Krec, Lrec] ],
+        classes_out)
+  ),
+
+  [ infinite_p = true,
+    fundamental_unit = unit,
+    classes = classes_out,
+    method = "pell_lmm" ]
+)$
+
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
 /* ================================================================ */
