@@ -721,6 +721,48 @@ _pell_fundamental(D) := block(
   roots
 )$
 
+/* Integer floor of (P + √D)/Q for either sign of Q (D non-square). */
+%pqa_a(P, Q, a0) :=
+  if Q > 0 then floor((P + a0) / Q)
+  else       floor((P + a0 + 1) / Q)$
+
+/* PQa expansion of (P0+√D)/Q0 over one full period.
+ * Returns rows [i, a_i, P_i, Q_i, G_i, B_i]. Self-terminating on state repeat.
+ * See docs/pell-algorithms-jetir2202033.md §6. */
+%pqa(P0, Q0, D) := block(
+  [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, key, res],
+  if D <= 0 or %is_perfect_square(D) then
+    error("%pqa: D must be a positive non-square, got ", D),
+  if Q0 = 0 then error("%pqa: Q0 must be nonzero"),
+  if mod(D - P0^2, Q0) # 0 then
+    error("%pqa: require P0^2 ≡ D (mod Q0)"),
+
+  a0 : %integer_sqrt(D),
+  P : P0,  Q : Q0,
+  G2 : -P0, G1 : Q0,        /* G_{-2}, G_{-1} */
+  B2 : 1,   B1 : 0,         /* B_{-2}, B_{-1} */
+  rows : [],
+  seen : [],
+  i : 0,
+
+  res : do (
+    if member([P, Q], seen) then return(rows),   /* period closed */
+    seen : endcons([P, Q], seen),
+    a : %pqa_a(P, Q, a0),
+    G : a*G1 + G2,
+    B : a*B1 + B2,
+    rows : endcons([i, a, P, Q, G, B], rows),
+    /* advance */
+    block([Pn], Pn : a*Q - P,
+      P : Pn,
+      Q : (D - Pn^2) / Q),
+    G2 : G1, G1 : G,
+    B2 : B1, B1 : B,
+    i : i + 1
+  ),
+  res
+)$
+
 /* ... (to be implemented in Tasks 9-10) ... */
 
 /* ================================================================ */
