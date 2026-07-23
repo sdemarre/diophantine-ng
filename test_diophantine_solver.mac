@@ -436,6 +436,16 @@ test_hyperbolic_solver() := block([r],
     check("reduce case10 satisfies", U^2 - D*V^2, M)
   ),
 
+  /* homogeneous perfect-square: x²−y²=24 → (x−y)(x+y)=24, finite solutions.
+     divisor pairs (d1,d2) with d1·d2=24, x=(d1+d2)/2, y=(d2−d1)/2 integers */
+  block([s],
+    s : %hyperbolic_factored([1, 0, -1, 0, 0, -24], [x, y]),
+    check("factored x²−y²=24 all valid",
+      every(lambda([p], p[1]^2 - p[2]^2 = 24), s), true),
+    check("factored x²−y²=24 has (5,1)", member([5, 1], s), true),
+    check("factored x²−y²=24 has (7,5)", member([7, 5], s), true)
+  ),
+
   print("")
 )$
 test_solve_diophantine() := block([],

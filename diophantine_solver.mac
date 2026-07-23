@@ -892,6 +892,39 @@ _pell_fundamental(D) := block(
   [D, M, Ue, Ve]
 )$
 
+/* Perfect-square discriminant: a·x²+b·xy+c·y² = n factors linearly.
+ * Homogeneous case (d=e=0). Enumerate divisor pairs of the constant. */
+%hyperbolic_factored(coeffs, vars) := block(
+  [a, b, c, d, e, f, k, n, sols, divs, d1, d2, xx, yy],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  if d # 0 or e # 0 then
+    error("perfect-square hyperbolic with linear terms not yet supported"),
+  k : %integer_sqrt(b^2 - 4*a*c),
+  n : -f,                                   /* a·x²+b·xy+c·y² = n */
+  sols : [],
+  /* (2a·x+(b−k)y)(2a·x+(b+k)y) = 4a·n ; enumerate divisor factorizations */
+  divs : _all_divisors(4*a*n),
+  for d1 in divs do (
+    if mod(4*a*n, d1) = 0 then block([d2],
+      d2 : (4*a*n) / d1,
+      /* 2a·x+(b−k)y = d1 ; 2a·x+(b+k)y = d2  → solve the 2×2 linear system */
+      block([ynum, xnum],
+        ynum : d2 - d1,                     /* = 2k·y */
+        xnum : d1 + d2,                     /* = 4a·x + 2b·y */
+        if mod(ynum, 2*k) = 0 then (
+          yy : ynum / (2*k),
+          if mod(xnum - 2*b*yy, 4*a) = 0 then (
+            xx : (xnum - 2*b*yy) / (4*a),
+            sols : endcons([xx, yy], sols)
+          )
+        )
+      )
+    )
+  ),
+  sols
+)$
+
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
 /* ================================================================ */
