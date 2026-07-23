@@ -265,7 +265,7 @@ Test equations covering every case:
 
 ## Research Sources
 
-- [Alpertron — Methods for Solving Diophantine Equations](https://www.alpertron.com.ar/METHODS.HTM) — primary algorithm source
+- [Alpertron — Methods for Solving Diophantine Equations](https://www.alpertron.com.ar/METHODS.HTM) — primary algorithm source; extracted verbatim into [`docs/alpertron-methods.md`](../../alpertron-methods.md)
 - [Stanford — Binary Quadratic Forms](https://crypto.stanford.edu/pbc/notes/numbertheory/form.html) — classification, reduction theory, representation
 - [Wikipedia — Pell's Equation](https://en.wikipedia.org/wiki/Pell%27s_equation) — generalized Pell algorithm, Lagrange bounds
 - [Wikipedia — Chakravala Method](https://en.wikipedia.org/wiki/Chakravala_method) — alternative fundamental unit computation

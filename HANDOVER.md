@@ -67,7 +67,7 @@ f : ratsimp(subst([x=0, y=0], eqn))
 
 ### Algorithm Sources (researched and consolidated)
 
-- **[Alpertron](https://www.alpertron.com.ar/METHODS.HTM)** — primary source, complete algorithms for all cases including hyperbolic general solver recurrences
+- **[Alpertron](https://www.alpertron.com.ar/METHODS.HTM)** — primary source, complete algorithms for all cases including hyperbolic general solver recurrences (extracted into `docs/alpertron-methods.md`)
 - **[Stanford](https://crypto.stanford.edu/pbc/notes/numbertheory/form.html)** — classification, reduction theory, representation
 - **[Wikipedia — Pell's Equation](https://en.wikipedia.org/wiki/Pell%27s_equation)** — generalized Pell, Lagrange bounds, class grouping
 - **[Wikipedia — Chakravala Method](https://en.wikipedia.org/wiki/Chakravala_method)** — alternative fundamental unit computation
