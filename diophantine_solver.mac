@@ -50,7 +50,7 @@ display2d : false$
 )$
 
 /* Get all integer divisors of n (including negative) */
-%get_divisors(n) := block([absn, pos_divs, all_divs, i],
+_all_divisors(n) := block([absn, pos_divs, all_divs, i],
   if n = 0 then return([]),
   absn : abs(n),
   pos_divs : [],
@@ -252,7 +252,80 @@ test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction],
 /* Section E: Linear and XY-Only Solvers                            */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 5) ... */
+/* Solve d*x + e*y + f = 0 */
+/* Returns [solvable_p, solution_form] where solution_form is:
+ *   [parametric, x_step, y_step, x0, y0] meaning
+ *   x = x0 + x_step * t, y = y0 + y_step * t */
+_solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
+
+  if d = 0 and e = 0 then (
+    if f = 0 then
+      return([true, [all, "all (v1,v2) pairs are solutions"]])
+    else
+      return([false, "no solution (0 ≠ 0)"])
+  ),
+
+  if d = 0 then (
+    /* e*y + f = 0 */
+    if mod(f, e) = 0 then
+      return([true, [fixed_v2, -f/e]])
+    else
+      return([false, "no integer solution"])
+  ),
+
+  if e = 0 then (
+    /* d*x + f = 0 */
+    if mod(f, d) = 0 then
+      return([true, [fixed_v1, -f/d]])
+    else
+      return([false, "no integer solution"])
+  ),
+
+  egcd : %extended_gcd(d, e),
+  g : egcd[1],
+  /* Handle negative gcd from extended_gcd */
+  if g < 0 then (g : -g, egcd : [-egcd[1], -egcd[2], -egcd[3]]),
+
+  if mod(f, g) # 0 then
+    return([false, concat("gcd(", d, ",", e, ")=", g, " does not divide ", f)]),
+
+  /* d*u + e*v = g, and f/g * (d*u + e*v) = f */
+  u : egcd[2], v : egcd[3],
+  /* Particular solution: x0 = -(f/g)*u, y0 = -(f/g)*v */
+  /* General: x = x0 + (e/g)*t, y = y0 - (d/g)*t */
+  return([true, [parametric, e/g, -(d/g), -(f/g)*u, -(f/g)*v]])
+)$
+
+/* Solve b*xy + d*x + e*y + f = 0 */
+/* Factor as (b*x+e)(b*y+d) = d*e - b*f, enumerate divisors */
+_solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, delta, i],
+  b : coeffs[2], d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  v1 : vars[1], v2 : vars[2],
+
+  M : d*e - b*f,
+  solutions : [],
+
+  if M = 0 then (
+    /* (b*x+e)(b*y+d) = 0 means b*x+e=0 OR b*y+d=0 */
+    if mod(e, b) = 0 then
+      solutions : cons([fixed_v1 = -e/b, "v2 is any integer"], solutions),
+    if mod(d, b) = 0 then
+      solutions : cons([fixed_v2 = -d/b, "v1 is any integer"], solutions),
+    return(solutions)
+  ),
+
+  divs : _all_divisors(M),
+  for i : 1 thru length(divs) do (
+    delta : divs[i],
+    /* delta = b*x+e, M/delta = b*y+d */
+    if mod(delta - e, b) = 0 and mod(M/delta - d, b) = 0 then
+      solutions : endcons([ (delta - e)/b, (M/delta - d)/b ], solutions)
+  ),
+
+  solutions
+)$
 
 /* ================================================================ */
 /* Section F: Pell Solver (Continued Fractions)                     */

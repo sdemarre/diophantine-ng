@@ -156,9 +156,44 @@ test_local_solubility() := block([result],
 
   print("")
 )$
-test_linear_solver() := block([],
+test_linear_solver() := block([result, coeffs, sol],
   print("--- Section E: Linear & XY-Only Solvers ---"),
-  print("  (not yet implemented)")
+
+  /* 6x + 9y + 3 = 0: gcd(6,9)=3, 3|3, so solvable */
+  coeffs : [0, 0, 0, 6, 9, 3],
+  result : _solve_linear(coeffs, [x, y]),
+  check("6x+9y+3 solvable", result[1], true),
+  check("6x+9y+3 parametric", result[2][1], parametric),
+  /* Check particular solution: t=0 gives x0,y0 */
+  /* 6*x0 + 9*y0 + 3 = 0 */
+  check("6x+9y+3 particular sol",
+    6*result[2][4] + 9*result[2][5] + 3, 0),
+
+  /* 2x + 4y + 5 = 0: gcd(2,4)=2, 2 does NOT divide 5 */
+  coeffs : [0, 0, 0, 2, 4, 5],
+  result : _solve_linear(coeffs, [x, y]),
+  check("2x+4y+5 not solvable", result[1], false),
+
+  /* 3x + 0y + 6 = 0 → x = -2 */
+  coeffs : [0, 0, 0, 3, 0, 6],
+  result : _solve_linear(coeffs, [x, y]),
+  check("3x+6 fixed x", result[2][1], fixed_v1),
+  check("3x+6 x value", result[2][2], -2),
+
+  /* XY-only: 5xy + 3x + 7y + 1 = 0 */
+  /* Factor: (5x+7)(5y+3) = 3*7-5*1 = 16 */
+  /* Divisors of 16: ±1,±2,±4,±8,±16 */
+  coeffs : [0, 5, 0, 3, 7, 1],
+  result : _solve_xy_only(coeffs, [x, y]),
+  check("XY-only returns list", listp(result), true),
+  /* Verify each solution satisfies the equation */
+  for i : 1 thru length(result) do (
+    sol : result[i],
+    check("XY-only solution valid",
+      5*sol[1]*sol[2] + 3*sol[1] + 7*sol[2] + 1, 0)
+  ),
+
+  print("")
 )$
 test_pell_fundamental() := block([],
   print("--- Section F: Pell Fundamental Solver ---"),
