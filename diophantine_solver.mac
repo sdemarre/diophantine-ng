@@ -483,7 +483,229 @@ _pell_fundamental(D) := block(
 /* Section H: Parabolic Solver                                      */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 8) ... */
+/* Solve ax²+bxy+cy²+dx+ey+f=0 for Δ = b²-4ac = 0.
+ *
+ * Return shape — %solve_parabolic (and its helpers below) return a LIST
+ * of "branches". Each branch is one of:
+ *
+ *   [param, [xA,xB,xC], [yA,yB,yC]]
+ *     For every integer t:
+ *       x = xA*t^2 + xB*t + xC
+ *       y = yA*t^2 + yB*t + yC
+ *     is guaranteed to be an integer solution of the original equation
+ *     (xA/yA = 0 gives a linear-in-t, i.e. straight-line, branch — the
+ *     common case; both nonzero gives a genuinely quadratic-in-t curve).
+ *     t ranges over ALL of ℤ for a single branch.
+ *   [all]
+ *     Every integer pair (x,y) is a solution (degenerate 0=0 case).
+ *
+ * An empty list [] means the equation is parabolic but PROVABLY has no
+ * integer solutions (a discriminant or divisibility obstruction was
+ * found). This is a structured, substitution-verifiable shape: callers
+ * can plug concrete integers for t into the two polynomials and confirm
+ * the original equation evaluates to 0 — no free-text parsing needed.
+ *
+ * Algorithm (Alpertron, https://www.alpertron.com.ar/METHODS.HTM):
+ * 1. g = gcd(a,c), a'=a/g, b'=b/g, c'=c/g
+ * 2. (b')² = 4a'c', so a' = α², c' = γ² (perfect squares, since a',c'
+ *    are coprime and their product is a perfect square up to the factor
+ *    4)
+ * 3. Substitution w = αx + γy collapses the quadratic part to g·w²
+ * 4. The remaining d·x+e·y+f is either proportional to w (pure
+ *    quadratic in w, each root gives an entire line of (x,y) solutions
+ *    via the extended Euclidean algorithm) or not (Cramer's rule gives
+ *    x,y as quadratic-in-w rational functions; only w in certain
+ *    residue classes mod a fixed determinant yield integer (x,y), and
+ *    within each such class x,y are quadratic in a free parameter t).
+ * 5. a=0 or c=0 sub-cases (degenerate: the "square" direction vanishes)
+ *    are handled directly rather than via the α,γ substitution.
+ */
+
+/* All integer roots t of A*t^2 + B*t + C = 0 (A a nonzero integer). */
+%quadratic_int_roots(A, B, C) := block([disc, sqrt_d, roots, num, den, r],
+  roots : [],
+  disc : B^2 - 4*A*C,
+  if disc < 0 then return([]),
+  if not %is_perfect_square(disc) then return([]),
+  sqrt_d : %integer_sqrt(disc),
+  den : 2*A,
+  num : -B + sqrt_d,
+  if mod(num, den) = 0 then (
+    r : num/den,
+    if not member(r, roots) then roots : endcons(r, roots)
+  ),
+  if sqrt_d # 0 then (
+    num : -B - sqrt_d,
+    if mod(num, den) = 0 then (
+      r : num/den,
+      if not member(r, roots) then roots : endcons(r, roots)
+    )
+  ),
+  roots
+)$
+
+/* Solve alpha*x + gamma*y = target for all integer (x,y), alpha > 0.
+ * Returns [] if unsolvable, else a single-element list holding one
+ * [param, [xA,xB,xC], [yA,yB,yC]] branch (linear in t). */
+%parabolic_line(alpha, gamma, target) := block([egcd, g, u, v, x0, y0],
+  egcd : %extended_gcd(alpha, gamma),
+  g : egcd[1], u : egcd[2], v : egcd[3],
+  if g < 0 then (g : -g, u : -u, v : -v),
+  if mod(target, g) # 0 then return([]),
+  x0 : (target/g) * u,
+  y0 : (target/g) * v,
+  [[param, [0, gamma/g, x0], [0, -alpha/g, y0]]]
+)$
+
+/* Shared helper for the "quadratic numerator over a fixed denominator"
+ * pattern that arises whenever x and y are rational functions of a
+ * free integer w with a common denominator DEN (DEN # 0):
+ *   x = (xA*w^2 + xB*w + xC) / DEN
+ *   y = (yA*w^2 + yB*w + yC) / DEN
+ * Shifting w by DEN shifts each numerator by a multiple of DEN (the
+ * numerators are degree-2 polynomials in w), so whether a given w
+ * yields integer (x,y) depends only on w mod |DEN|. We therefore scan
+ * residues r = 0..|DEN|-1 and, for each residue admitting integer
+ * (x,y), return the branch parametrized by w = r + |DEN|*t. */
+%parabolic_quad_branches(DEN, xA, xB, xC, yA, yB, yC) := block(
+  [m, sgn, r, branches, nx, ny],
+  branches : [],
+  m : abs(DEN),
+  sgn : DEN / m,
+  for r : 0 thru m - 1 do (
+    nx : xA*r^2 + xB*r + xC,
+    ny : yA*r^2 + yB*r + yC,
+    if mod(nx, DEN) = 0 and mod(ny, DEN) = 0 then
+      branches : endcons(
+        [param,
+         [xA*m*sgn, sgn*(2*xA*r + xB), nx/DEN],
+         [yA*m*sgn, sgn*(2*yA*r + yB), ny/DEN]],
+        branches)
+  ),
+  branches
+)$
+
+/* Degenerate case a = c = 0 (then b = 0 too, since D = b² = 0):
+ * d*x + e*y + f = 0. Delegate to the existing linear solver (Section E)
+ * and translate its result into the [param,...] / [all] shape. */
+%parabolic_from_linear(coeffs, vars) := block([lin, form],
+  lin : _solve_linear(coeffs, vars),
+  if lin[1] = false then return([]),
+  form : lin[2],
+  if form[1] = all then return([[all]]),
+  if form[1] = parametric then
+    /* form = [parametric, xstep, ystep, x0, y0] */
+    return([[param, [0, form[2], form[4]], [0, form[3], form[5]]]]),
+  if form[1] = fixed_v1 then
+    return([[param, [0, 0, form[2]], [0, 1, 0]]]),
+  if form[1] = fixed_v2 then
+    return([[param, [0, 1, 0], [0, 0, form[2]]]]),
+  []
+)$
+
+/* Case a = 0, c # 0 (b = 0 is forced by D = b²-4ac = 0):
+ * c*y² + e*y + d*x + f = 0. */
+%parabolic_case_a_zero(coeffs, vars) := block([c, d, e, f, roots, branches, r0],
+  c : coeffs[3], d : coeffs[4], e : coeffs[5], f : coeffs[6],
+
+  if d = 0 then (
+    /* Pure quadratic in y; x is completely free for each root. */
+    roots : %quadratic_int_roots(c, e, f),
+    branches : [],
+    for r0 in roots do
+      branches : endcons([param, [0, 1, 0], [0, 0, r0]], branches),
+    return(branches)
+  ),
+
+  /* x = -(c*y²+e*y+f)/d, with y = w free. yA=0,yB=d,yC=0 makes the
+   * generic helper produce y = w exactly (division by d cancels). */
+  %parabolic_quad_branches(d, -c, -e, -f, 0, d, 0)
+)$
+
+/* Case c = 0, a # 0 (b = 0 is forced): a*x² + d*x + e*y + f = 0. */
+%parabolic_case_c_zero(coeffs, vars) := block([a, d, e, f, roots, branches, r0],
+  a : coeffs[1], d : coeffs[4], e : coeffs[5], f : coeffs[6],
+
+  if e = 0 then (
+    /* Pure quadratic in x; y is completely free for each root. */
+    roots : %quadratic_int_roots(a, d, f),
+    branches : [],
+    for r0 in roots do
+      branches : endcons([param, [0, 0, r0], [0, 1, 0]], branches),
+    return(branches)
+  ),
+
+  /* y = -(a*x²+d*x+f)/e, with x = w free. */
+  %parabolic_quad_branches(e, 0, e, 0, -a, -d, -f)
+)$
+
+/* Main case: a # 0 and c # 0 (so, since D=0 forces ac = (b/2)² ≥ 0 and
+ * both are nonzero, a and c have the same sign). */
+%parabolic_general(coeffs, vars) := block(
+  [a, b, c, d, e, f, g, a_prime, b_prime, c_prime, alpha, gamma, s, gamma_s,
+   A2, roots, w0, branches, qxA, qxB, qxC, qyA, qyB, qyC],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+
+  /* Normalize a > 0 (equation = 0 is sign-invariant); c follows since
+   * a*c > 0 here. This keeps a_prime, c_prime positive for the sqrt. */
+  if a < 0 then (a : -a, b : -b, c : -c, d : -d, e : -e, f : -f),
+
+  g : gcd(a, c),
+  a_prime : a/g, b_prime : b/g, c_prime : c/g,
+
+  alpha : %integer_sqrt(a_prime),
+  gamma : %integer_sqrt(c_prime),
+  /* a_prime, c_prime are coprime and 4*a_prime*c_prime = b_prime^2, so
+   * both must be perfect squares; this check is a defensive guard. */
+  if alpha^2 # a_prime or gamma^2 # c_prime then return([]),
+
+  s : if b_prime > 0 then 1 else -1,
+  gamma_s : s * gamma,
+  /* Now a*x²+b*x*y+c*y² = g*(alpha*x + gamma_s*y)^2 identically. */
+
+  A2 : alpha*e - gamma_s*d,
+
+  if A2 = 0 then (
+    /* d*x+e*y is proportional to w = alpha*x+gamma_s*y, so the equation
+     * reduces to a pure quadratic in w: g*w² + d*w + alpha*f = 0
+     * (equation *alpha, using d = m*alpha, e = m*gamma_s for the
+     * proportionality constant m). Each integer root w0 then gives a
+     * full line of (x,y) solutions via alpha*x+gamma_s*y = w0. */
+    roots : %quadratic_int_roots(g*alpha, d, alpha*f),
+    branches : [],
+    for w0 in roots do
+      branches : append(branches, %parabolic_line(alpha, gamma_s, w0)),
+    return(branches)
+  ),
+
+  /* A2 # 0: solve the 2x2 linear system
+   *   alpha*x + gamma_s*y = w
+   *   d*x + e*y = -(g*w^2+f)
+   * for (x,y) via Cramer's rule, as rational functions of w with
+   * common denominator A2 = alpha*e - gamma_s*d. */
+  qxA : g*gamma_s, qxB : e, qxC : gamma_s*f,
+  qyA : -g*alpha,  qyB : -d, qyC : -alpha*f,
+  %parabolic_quad_branches(A2, qxA, qxB, qxC, qyA, qyB, qyC)
+)$
+
+/* Public dispatcher: routes to the right sub-case. */
+%solve_parabolic(eqn, coeffs, vars) := block([a, c],
+  a : coeffs[1], c : coeffs[3],
+  if a = 0 and c = 0 then return(%parabolic_from_linear(coeffs, vars)),
+  if a = 0 then return(%parabolic_case_a_zero(coeffs, vars)),
+  if c = 0 then return(%parabolic_case_c_zero(coeffs, vars)),
+  %parabolic_general(coeffs, vars)
+)$
+
+/* Verify one [param, [xA,xB,xC], [yA,yB,yC]] branch by substituting a
+ * concrete integer t into the original equation and checking for 0. */
+%parabolic_branch_check(eqn, v1, v2, branch, t_val) := block([xp, yp, xv, yv],
+  xp : branch[2], yp : branch[3],
+  xv : xp[1]*t_val^2 + xp[2]*t_val + xp[3],
+  yv : yp[1]*t_val^2 + yp[2]*t_val + yp[3],
+  is(ratsimp(subst([v1 = xv, v2 = yv], eqn)) = 0)
+)$
 
 /* ================================================================ */
 /* Section I: Hyperbolic Solver                                     */
