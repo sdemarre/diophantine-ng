@@ -97,6 +97,14 @@ _all_divisors(n) := block([absn, pos_divs, all_divs, i, j],
   found
 )$
 
+/* Normalize an input to a single expression that equals zero.
+ * Accepts either a bare expression (treated as expr = 0) or an equation
+ * A = B, which is rewritten to A - B. Idempotent on expressions and atoms. */
+%normalize_eqn(eqn) :=
+  if atom(eqn) then eqn
+  else if op(eqn) = "=" then lhs(eqn) - rhs(eqn)
+  else eqn$
+
 /* ================================================================ */
 /* Section B: Coefficient Extraction                                */
 /* ================================================================ */
@@ -186,6 +194,7 @@ _all_divisors(n) := block([absn, pos_divs, all_divs, i, j],
 
 /* Public: classify without solving */
 classify_form(eqn) := block([result],
+  eqn : %normalize_eqn(eqn),
   result : %classify_full(eqn),
   [result[1], result[2]]
 )$
@@ -239,6 +248,7 @@ classify_form(eqn) := block([result],
 /* Test local solubility at multiple primes */
 /* Returns true (no obstruction) or [p, "obstruction mod p"] */
 test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction],
+  eqn : %normalize_eqn(eqn),
   result : %classify_full(eqn),
   coeffs : result[3],
   vars : result[4],
@@ -1124,6 +1134,10 @@ solve_diophantine(eqn) := block([
   a, b, c, d, e, f,
   result
 ],
+  /* Accept equation form A = B (normalize to A - B) as well as a bare
+   * expression; everything downstream operates on the = 0 form. */
+  eqn : %normalize_eqn(eqn),
+
   print(""),
   print("========================================"),
   print("Solving: ", eqn, " = 0"),

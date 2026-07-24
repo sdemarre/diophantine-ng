@@ -694,6 +694,47 @@ test_full_integration() := block([result, sol],
   print("")
 )$
 
+/* ========== Section K: Equation-Form Input (A = B) ========== */
+/* The public functions must accept equations A = B, normalizing to A - B,
+ * and produce results identical to the A - B - 0 expression form. */
+test_equation_input() := block([res_eq, res_expr, sol_eq, sol_expr],
+  print("--- Section K: Equation-Form Input (A = B) ---"),
+
+  /* classify_form: equation form matches expression form (hyperbolic) */
+  res_eq   : classify_form(x^2 = 2*y^2 + 1),
+  res_expr : classify_form(x^2 - 2*y^2 - 1),
+  check("classify_form(A=B) type matches expr", res_eq, res_expr),
+  check("classify_form(A=B) is hyperbolic", res_eq[1], "hyperbolic"),
+
+  /* classify_form: elliptic equation form */
+  check("classify_form(x^2+y^2=25) elliptic",
+        classify_form(x^2 + y^2 = 25), classify_form(x^2 + y^2 - 25)),
+
+  /* test_solubility: equation form matches expression form */
+  check("test_solubility(A=B) no obstruction",
+        test_solubility(x^2 = 2*y^2 + 1), true),
+  check("test_solubility(3x^2=17y^2+19) obstruction matches",
+        test_solubility(3*x^2 = 17*y^2 + 19),
+        test_solubility(3*x^2 - 17*y^2 - 19)),
+
+  /* solve_diophantine: equation form dispatches identically (hyperbolic) */
+  sol_eq   : solve_diophantine(x^2 = 2*y^2 + 1),
+  check("solve_diophantine(A=B) type hyperbolic", assoc(type, sol_eq), "hyperbolic"),
+  check("solve_diophantine(A=B) soluble", assoc(soluble, sol_eq), true),
+  check("solve_diophantine(A=B) infinite", assoc(infinite_p, sol_eq), true),
+
+  /* solve_diophantine: equation form, elliptic, ALL solutions found */
+  sol_expr : solve_diophantine(x^2 + y^2 = 25),
+  check("solve_diophantine(x^2+y^2=25) elliptic", assoc(type, sol_expr), "elliptic"),
+  check("solve_diophantine(x^2+y^2=25) count 12", assoc(solution_count, sol_expr), 12),
+
+  /* A = B with terms on both sides collapses correctly (linear) */
+  check("classify_form(6x=-9y-3) linear",
+        classify_form(6*x = -9*y - 3)[1], "linear"),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -712,6 +753,7 @@ run_all_tests() := block([],
   test_hyperbolic_integration(),
   test_solve_diophantine(),
   test_full_integration(),
+  test_equation_input(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
