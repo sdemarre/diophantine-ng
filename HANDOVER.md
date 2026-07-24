@@ -2,8 +2,8 @@
 
 > **Created:** 2026-07-22
 > **Updated:** 2026-07-24
-> **Status:** Sections A–I complete; **153/153 tests pass**. Hyperbolic solver (Section I, `%solve_hyperbolic`, PQa/LMM 8-task plan) done and merged to master; final whole-branch review passed (ready-to-merge).
-> **Next:** Task 11 — Section J main entry `solve_diophantine(eqn)` pipeline dispatching to the classified solver, then Task 12 full integration (10 spec cases).
+> **Status:** **COMPLETE — all 12 tasks done, Sections A–J; 201/201 tests pass.** Section J (Task 11 `solve_diophantine(eqn)` main-entry dispatcher + Task 12 full integration over all 10 spec cases + `print_solutions`) done; final whole-branch review clean (ready-to-merge, all Minor findings fixed). The library is feature-complete: `solve_diophantine(eqn)` classifies, runs the local-solubility test, dispatches to the case solver (linear / xy-only / elliptic / parabolic / hyperbolic), and returns a structured `key = value` result (finite cases list ALL solutions; infinite cases return seeds + recurrence via `solution_data`).
+> **Next:** Nothing required — feature-complete. Optional work is the **Deferred follow-ups** below.
 >
 > **Deferred follow-ups** (documented in `docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md` "Deferred (Future Work)"): LMM extra-period branch (silently drops a class if hit — unreachable for spec cases); `%hyperbolic_factored` errors on perfect-square Δ with linear terms and on `a=0`; `%sqrt_mod` is an O(n) residue scan so large-coefficient inputs (|M|~1e6+) are slow (spec cases fast) — fix via Tonelli–Shanks + Hensel + CRT.
 

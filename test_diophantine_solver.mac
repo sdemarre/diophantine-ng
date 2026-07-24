@@ -589,13 +589,109 @@ test_hyperbolic_integration() := block([res, cls, cc, pts, p, allok],
 
   print("")
 )$
-test_solve_diophantine() := block([],
+test_solve_diophantine() := block([result],
   print("--- Section J: solve_diophantine Integration ---"),
-  print("  (not yet implemented)")
+
+  /* Test 1: Classic Pell x^2 - 2y^2 = 1 */
+  result : solve_diophantine(x^2 - 2*y^2 - 1),
+  check("Pell: type hyperbolic", assoc(type, result), "hyperbolic"),
+  check("Pell: soluble", assoc(soluble, result), true),
+  check("Pell: infinite", assoc(infinite_p, result), true),
+
+  /* Test 2: Local obstruction 3x^2 - 17y^2 = 19.
+   * Matches test_local_solubility (Section D): the obstruction is at
+   * p=17, not p=3 — 3x^2-17y^2-19 has solutions mod 3 (y^2=1 mod 3 is
+   * solvable) but none mod 17 (12 is not a QR mod 17). */
+  result : solve_diophantine(3*x^2 - 17*y^2 - 19),
+  check("obstruction: not soluble", assoc(soluble, result), false),
+  check("obstruction: prime 17", assoc(obstruction, result)[1], 17),
+
+  /* Test 3: Elliptic x^2 + y^2 = 25 */
+  result : solve_diophantine(x^2 + y^2 - 25),
+  check("circle: type elliptic", assoc(type, result), "elliptic"),
+  check("circle: 12 solutions", assoc(solution_count, result), 12),
+
+  /* Test 4: Linear 6x + 9y + 3 = 0 */
+  result : solve_diophantine(6*x + 9*y + 3),
+  check("linear: type", assoc(type, result), "linear"),
+  check("linear: solvable", assoc(soluble, result), true),
+
+  /* Test 5: XY-only 5xy + 3x + 7y + 1 = 0 */
+  result : solve_diophantine(5*x*y + 3*x + 7*y + 1),
+  check("xy-only: type", assoc(type, result), "xy-only"),
+
+  print("")
 )$
-test_full_integration() := block([],
+test_full_integration() := block([result, sol],
   print("--- Full Integration Tests ---"),
-  print("  (not yet implemented)")
+
+  /* Spec Test 1: x^2 - 2y^2 = 1 (classic Pell) */
+  result : solve_diophantine(x^2 - 2*y^2 - 1),
+  check("IT1: Pell type", assoc(type, result), "hyperbolic"),
+  check("IT1: soluble", assoc(soluble, result), true),
+
+  /* Spec Test 2: x^2 - 3y^2 = 1 */
+  result : solve_diophantine(x^2 - 3*y^2 - 1),
+  check("IT2: Pell type", assoc(type, result), "hyperbolic"),
+
+  /* Spec Test 3: x^2 + y^2 = 25 -> 12 solutions */
+  result : solve_diophantine(x^2 + y^2 - 25),
+  check("IT3: 12 solutions", assoc(solution_count, result), 12),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT3: solution valid", sol[1]^2 + sol[2]^2, 25),
+
+  /* Spec Test 4: (x-2y)^2 = 9 (parabolic) */
+  result : solve_diophantine(x^2 - 4*x*y + 4*y^2 - 9),
+  check("IT4: parabolic", assoc(type, result), "parabolic"),
+
+  /* Spec Test 5: 5xy + 3x + 7y + 1 (XY-only) */
+  result : solve_diophantine(5*x*y + 3*x + 7*y + 1),
+  check("IT5: xy-only", assoc(type, result), "xy-only"),
+  check("IT5: solution count", assoc(solution_count, result), 2),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do (
+    if listp(sol) and length(sol) = 2 then
+      check("IT5: solution valid", 5*sol[1]*sol[2] + 3*sol[1] + 7*sol[2] + 1, 0)
+  ),
+
+  /* Spec Test 6: 6x + 9y + 3 = 0 (linear) */
+  result : solve_diophantine(6*x + 9*y + 3),
+  check("IT6: linear", assoc(type, result), "linear"),
+
+  /* Spec Test 7: 3x^2 - 17y^2 = 19 (local obstruction) */
+  result : solve_diophantine(3*x^2 - 17*y^2 - 19),
+  check("IT7: obstruction", assoc(soluble, result), false),
+
+  /* Spec Test 8: x^2 - 5y^2 = 4 (multi-class hyperbolic) */
+  result : solve_diophantine(x^2 - 5*y^2 - 4),
+  check("IT8: hyperbolic", assoc(type, result), "hyperbolic"),
+
+  /* Spec Test 9: 2x^2 + 3xy + 5y^2 = 7 (elliptic with cross term) */
+  result : solve_diophantine(2*x^2 + 3*x*y + 5*y^2 - 7),
+  check("IT9: elliptic", assoc(type, result), "elliptic"),
+  check("IT9: solution count", assoc(solution_count, result), 2),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT9: solution valid", 2*sol[1]^2 + 3*sol[1]*sol[2] + 5*sol[2]^2, 7),
+
+  /* Spec Test 10: x^2 - 7y^2 + 3x - 2y - 5 (hyperbolic with linear terms) */
+  result : solve_diophantine(x^2 - 7*y^2 + 3*x - 2*y - 5),
+  check("IT10: hyperbolic", assoc(type, result), "hyperbolic"),
+  check("IT10: soluble", assoc(soluble, result), true),
+
+  /* Spec Test 11: x^2 - y^2 - 3 (hyperbolic, perfect-square discriminant,
+   * finite via factorization: (x-y)(x+y)=3) */
+  result : solve_diophantine(x^2 - y^2 - 3),
+  check("IT11: hyperbolic-finite type", assoc(type, result), "hyperbolic"),
+  check("IT11: infinite_p false", assoc(infinite_p, result), false),
+  check("IT11: soluble", assoc(soluble, result), true),
+  check("IT11: solution count", assoc(solution_count, result), 4),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT11: solution valid", sol[1]^2 - sol[2]^2 - 3, 0),
+
+  print("")
 )$
 
 /* Run all tests */

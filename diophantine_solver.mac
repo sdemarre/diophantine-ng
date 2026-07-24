@@ -1105,4 +1105,237 @@ _pell_fundamental(D) := block(
 /* Section J: Main Entry Point                                      */
 /* ================================================================ */
 
-/* ... (to be implemented in Task 11) ... */
+/* Top-level dispatcher: classify, test local solubility, then route to
+ * the case-specific solver (Sections E–I). Returns a `key = value`
+ * association list — read fields with assoc(key, result), NOT
+ * result[key] (integer-indexing does not do a symbolic lookup here).
+ *
+ * Common fields on every result: equation, coefficients, type,
+ * discriminant, soluble, obstruction, method.
+ * Case-specific fields:
+ *   linear/parabolic : solution_form
+ *   xy-only/elliptic  : solutions, solution_count
+ *   hyperbolic        : infinite_p, solution_data, and — when
+ *                        infinite_p=false — solutions, solution_count
+ *                        (mirroring xy-only/elliptic) */
+solve_diophantine(eqn) := block([
+  classified, type_str, D, coeffs, vars,
+  sol_result, obstr, sols, is_inf,
+  a, b, c, d, e, f,
+  result
+],
+  print(""),
+  print("========================================"),
+  print("Solving: ", eqn, " = 0"),
+  print("========================================"),
+
+  /* Step 1: Classify */
+  classified : %classify_full(eqn),
+  type_str : classified[1],
+  D : classified[2],
+  coeffs : classified[3],
+  vars : classified[4],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+
+  print("Type: ", type_str),
+  print("Discriminant D = ", D),
+  print("Coefficients: [", a, ",", b, ",", c, ",", d, ",", e, ",", f, "]"),
+  print(""),
+
+  /* Step 2: Local solubility test.
+   * NOTE: the result-list keys below (obstruction, solutions, ...) are
+   * bare symbols — do NOT reuse those names for local variables here.
+   * If a local var named e.g. `solutions` were bound to a value and then
+   * used as `solutions = solutions` in the list literal, Maxima would
+   * evaluate the LHS symbol too (ordinary function-argument evaluation
+   * inside `[...]`), collapsing the pair into `value = value` and
+   * silently breaking assoc() lookups by that key. Hence obstr/sols
+   * instead of obstruction/solutions for the locals. */
+  obstr : test_solubility(eqn),
+  if obstr # true then (
+    print("LOCAL OBSTRUCTION at prime p = ", obstr[1]),
+    print("  ", obstr[2]),
+    print("  -> NO INTEGER SOLUTIONS EXIST"),
+    print(""),
+    return([
+      equation = eqn,
+      coefficients = coeffs,
+      type = type_str,
+      discriminant = D,
+      soluble = false,
+      obstruction = obstr,
+      solutions = [],
+      solution_count = 0,
+      method = "local_obstruction"
+    ])
+  ),
+  print("Local solubility: no obstruction found"),
+  print(""),
+
+  /* Step 3: Dispatch to case-specific solver */
+  if type_str = "linear" then (
+    sol_result : _solve_linear(coeffs, vars),
+    if sol_result[1] then
+      print("Linear equation: solvable")
+    else
+      print("Linear equation: no solution"),
+    result : [
+      equation = eqn,
+      coefficients = coeffs,
+      type = "linear",
+      discriminant = 0,
+      soluble = sol_result[1],
+      obstruction = nil,
+      solution_form = sol_result[2],
+      infinite_p = true,
+      method = "linear_reduction"
+    ]
+  ) else if type_str = "xy-only" then (
+    sols : _solve_xy_only(coeffs, vars),
+    print("XY-only form: ", length(sols), " solutions found"),
+    if length(sols) > 0 then (
+      print("Solutions:"),
+      for sol in sols do print("  ", sol)
+    ),
+    result : [
+      equation = eqn,
+      coefficients = coeffs,
+      type = "xy-only",
+      discriminant = 0,
+      soluble = is(length(sols) > 0),
+      obstruction = nil,
+      solutions = sols,
+      solution_count = length(sols),
+      infinite_p = false,
+      method = "divisor_enumeration"
+    ]
+  ) else if type_str = "elliptic" then (
+    sols : %solve_elliptic(eqn, coeffs, vars),
+    print("Elliptic case: ", length(sols), " solutions found"),
+    for sol in sols do block([check_sol],
+      check_sol : is(ratsimp(subst([vars[1]=sol[1], vars[2]=sol[2]], eqn)) = 0),
+      if check_sol # true then
+        print("  WARNING: solution (", sol[1], ",", sol[2], ") did not verify!")
+    ),
+    if length(sols) <= 20 then (
+      print("Solutions:"),
+      for sol in sols do print("  (", sol[1], ", ", sol[2], ")")
+    ) else (
+      print("First 10 solutions:"),
+      for i : 1 thru 10 do print("  (", sols[i][1], ", ", sols[i][2], ")"),
+      print("  ... and ", length(sols) - 10, " more")
+    ),
+    result : [
+      equation = eqn,
+      coefficients = coeffs,
+      type = "elliptic",
+      discriminant = D,
+      soluble = is(length(sols) > 0),
+      obstruction = nil,
+      solutions = sols,
+      solution_count = length(sols),
+      infinite_p = false,
+      method = "discriminant_bounds"
+    ]
+  ) else if type_str = "parabolic" then (
+    sol_result : %solve_parabolic(eqn, coeffs, vars),
+    print("Parabolic case: ", length(sol_result), " branch(es) found"),
+    print("Result: ", sol_result),
+    result : [
+      equation = eqn,
+      coefficients = coeffs,
+      type = "parabolic",
+      discriminant = 0,
+      soluble = is(length(sol_result) > 0),
+      obstruction = nil,
+      solution_form = sol_result,
+      infinite_p = is(length(sol_result) > 0),
+      method = "parabolic_branches"
+    ]
+  ) else if type_str = "hyperbolic" then (
+    /* %solve_hyperbolic handles homogeneous, general-with-linear-terms,
+     * perfect-square-discriminant factoring, and no-solution cases
+     * internally; call it unconditionally and derive soluble/infinite_p
+     * from what it actually reports rather than assuming success. */
+    sol_result : %solve_hyperbolic(eqn, coeffs, vars),
+    is_inf : assoc(infinite_p, sol_result),
+    if is_inf = true then (
+      print("Hyperbolic case: infinite solutions (recurrence relations)"),
+      result : [
+        equation = eqn,
+        coefficients = coeffs,
+        type = "hyperbolic",
+        discriminant = D,
+        soluble = true,
+        obstruction = nil,
+        infinite_p = true,
+        solution_data = sol_result,
+        method = assoc(method, sol_result)
+      ]
+    ) else (
+      sols : assoc(solutions, sol_result),
+      print("Hyperbolic case: ", length(sols), " finite solution(s) found"),
+      result : [
+        equation = eqn,
+        coefficients = coeffs,
+        type = "hyperbolic",
+        discriminant = D,
+        soluble = is(length(sols) > 0),
+        obstruction = nil,
+        infinite_p = false,
+        solutions = sols,
+        solution_count = length(sols),
+        solution_data = sol_result,
+        method = assoc(method, sol_result)
+      ]
+    )
+  ),
+
+  print(""),
+  print("========================================"),
+  print("Solution complete"),
+  print("========================================"),
+  print(""),
+
+  result
+)$
+
+/* Pretty-print a solution result returned by solve_diophantine().
+ * Uses print() throughout rather than printf(2, "...~d...", ...):
+ * this Maxima's printf %d directive did not reliably print integer
+ * list elements pulled from assoc() lookups in manual testing, so
+ * print() (which never misformats) is used for a working
+ * pretty-printer instead of chasing printf's directive quirks. */
+print_solutions(result) := block([type_str, sols],
+  type_str : assoc(type, result),
+  /* Check obstruction/insolubility before dispatching on type: a
+   * result with a local obstruction still carries the classified
+   * type (e.g. "hyperbolic"), so type-based dispatch alone would
+   * wrongly report "Found 0 solutions" instead of the obstruction. */
+  if assoc(soluble, result) = false then (
+    if listp(assoc(obstruction, result)) then
+      print("No integer solutions (", assoc(obstruction, result)[2], ")")
+    else
+      print("No integer solutions")
+  ) else if type_str = "elliptic" or type_str = "xy-only" then (
+    sols : assoc(solutions, result),
+    print("Found ", assoc(solution_count, result), " solutions:"),
+    for sol in sols do
+      if listp(sol) and length(sol) = 2 then
+        print("  (", sol[1], ", ", sol[2], ")")
+  ) else if type_str = "hyperbolic" then (
+    if assoc(infinite_p, result) = true then (
+      print("Infinite solutions via recurrence relations"),
+      print("See solution_data for seeds and recurrence parameters")
+    ) else (
+      sols : assoc(solutions, result),
+      print("Found ", assoc(solution_count, result), " solutions:"),
+      for sol in sols do
+        if listp(sol) and length(sol) = 2 then
+          print("  (", sol[1], ", ", sol[2], ")")
+    )
+  ) else if type_str = "linear" or type_str = "parabolic" then (
+    print("Parametric solution: ", assoc(solution_form, result))
+  )
+)$
