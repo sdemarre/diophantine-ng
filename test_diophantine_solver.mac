@@ -488,6 +488,54 @@ test_hyperbolic_solver() := block([r],
       member(true, map(lambda([c], is(assoc(seed, c) = [2, -1])), cls)), true)
   ),
 
+  /* case 8: x²−5y²−4 — MULTI-ORBIT reachability (C1 regression guard).
+     Forward-iterate every emitted class 3 steps; the union must contain the
+     known solutions (2,0),(3,1),(7,3),(18,8). (3,1) was DROPPED before the fix,
+     because a single Pell class holds several distinct orbits of the recurrence. */
+  block([res, cls, fset, cc, sd, mat, sh, p, i, nx, ny, allok],
+    res : %solve_hyperbolic(x^2 - 5*y^2 - 4, [1, 0, -5, 0, 0, -4], [x, y]),
+    cls : assoc(classes, res),
+    fset : [],
+    for cc in cls do (
+      sd : assoc(seed, cc), mat : assoc(recurrence_matrix, cc), sh : assoc(shift, cc),
+      p : sd, fset : cons(p, fset),
+      for i : 1 thru 3 do (
+        nx : mat[1][1]*p[1] + mat[1][2]*p[2] + sh[1],
+        ny : mat[2][1]*p[1] + mat[2][2]*p[2] + sh[2],
+        p : [nx, ny], fset : cons(p, fset))),
+    check("case8 reaches (2,0)",  member([2, 0],  fset), true),
+    check("case8 reaches (3,1)",  member([3, 1],  fset), true),
+    check("case8 reaches (7,3)",  member([7, 3],  fset), true),
+    check("case8 reaches (18,8)", member([18, 8], fset), true),
+    allok : true,
+    for cc in cls do block([s2],
+      s2 : assoc(seed, cc),
+      if s2[1]^2 - 5*s2[2]^2 # 4 then allok : false),
+    check("case8 all seeds valid", allok, true)
+  ),
+
+  /* C2: an equation with no integer solutions must NOT claim infinitude */
+  block([res],
+    res : %solve_hyperbolic(3*x^2 + 5*x*y - 7*y^2 + 2*x - 3*y - 11,
+                            [3, 5, -7, 2, -3, -11], [x, y]),
+    check("C2 no-solution infinite_p=false", assoc(infinite_p, res), false)
+  ),
+
+  /* structure: method label and fundamental_unit shape */
+  block([res1, res10],
+    res1 : %solve_hyperbolic(x^2 - 2*y^2 - 1, [1, 0, -2, 0, 0, -1], [x, y]),
+    check("case1 fundamental_unit", assoc(fundamental_unit, res1), [3, 1]),
+    res10 : %solve_hyperbolic(x^2 - 7*y^2 + 3*x - 2*y - 5, [1, 0, -7, 3, -2, -5], [x, y]),
+    check("case10 method pell_lmm", assoc(method, res10), "pell_lmm")
+  ),
+
+  /* factorization shape THROUGH the dispatcher (perfect-square Δ) */
+  block([res],
+    res : %solve_hyperbolic(x^2 - y^2 - 24, [1, 0, -1, 0, 0, -24], [x, y]),
+    check("dispatcher factorization infinite_p=false", assoc(infinite_p, res), false),
+    check("dispatcher factorization method", assoc(method, res), "factorization")
+  ),
+
   print("")
 )$
 test_solve_diophantine() := block([],

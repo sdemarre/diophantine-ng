@@ -967,6 +967,30 @@ _pell_fundamental(D) := block(
   Ak
 )$
 
+/* True iff point b is reachable from point a by iterating the affine recurrence
+ * T(x,y) = (P·x+Q·y+K, R·x+S·y+L), with Pm=[[P,Q],[R,S]] and sh=[K,L], forward
+ * OR backward up to `bound` steps. The 2×2 block has determinant 1 (it is a unit
+ * power), so T is invertible over ℤ; the inverse affine map is
+ *   Tinv(x,y) = (S·(x−K) − Q·(y−L), −R·(x−K) + P·(y−L)). */
+%same_orbit(a, b, Pm, sh, bound) := block([P, Q, R, S, K, L, p, i, res],
+  P : Pm[1][1], Q : Pm[1][2], R : Pm[2][1], S : Pm[2][2],
+  K : sh[1], L : sh[2],
+  if a = b then return(true),
+  res : false,
+  /* forward */
+  p : a,
+  for i : 1 thru bound do (
+    p : [P*p[1] + Q*p[2] + K, R*p[1] + S*p[2] + L],
+    if p = b then res : true),
+  /* backward */
+  p : a,
+  for i : 1 thru bound do (
+    block([xx, yy], xx : p[1] - K, yy : p[2] - L,
+      p : [S*xx - Q*yy, -R*xx + P*yy]),
+    if p = b then res : true),
+  res
+)$
+
 /* Full solver for the hyperbolic case Δ = b²−4ac > 0.
  * Δ a perfect square → the form factors, finite solution list.
  * Otherwise reduce to U²−D·V'²=M, derive the (x,y) recurrence symbolically,
@@ -974,7 +998,7 @@ _pell_fundamental(D) := block(
 %solve_hyperbolic(eqn, coeffs, vars) := block(
   [a, b, c, d, e, f, D, x, y, red, M, Ue, Ve, unit, u1, v1,
    Aff, Prec, Qrec, Krec, Rrec, Srec, Lrec, umat, pell, classes_out,
-   cl, seedXY, xy, found_seed, order_bound],
+   cl, m, raw, uniq, reps, order_bound],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
   x : vars[1],  y : vars[2],
@@ -999,34 +1023,62 @@ _pell_fundamental(D) := block(
   Prec : Aff[1,1], Qrec : Aff[1,2], Krec : Aff[1,3],
   Rrec : Aff[2,1], Srec : Aff[2,2], Lrec : Aff[2,3],
 
-  /* (2) one integer seed per Pell class of U²−D·V'²=M.
-     %pell_solve returns class seeds (X,Y) that are (U,V') coordinates.
-     umat is the unit step in (U,V') space, used to walk to an integral (x,y).
-     %pell_classes identifies (X,Y) with −(X,Y) (they are the same class, via
-     the norm-1 unit P=−1, Q=0), so each walk step must test both signs. */
+  /* (2) collect ALL integral (x,y) lifts across every Pell class.
+     %pell_solve returns class seeds (X,Y) in (U,V') coordinates. A single Pell
+     class's full solution set is the union of the umat-orbits of BOTH (X,Y) and
+     −(X,Y) (the norm-1 unit P=−1 merges them), so we walk both signs. The lift's
+     integrality depends only on (U,V') modulo m = lcm(2D,4a) (recovery divides
+     by 2D and by 4a), so umat's orbit is purely periodic mod m: we walk until
+     the state [U mod m, V mod m] first repeats — one full period, exhaustive,
+     not a search. (lcm via gcd since Maxima's lcm() needs load(functs).) */
+  m : abs(2*D * 4*a) / gcd(2*D, 4*a),
   umat : matrix([u1, D*v1], [v1, u1]),
   pell : %pell_solve(D, M),
-  classes_out : [],
-  for cl in assoc(classes, pell) do block([cv, j],
+  raw : [],
+  for cl in assoc(classes, pell) do block([seedXY, sgn],
     seedXY : assoc(seed, cl),
-    cv : matrix([seedXY[1]], [seedXY[2]]),   /* (U,V') column */
-    found_seed : false,
-    j : 1,
-    while found_seed = false and j <= order_bound do (
-      xy : %recover_from_UV(Ue, Ve, cv[1,1], cv[2,1], vars),
-      if xy = false then
-        xy : %recover_from_UV(Ue, Ve, -cv[1,1], -cv[2,1], vars),
-      if xy # false then found_seed : xy,
-      cv : umat . cv,
-      j : j + 1
-    ),
-    if found_seed # false then
-      classes_out : endcons(
-        [ seed = found_seed,
-          recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
-          shift = [Krec, Lrec] ],
-        classes_out)
+    for sgn in [1, -1] do block([U, V, seen, st, xy, Un, Vn, g, done],
+      U : sgn*seedXY[1],  V : sgn*seedXY[2],
+      seen : [],  g : 0,  done : false,
+      while done = false and g <= m + 2 do (
+        st : [mod(U, m), mod(V, m)],
+        if member(st, seen) then done : true    /* orbit state closed → period done */
+        else (
+          seen : endcons(st, seen),
+          xy : %recover_from_UV(Ue, Ve, U, V, vars),
+          if xy # false then raw : endcons(xy, raw),
+          Un : u1*U + D*v1*V,  Vn : v1*U + u1*V,
+          U : Un,  V : Vn,  g : g + 1
+        )
+      )
+    )
   ),
+
+  /* dedupe raw by exact equality (preserving order) ... */
+  uniq : [],
+  for cl in raw do
+    if not member(cl, uniq) then uniq : endcons(cl, uniq),
+  /* ... then collapse to one representative per T-orbit under the recurrence */
+  reps : [],
+  for cl in uniq do block([r, found],
+    found : false,
+    for r in reps do
+      if %same_orbit(cl, r, [[Prec, Qrec], [Rrec, Srec]],
+                     [Krec, Lrec], length(uniq) + 2) then found : true,
+    if found = false then reps : endcons(cl, reps)
+  ),
+
+  classes_out : [],
+  for cl in reps do
+    classes_out : endcons(
+      [ seed = cl,
+        recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
+        shift = [Krec, Lrec] ],
+      classes_out),
+
+  /* C2: no class lifts → do not falsely claim infinitely many solutions */
+  if classes_out = [] then
+    return([ infinite_p = false, solutions = [], method = "pell_lmm" ]),
 
   [ infinite_p = true,
     fundamental_unit = unit,
