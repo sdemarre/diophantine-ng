@@ -589,9 +589,38 @@ test_hyperbolic_integration() := block([res, cls, cc, pts, p, allok],
 
   print("")
 )$
-test_solve_diophantine() := block([],
+test_solve_diophantine() := block([result],
   print("--- Section J: solve_diophantine Integration ---"),
-  print("  (not yet implemented)")
+
+  /* Test 1: Classic Pell x^2 - 2y^2 = 1 */
+  result : solve_diophantine(x^2 - 2*y^2 - 1),
+  check("Pell: type hyperbolic", assoc(type, result), "hyperbolic"),
+  check("Pell: soluble", assoc(soluble, result), true),
+  check("Pell: infinite", assoc(infinite_p, result), true),
+
+  /* Test 2: Local obstruction 3x^2 - 17y^2 = 19.
+   * Matches test_local_solubility (Section D): the obstruction is at
+   * p=17, not p=3 — 3x^2-17y^2-19 has solutions mod 3 (y^2=1 mod 3 is
+   * solvable) but none mod 17 (12 is not a QR mod 17). */
+  result : solve_diophantine(3*x^2 - 17*y^2 - 19),
+  check("obstruction: not soluble", assoc(soluble, result), false),
+  check("obstruction: prime 17", assoc(obstruction, result)[1], 17),
+
+  /* Test 3: Elliptic x^2 + y^2 = 25 */
+  result : solve_diophantine(x^2 + y^2 - 25),
+  check("circle: type elliptic", assoc(type, result), "elliptic"),
+  check("circle: 12 solutions", assoc(solution_count, result), 12),
+
+  /* Test 4: Linear 6x + 9y + 3 = 0 */
+  result : solve_diophantine(6*x + 9*y + 3),
+  check("linear: type", assoc(type, result), "linear"),
+  check("linear: solvable", assoc(soluble, result), true),
+
+  /* Test 5: XY-only 5xy + 3x + 7y + 1 = 0 */
+  result : solve_diophantine(5*x*y + 3*x + 7*y + 1),
+  check("xy-only: type", assoc(type, result), "xy-only"),
+
+  print("")
 )$
 test_full_integration() := block([],
   print("--- Full Integration Tests ---"),
