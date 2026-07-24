@@ -538,6 +538,49 @@ test_hyperbolic_solver() := block([r],
 
   print("")
 )$
+/* generate n forward iterates of a class from its seed */
+%gen_forward(cl, n) := block([seed, mat, sh, acc, out, i, nx, ny],
+  seed : assoc(seed, cl), mat : assoc(recurrence_matrix, cl), sh : assoc(shift, cl),
+  acc : seed, out : [seed],
+  for i : 1 thru n do (
+    nx : mat[1][1]*acc[1] + mat[1][2]*acc[2] + sh[1],
+    ny : mat[2][1]*acc[1] + mat[2][2]*acc[2] + sh[2],
+    acc : [nx, ny], out : endcons(acc, out)),
+  out)$
+
+test_hyperbolic_integration() := block([res, cls, cc, pts, p, allok],
+  print("--- Hyperbolic Integration (spec cases 1,2,8,10) ---"),
+
+  /* case 2: x²−3y²−1 */
+  res : %solve_hyperbolic(x^2 - 3*y^2 - 1, [1,0,-3,0,0,-1], [x,y]),
+  allok : true,
+  for cc in assoc(classes, res) do
+    for p in %gen_forward(cc, 3) do
+      if p[1]^2 - 3*p[2]^2 - 1 # 0 then allok : false,
+  check("case2 all generated valid", allok, true),
+
+  /* case 8: x²−5y²−4, multi-class */
+  res : %solve_hyperbolic(x^2 - 5*y^2 - 4, [1,0,-5,0,0,-4], [x,y]),
+  pts : [],
+  for cc in assoc(classes, res) do pts : append(pts, %gen_forward(cc, 3)),
+  check("case8 generates (2,0)",  member([2, 0],  pts), true),
+  check("case8 generates (3,1)",  member([3, 1],  pts), true),
+  check("case8 generates (7,3)",  member([7, 3],  pts), true),
+  check("case8 generates (18,8)", member([18, 8], pts), true),
+
+  /* case 10: x²−7y²+3x−2y−5, with linear terms */
+  res : %solve_hyperbolic(x^2 - 7*y^2 + 3*x - 2*y - 5, [1,0,-7,3,-2,-5], [x,y]),
+  allok : true,
+  for cc in assoc(classes, res) do
+    for p in %gen_forward(cc, 2) do
+      if p[1]^2 - 7*p[2]^2 + 3*p[1] - 2*p[2] - 5 # 0 then allok : false,
+  check("case10 all generated valid", allok, true),
+  pts : [],
+  for cc in assoc(classes, res) do pts : append(pts, %gen_forward(cc, 2)),
+  check("case10 generates (155,59)", member([155, 59], pts), true),
+
+  print("")
+)$
 test_solve_diophantine() := block([],
   print("--- Section J: solve_diophantine Integration ---"),
   print("  (not yet implemented)")
@@ -562,6 +605,7 @@ run_all_tests() := block([],
   test_elliptic_solver(),
   test_parabolic_solver(),
   test_hyperbolic_solver(),
+  test_hyperbolic_integration(),
   test_solve_diophantine(),
   test_full_integration(),
   print(""),
