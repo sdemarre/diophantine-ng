@@ -1298,3 +1298,39 @@ solve_diophantine(eqn) := block([
 
   result
 )$
+
+/* Pretty-print a solution result returned by solve_diophantine().
+ * Uses print() throughout rather than printf(2, "...~d...", ...):
+ * this Maxima's printf %d directive did not reliably print integer
+ * list elements pulled from assoc() lookups in manual testing, so
+ * print() (which never misformats) is used for a working
+ * pretty-printer instead of chasing printf's directive quirks. */
+print_solutions(result) := block([type_str, sols],
+  type_str : assoc(type, result),
+  /* Check obstruction/insolubility before dispatching on type: a
+   * result with a local obstruction still carries the classified
+   * type (e.g. "hyperbolic"), so type-based dispatch alone would
+   * wrongly report "Found 0 solutions" instead of the obstruction. */
+  if assoc(soluble, result) = false then (
+    print("No integer solutions (", assoc(obstruction, result)[2], ")")
+  ) else if type_str = "elliptic" or type_str = "xy-only" then (
+    sols : assoc(solutions, result),
+    print("Found ", assoc(solution_count, result), " solutions:"),
+    for sol in sols do
+      if listp(sol) and length(sol) = 2 then
+        print("  (", sol[1], ", ", sol[2], ")")
+  ) else if type_str = "hyperbolic" then (
+    if assoc(infinite_p, result) = true then (
+      print("Infinite solutions via recurrence relations"),
+      print("See solution_data for seeds and recurrence parameters")
+    ) else (
+      sols : assoc(solutions, result),
+      print("Found ", assoc(solution_count, result), " solutions:"),
+      for sol in sols do
+        if listp(sol) and length(sol) = 2 then
+          print("  (", sol[1], ", ", sol[2], ")")
+    )
+  ) else if type_str = "linear" or type_str = "parabolic" then (
+    print("Parametric solution: ", assoc(solution_form, result))
+  )
+)$

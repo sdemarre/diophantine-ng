@@ -622,9 +622,63 @@ test_solve_diophantine() := block([result],
 
   print("")
 )$
-test_full_integration() := block([],
+test_full_integration() := block([result, sol],
   print("--- Full Integration Tests ---"),
-  print("  (not yet implemented)")
+
+  /* Spec Test 1: x^2 - 2y^2 = 1 (classic Pell) */
+  result : solve_diophantine(x^2 - 2*y^2 - 1),
+  check("IT1: Pell type", assoc(type, result), "hyperbolic"),
+  check("IT1: soluble", assoc(soluble, result), true),
+
+  /* Spec Test 2: x^2 - 3y^2 = 1 */
+  result : solve_diophantine(x^2 - 3*y^2 - 1),
+  check("IT2: Pell type", assoc(type, result), "hyperbolic"),
+
+  /* Spec Test 3: x^2 + y^2 = 25 -> 12 solutions */
+  result : solve_diophantine(x^2 + y^2 - 25),
+  check("IT3: 12 solutions", assoc(solution_count, result), 12),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT3: solution valid", sol[1]^2 + sol[2]^2, 25),
+
+  /* Spec Test 4: (x-2y)^2 = 9 (parabolic) */
+  result : solve_diophantine(x^2 - 4*x*y + 4*y^2 - 9),
+  check("IT4: parabolic", assoc(type, result), "parabolic"),
+
+  /* Spec Test 5: 5xy + 3x + 7y + 1 (XY-only) */
+  result : solve_diophantine(5*x*y + 3*x + 7*y + 1),
+  check("IT5: xy-only", assoc(type, result), "xy-only"),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do (
+    if listp(sol) and length(sol) = 2 then
+      check("IT5: solution valid", 5*sol[1]*sol[2] + 3*sol[1] + 7*sol[2] + 1, 0)
+  ),
+
+  /* Spec Test 6: 6x + 9y + 3 = 0 (linear) */
+  result : solve_diophantine(6*x + 9*y + 3),
+  check("IT6: linear", assoc(type, result), "linear"),
+
+  /* Spec Test 7: 3x^2 - 17y^2 = 19 (local obstruction) */
+  result : solve_diophantine(3*x^2 - 17*y^2 - 19),
+  check("IT7: obstruction", assoc(soluble, result), false),
+
+  /* Spec Test 8: x^2 - 5y^2 = 4 (multi-class hyperbolic) */
+  result : solve_diophantine(x^2 - 5*y^2 - 4),
+  check("IT8: hyperbolic", assoc(type, result), "hyperbolic"),
+
+  /* Spec Test 9: 2x^2 + 3xy + 5y^2 = 7 (elliptic with cross term) */
+  result : solve_diophantine(2*x^2 + 3*x*y + 5*y^2 - 7),
+  check("IT9: elliptic", assoc(type, result), "elliptic"),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT9: solution valid", 2*sol[1]^2 + 3*sol[1]*sol[2] + 5*sol[2]^2, 7),
+
+  /* Spec Test 10: x^2 - 7y^2 + 3x - 2y - 5 (hyperbolic with linear terms) */
+  result : solve_diophantine(x^2 - 7*y^2 + 3*x - 2*y - 5),
+  check("IT10: hyperbolic", assoc(type, result), "hyperbolic"),
+  check("IT10: soluble", assoc(soluble, result), true),
+
+  print("")
 )$
 
 /* Run all tests */
