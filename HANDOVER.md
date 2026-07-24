@@ -1,9 +1,11 @@
 # Handover: Diophantine Solver Implementation
 
 > **Created:** 2026-07-22
-> **Updated:** 2026-07-23
-> **Status:** Tasks 1–8 complete. Sections A–H implemented; **101/101 tests pass**. (Elliptic + parabolic solvers added; Pell solver already fixed.)
-> **Next:** Section I — Hyperbolic solver (new 8-task plan below), then Task 11 (main entry). Sections I–J still stubs.
+> **Updated:** 2026-07-24
+> **Status:** Sections A–I complete; **153/153 tests pass**. Hyperbolic solver (Section I, `%solve_hyperbolic`, PQa/LMM 8-task plan) done and merged to master; final whole-branch review passed (ready-to-merge).
+> **Next:** Task 11 — Section J main entry `solve_diophantine(eqn)` pipeline dispatching to the classified solver, then Task 12 full integration (10 spec cases).
+>
+> **Deferred follow-ups** (documented in `docs/superpowers/plans/2026-07-23-hyperbolic-solver-impl.md` "Deferred (Future Work)"): LMM extra-period branch (silently drops a class if hit — unreachable for spec cases); `%hyperbolic_factored` errors on perfect-square Δ with linear terms and on `a=0`; `%sqrt_mod` is an O(n) residue scan so large-coefficient inputs (|M|~1e6+) are slow (spec cases fast) — fix via Tonelli–Shanks + Hensel + CRT.
 
 ---
 
