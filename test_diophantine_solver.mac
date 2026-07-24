@@ -872,6 +872,50 @@ test_clean_output() := block([e, r, s, ok],
   print("")
 )$
 
+/* ========== Section: Instantiation of recurrence ========== */
+test_instantiation() := block([rec_sol, cf_sol, r, s, ok, orbit],
+  print("--- Instantiation: recurrence + closed form ---"),
+
+  rec_sol : solve_diophantine(x^2 - 3*y^2 - 1),
+
+  /* full nested output, all 4 seeds, indices 0..2 — pins seed order and values */
+  r : diophantine_instantiate_recurrence(rec_sol, n, 0, 2),
+  check("instantiate_recurrence 0..2 (all seeds)",
+        r,
+        [[[x=1,y=0],[x=7,y=4],[x=97,y=56]],
+         [[x=-1,y=0],[x=-7,y=-4],[x=-97,y=-56]],
+         [[x=2,y=1],[x=26,y=15],[x=362,y=209]],
+         [[x=-2,y=-1],[x=-26,y=-15],[x=-362,y=-209]]]),
+
+  /* subrange 1..2 excludes the index-0 seed */
+  r : diophantine_instantiate_recurrence(rec_sol, n, 1, 2),
+  check("instantiate_recurrence 1..2 drops seed (first orbit)",
+        r[1], [[x=7,y=4],[x=97,y=56]]),
+
+  /* i > j -> empty sublist per seed */
+  r : diophantine_instantiate_recurrence(rec_sol, n, 2, 1),
+  check_bool("instantiate_recurrence i>j -> empty orbits",
+             is(r[1] = []) and is(r[3] = [])),
+
+  /* negative start index errors (backward iteration deferred) */
+  check_bool("instantiate_recurrence negative i errors",
+             errcatch(diophantine_instantiate_recurrence(rec_sol, n, -1, 2)) = []),
+
+  /* bad input (not a recurrence result) errors */
+  check_bool("instantiate_recurrence bad input errors",
+             errcatch(diophantine_instantiate_recurrence([[x=1,y=0]], n, 0, 2)) = []),
+
+  /* every produced point satisfies x^2 - 3y^2 = 1 */
+  r : diophantine_instantiate_recurrence(rec_sol, n, 0, 3),
+  ok : true,
+  for orbit in r do
+    for s in orbit do
+      if rhs(s[1])^2 - 3*rhs(s[2])^2 # 1 then ok : false,
+  check_bool("instantiate_recurrence: all points satisfy equation", ok),
+
+  print("")
+)$
+
 /* Anchor regression: -3x^2 + xy + y^2 + 2x - y + 1 = 0 (hyperbolic, D=13,
  * infinite). Property under guard: exactly 6 classes ALL sharing ONE
  * recurrence (one matrix, one shift); multiplicity is entirely in the seeds. */
@@ -941,6 +985,7 @@ run_all_tests() := block([],
   test_full_integration(),
   test_equation_input(),
   test_clean_output(),
+  test_instantiation(),
   test_anchor_case(),
   print(""),
   print("========================================"),

@@ -1604,3 +1604,50 @@ diophantine_closed_form(sol) := block(
   ),
   out
 )$
+
+/* ================================================================ */
+/* Section L: Instantiation of infinite hyperbolic solutions        */
+/* ================================================================ */
+/*
+ * diophantine_instantiate_recurrence(rec_sol, n, i, j) walks the
+ * recurrence+seeds description of an infinite hyperbolic family and
+ * returns the concrete integer points for indices i..j (inclusive),
+ * one nested sublist per seed. The seed is the index-0 point.
+ *
+ * Arithmetic is delegated to Maxima's substitution engine: at index k
+ * we compute the next point as subst(current, subst(n = k, recurrence)),
+ * where `current` holds [v1[k] = a, v2[k] = b].
+ *
+ * Positive-only this iteration: requires 0 <= i <= j. Negative i (the
+ * backward orbit, obtained by inverting the unit matrix) is deferred.
+ */
+diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
+  [rec, seeds, v1, v2, out, sd, seed0, cur, k, pts],
+  rec   : assoc(recurrence, rec_sol),
+  seeds : assoc(seeds, rec_sol),
+  if rec = false or seeds = false then
+    error("diophantine_instantiate_recurrence: expected an infinite hyperbolic ",
+          "result with `recurrence` and `seeds` fields; got: ", rec_sol),
+  if not integerp(i) or not integerp(j) then
+    error("diophantine_instantiate_recurrence: i and j must be integers; got: ",
+          i, " ", j),
+  if i < 0 then
+    error("diophantine_instantiate_recurrence: negative start index not supported ",
+          "(backward iteration deferred); got i = ", i),
+  v1 : op(lhs(rec[1])),  v2 : op(lhs(rec[2])),
+  out : [],
+  for sd in seeds do (
+    seed0 : subst([v1 = v1[0], v2 = v2[0]], sd),  /* [x=2,y=1] -> [x[0]=2,y[0]=1] */
+    cur : seed0,
+    pts : [],
+    if 0 >= i and 0 <= j then
+      pts : endcons([v1 = rhs(cur[1]), v2 = rhs(cur[2])], pts),
+    for k : 0 thru j - 1 do (
+      cur : subst(cur, subst(n = k, rec)),        /* -> [x[k+1]=.., y[k+1]=..] */
+      if k + 1 >= i and k + 1 <= j then
+        pts : endcons([v1 = rhs(cur[1]), v2 = rhs(cur[2])], pts)
+    ),
+    out : endcons(pts, out)
+  ),
+  out
+)$
