@@ -1,0 +1,180 @@
+# diophantine_solver
+
+A [Maxima](https://maxima.sourceforge.io/) library for solving **binary quadratic Diophantine equations** — equations in two integer unknowns of the form
+
+```
+a·x² + b·xy + c·y² + d·x + e·y + f = 0
+```
+
+The solver finds **integer** solutions using **purely algebraic methods** — no brute-force bounded search. For equations with finitely many solutions it returns the *complete* list; for equations with infinitely many (e.g. Pell-type), it returns compact recurrence relations plus seed solutions, and can optionally produce an explicit closed form.
+
+## Why this exists
+
+Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a single loadable `.mac` file that:
+
+- **auto-classifies** the equation (linear, elliptic, hyperbolic, parabolic, xy-only) from its discriminant,
+- runs a **local solubility test** to reject equations with no solutions cheaply,
+- **solves each class with the right method** — extended GCD for linear forms, divisor enumeration for finite forms, and a from-scratch **Pell solver** for the hyperbolic (infinite) case,
+- returns results in a **clean, uniform shape** you can consume programmatically or pretty-print.
+
+## Requirements
+
+- Maxima (developed against `branch_5_49_base`, SBCL). The bundled `solve_rec` package is loaded automatically for the closed-form generator.
+
+## Loading the library
+
+From a Maxima session started in this directory:
+
+```maxima
+load("diophantine_solver.mac")$
+```
+
+## Public API
+
+| Function | Purpose |
+|----------|---------|
+| `solve_diophantine(eqn)` | Solve; returns the clean solution-set form (default). |
+| `solve_diophantine(eqn, true)` | Solve; returns the full detailed association-list struct. |
+| `solution_set(result)` | Convert a detailed struct into the clean form. |
+| `classify_form(eqn)` | Classify the form (and its discriminant) without solving. |
+| `test_solubility(eqn)` | Local solubility test only — quick "could this have solutions?" |
+| `print_solutions(result)` | Pretty-print either result shape. |
+| `diophantine_closed_form(sol)` | Explicit `x(n), y(n)` per seed (hyperbolic infinite case). |
+| `diophantine_verbose` | Global switch (default `false`); set `true` to trace the solve. |
+
+The equation is passed as an expression that is implicitly `= 0`, so `x^2 + y^2 - 25` means `x² + y² = 25`. Variables are auto-detected.
+
+## Examples
+
+### Classifying without solving
+
+```maxima
+classify_form(x^2 + y^2 - 25);   =>  ["elliptic", -4]
+classify_form(x^2 - 3*y^2 - 1);  =>  ["hyperbolic", 12]
+classify_form(21*x*y - 5);       =>  ["xy-only", 0]
+```
+
+The second element is the discriminant `b² − 4ac`, which drives the classification.
+
+### Testing solubility
+
+`test_solubility` returns `true` when no local obstruction is found, or `[p, "obstruction mod p"]` when the equation has no solutions modulo some prime `p`:
+
+```maxima
+test_solubility(x^2 - 3*y^2 - 1);   =>  true
+test_solubility(x^2 + y^2 - 3);     =>  true   /* no local obstruction here */
+```
+
+### Finite (elliptic) — the complete solution list
+
+`x² + y² = 25`:
+
+```maxima
+sol : solve_diophantine(x^2 + y^2 - 25);
+  =>  [[x = -5, y = 0], [x = -4, y = 3], [x = -4, y = -3],
+       [x = -3, y = 4], [x = -3, y = -4], [x = 0, y = 5],
+       [x = 0, y = -5], [x = 3, y = 4], [x = 3, y = -4],
+       [x = 4, y = 3], [x = 4, y = -3], [x = 5, y = 0]]
+
+print_solutions(sol);
+  Solution set:
+     [x = -5, y = 0]
+     [x = -4, y = 3]
+     ...
+     [x = 5, y = 0]
+```
+
+### Infinite (hyperbolic / Pell) — recurrence + seeds
+
+`x² − 3y² = 1`:
+
+```maxima
+sol : solve_diophantine(x^2 - 3*y^2 - 1);
+  =>  [recurrence = [x[n+1] = 12*y[n] + 7*x[n],
+                     y[n+1] =  7*y[n] + 4*x[n]],
+       seeds = [[x = 1, y = 0], [x = -1, y = 0],
+                [x = 2, y = 1], [x = -2, y = -1]]]
+```
+
+Each seed, iterated through the recurrence (forwards for `n > 0`, backwards for `n < 0`), enumerates an infinite orbit of solutions — all without radicals.
+
+```maxima
+print_solutions(sol);
+  Infinite solutions via recurrence relations:
+     x[n+1] = 12*y[n] + 7*x[n]
+     y[n+1] =  7*y[n] + 4*x[n]
+  Seeds:
+     [x = 1, y = 0]
+     [x = -1, y = 0]
+     [x = 2, y = 1]
+     [x = -2, y = -1]
+```
+
+### Explicit closed form for the infinite case
+
+When you want a presentable `x(n), y(n)` rather than an iterative rule, pass the hyperbolic result to `diophantine_closed_form`. It returns one explicit formula per seed (seed at `n = 0`), in powers of the fundamental unit:
+
+```maxima
+diophantine_closed_form(sol);
+  =>  [[x = ((4*sqrt(3)+7)^n + (7-4*sqrt(3))^n)/2,
+        y = (sqrt(3)*(4*sqrt(3)+7)^n - sqrt(3)*(7-4*sqrt(3))^n)/6],
+       ... one entry per seed ...]
+```
+
+### Linear equations
+
+Linear forms are solved via the extended Euclidean algorithm and returned as a parametric family in a free parameter `t`:
+
+```maxima
+solve_diophantine(3*x + 5*y - 1);
+  =>  [[x = 5*t + 2, y = -3*t - 1]]
+```
+
+### No solutions
+
+```maxima
+sol : solve_diophantine(x^2 + y^2 - 3);
+  =>  []
+
+print_solutions(sol);
+  No integer solutions
+```
+
+## Result shapes
+
+`solve_diophantine(eqn)` (clean form) returns exactly one of:
+
+| Shape | Meaning |
+|-------|---------|
+| `[]` | No integer solutions. |
+| `[[v1=a, v2=b], ...]` | Finite set of integer points. |
+| `[[v1=f(t), v2=g(t)], ...]` | Infinite parametric family (linear / parabolic). |
+| `[recurrence=[...], seeds=[...]]` | Infinite family given by a recurrence and seed points. |
+
+Pass `true` as the second argument (`solve_diophantine(eqn, true)`) to get the full detailed struct instead — an association list carrying the classification, coefficients, discriminant, solubility, and method-specific data. `solution_set(...)` converts that struct back to the clean form, and `print_solutions(...)` accepts either shape.
+
+## Tracing
+
+To see the step-by-step classification and solve trace, enable the global switch before solving:
+
+```maxima
+diophantine_verbose : true$
+solve_diophantine(x^2 - 3*y^2 - 1);
+```
+
+`print_solutions` is a separate explicit pretty-printer and is **not** gated by this flag.
+
+## Tests
+
+The test harness loads the library and runs assertions:
+
+```sh
+maxima --very-quiet -b test_diophantine_solver.mac
+```
+
+## Method notes
+
+- **Classification** is driven by the discriminant `b² − 4ac`: `= 0` parabolic, `< 0` elliptic (finite), `> 0` non-square hyperbolic (Pell-type, generally infinite); pure `xy` forms are handled separately.
+- **Local solubility** is checked over small primes to reject globally insoluble equations cheaply.
+- **Linear** forms use the extended GCD; **finite** forms use divisor enumeration; the **hyperbolic** case uses a from-scratch Pell fundamental-solution solver (Maxima ships `cf()` but no Pell solver).
+- The **closed form** decouples the coupled affine recurrence via Cayley–Hamilton into two scalar second-order recurrences, closed by `solve_rec`.
