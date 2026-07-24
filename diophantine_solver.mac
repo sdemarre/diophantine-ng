@@ -9,6 +9,7 @@
  *   classify_form(eqn)            — classification without solving
  *   test_solubility(eqn)          — local solubility test only
  *   print_solutions(result)       — pretty-print either shape
+ *   diophantine_closed_form(sol)  — explicit x(n),y(n) per seed (hyperbolic)
  *   diophantine_verbose           — global trace switch (default false)
  *
  * Methods: purely algebraic (no brute-force bounded search)
@@ -16,6 +17,10 @@
  * For infinite cases: returns recurrence relations with seeds
  */
 display2d : false$
+
+/* solve_rec supplies the closed-form solver used by
+ * diophantine_closed_form (Section K). Idempotent to load. */
+load("solve_rec")$
 
 /* Global verbosity switch. When false (default) solve_diophantine and
  * %solve_diophantine_full emit no trace; set true to see the step-by-step
@@ -1515,4 +1520,87 @@ print_solutions(result) := block([type_str, sols, fam],
   ) else if type_str = "linear" or type_str = "parabolic" then (
     print("Parametric solution: ", assoc(solution_form, result))
   )
+)$
+
+/* ================================================================ */
+/* Section K: Closed-Form Generator (hyperbolic infinite families)  */
+/* ================================================================ */
+/*
+ * diophantine_closed_form(sol) turns the recurrence+seeds description
+ * of an infinite hyperbolic family into one EXPLICIT closed form per
+ * seed.  It is a standalone, user-facing convenience: solve_diophantine
+ * does not call it, and its output is not needed to enumerate solutions
+ * (the recurrence+seed form already does that, without radicals) — use
+ * it when you want a presentable x(n), y(n) rather than an iterative
+ * rule.  Requires the solve_rec package (loaded at the top of this file).
+ *
+ * Input: the CLEAN solve_diophantine(eqn) output for the infinite
+ * hyperbolic case, i.e. the association list
+ *   [ recurrence = [x[n+1] = P*x[n]+Q*y[n]+K,
+ *                   y[n+1] = R*x[n]+S*y[n]+L],
+ *     seeds = [[x=a0,y=b0], [x=a1,y=b1], ...] ].
+ * Output: one explicit closed form per seed (seed at n=0),
+ *   [ [x = f0(n), y = g0(n)], [x = f1(n), y = g1(n)], ... ],
+ * with n the index symbol; n>0 walks the forward orbit, n<0 backward.
+ *
+ * Method.  The solver's recurrence is a coupled first-order affine map
+ *   v_{n+1} = M v_n + s,   M = [[P,Q],[R,S]],  s = [K,L].
+ * Cayley-Hamilton decouples each component into a scalar 2nd-order
+ * constant-coefficient recurrence
+ *   u_{n+2} = tr*u_{n+1} - det*u_n + c
+ * with tr = P+S, det = P S - Q R (= 1 here — M is a power of the
+ * fundamental unit), and constant forcing [c_x,c_y] = (M-(tr-1) I) s.
+ * solve_rec closes each with the two initial values read off the seed;
+ * the answer emerges in powers of the fundamental unit u1+v1*sqrt(D)
+ * and its conjugate, found by solve_rec itself.
+ */
+
+/* Split one component RHS into [coeff_of_xn, coeff_of_yn, constant]. */
+%cf_split(rhs_expr, xn, yn) := [ ratcoeff(rhs_expr, xn),
+                                 ratcoeff(rhs_expr, yn),
+                                 subst([xn = 0, yn = 0], rhs_expr) ]$
+
+/* Close a scalar recurrence u[n+2] = tr*u[n+1] - det*u[n] + c with the
+ * two initial values u0,u1 given; returns the rhs expression f(n). */
+%cf_scalar(tr, det, c, u0, u1, n) := block([u, sol],
+  sol : solve_rec(u[n+2] = tr*u[n+1] - det*u[n] + c, u[n],
+                  u[0] = u0, u[1] = u1),
+  radcan(rhs(sol))
+)$
+
+diophantine_closed_form(sol) := block(
+  [rec, seeds, e1, e2, v1, v2, idx, xn, yn,
+   P, Q, K, R, S, L, tr, det, cx, cy, n, out, sd, a, b, x1, y1, fx, fy],
+
+  rec   : assoc(recurrence, sol),
+  seeds : assoc(seeds, sol),
+  if rec = false or seeds = false then
+    error("diophantine_closed_form: expected an infinite hyperbolic result ",
+          "with `recurrence` and `seeds` fields; got: ", sol),
+
+  e1 : rec[1],  e2 : rec[2],           /* x[n+1] = rx ,  y[n+1] = ry     */
+  v1 : op(lhs(e1)),  v2 : op(lhs(e2)), /* base variable symbols          */
+  idx : args(lhs(e1))[1] - 1,          /* the n in x[n+1] -> n           */
+  xn : subvar(v1, idx),  yn : subvar(v2, idx),
+
+  [P, Q, K] : %cf_split(rhs(e1), xn, yn),
+  [R, S, L] : %cf_split(rhs(e2), xn, yn),
+
+  tr  : P + S,
+  det : P*S - Q*R,
+  /* [cx,cy] = (M - (tr-1) I) s */
+  cx : (P - (tr-1))*K + Q*L,
+  cy : R*K + (S - (tr-1))*L,
+
+  n : 'n,                              /* index symbol of the closed form */
+  out : [],
+  for sd in seeds do (
+    a  : rhs(sd[1]),  b : rhs(sd[2]),
+    x1 : P*a + Q*b + K,                /* one recurrence step from seed   */
+    y1 : R*a + S*b + L,
+    fx : %cf_scalar(tr, det, cx, a, x1, n),
+    fy : %cf_scalar(tr, det, cy, b, y1, n),
+    out : endcons([v1 = fx, v2 = fy], out)
+  ),
+  out
 )$
