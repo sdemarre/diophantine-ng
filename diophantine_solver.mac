@@ -1338,6 +1338,36 @@ _pell_fundamental(D) := block(
  * task. Keeps the public name working while solution_set is built. */
 solve_diophantine(eqn) := %solve_diophantine_full(eqn) $
 
+/* Public transformer: detailed struct (from %solve_diophantine_full) -> the
+ * clean solution-set form. Returns exactly one of:
+ *   []                                        (no solutions)
+ *   [[v1=a,v2=b], ...]                         (finite points, integer RHS)
+ *   [[v1=f(t),v2=g(t)], ...]                   (infinite parametric family)
+ *   [recurrence=[...], seeds=[[v1=a,v2=b],...]] (infinite recurrence)
+ * See the plan / spec for the shape contract. Later clauses (parametric,
+ * recurrence) are added in subsequent tasks. */
+solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
+  if assoc(soluble, result) = false then return([]),
+  vs : assoc(variables, result),
+  v1 : vs[1], v2 : vs[2],
+  type_str : assoc(type, result),
+
+  /* Finite integer-point sets: elliptic, xy-only, hyperbolic-finite. */
+  if type_str = "elliptic" or type_str = "xy-only"
+     or (type_str = "hyperbolic" and assoc(infinite_p, result) = false) then (
+    sols : assoc(solutions, result),
+    pts : [],
+    for s in sols do
+      if listp(s) and length(s) = 2 and integerp(s[1]) and integerp(s[2]) then
+        pts : endcons([v1 = s[1], v2 = s[2]], pts),
+    return(pts)
+  ),
+
+  /* Parametric (linear/parabolic) and recurrence (hyperbolic-infinite)
+   * clauses are added in later tasks; until then fall through to []. */
+  []
+)$
+
 /* Pretty-print a solution result returned by solve_diophantine().
  * Uses print() throughout rather than printf(2, "...~d...", ...):
  * this Maxima's printf %d directive did not reliably print integer

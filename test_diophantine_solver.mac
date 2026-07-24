@@ -752,6 +752,38 @@ test_verbosity() := block([rf, rt, saved],
   print("")
 )$
 
+test_solution_set() := block([r, cs, s, ok],
+  print("--- solution_set: empty + finite ---"),
+
+  /* empty: local obstruction 3x^2 - 17y^2 - 19 */
+  r  : %solve_diophantine_full(3*x^2 - 17*y^2 - 19),
+  check("solution_set empty -> []", solution_set(r), []),
+
+  /* finite elliptic: x^2 + y^2 - 25 -> 12 points */
+  r  : %solve_diophantine_full(x^2 + y^2 - 25),
+  cs : solution_set(r),
+  check("solution_set circle: 12 points", length(cs), 12),
+  /* every entry is [x = a, y = b] with integer a,b satisfying the equation */
+  ok : true,
+  for s in cs do
+    if not (lhs(s[1]) = x and lhs(s[2]) = y
+            and integerp(rhs(s[1])) and integerp(rhs(s[2]))
+            and rhs(s[1])^2 + rhs(s[2])^2 = 25) then ok : false,
+  check_bool("solution_set circle: all points valid", ok),
+
+  /* finite hyperbolic (perfect-square disc): x^2 - y^2 - 3 -> 4 points */
+  r  : %solve_diophantine_full(x^2 - y^2 - 3),
+  cs : solution_set(r),
+  check("solution_set x^2-y^2-3: 4 points", length(cs), 4),
+  ok : true,
+  for s in cs do
+    if not (integerp(rhs(s[1])) and integerp(rhs(s[2]))
+            and rhs(s[1])^2 - rhs(s[2])^2 - 3 = 0) then ok : false,
+  check_bool("solution_set x^2-y^2-3: all valid", ok),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -760,6 +792,7 @@ run_all_tests() := block([],
   print(""),
   test_utilities(),
   test_verbosity(),
+  test_solution_set(),
   test_coefficient_extraction(),
   test_classification(),
   test_local_solubility(),
