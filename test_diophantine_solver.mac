@@ -840,6 +840,79 @@ test_solution_set() := block([r, cs, s, ok],
   print("")
 )$
 
+test_clean_output() := block([e, r, s, ok],
+  print("--- Clean default output (public solve_diophantine) ---"),
+
+  /* empty by default */
+  check("clean: obstruction -> []", solve_diophantine(3*x^2 - 17*y^2 - 19), []),
+
+  /* finite by default */
+  r : solve_diophantine(x^2 + y^2 - 25),
+  check("clean: circle 12 points", length(r), 12),
+  ok : true,
+  for s in r do
+    if not (integerp(rhs(s[1])) and integerp(rhs(s[2]))
+            and rhs(s[1])^2 + rhs(s[2])^2 = 25) then ok : false,
+  check_bool("clean: circle points valid", ok),
+
+  /* parametric linear by default */
+  r : solve_diophantine(6*x + 9*y + 3),
+  check("clean: linear single family", length(r), 1),
+
+  /* recurrence hyperbolic by default */
+  r : solve_diophantine(x^2 - 2*y^2 - 1),
+  check_bool("clean: Pell recurrence present", listp(assoc(recurrence, r))),
+  check_bool("clean: Pell seeds present", listp(assoc(seeds, r))),
+
+  /* details=true still returns the detailed struct */
+  r : solve_diophantine(x^2 + y^2 - 25, true),
+  check("clean: details=true is struct", assoc(type, r), "elliptic"),
+  check("clean: details=true solution_count", assoc(solution_count, r), 12),
+
+  print("")
+)$
+
+/* Anchor regression: -3x^2 + xy + y^2 + 2x - y + 1 = 0 (hyperbolic, D=13,
+ * infinite). Property under guard: exactly 6 classes ALL sharing ONE
+ * recurrence (one matrix, one shift); multiplicity is entirely in the seeds. */
+test_anchor_case() := block([F, r, sdata, classes, mats, shifts, cs, sd,
+                             rec, xr, yr, ok, a, b, x1, y1],
+  print("--- Anchor case: single shared recurrence ---"),
+  F(xa, ya) := -3*xa^2 + xa*ya + ya^2 + 2*xa - ya + 1,
+
+  /* details=true: 6 classes, one distinct matrix, one distinct shift */
+  r : solve_diophantine(-3*x^2 + x*y + y^2 + 2*x - y + 1, true),
+  check("anchor: hyperbolic", assoc(type, r), "hyperbolic"),
+  check("anchor: infinite", assoc(infinite_p, r), true),
+  sdata : assoc(solution_data, r),
+  classes : assoc(classes, sdata),
+  check("anchor: 6 classes", length(classes), 6),
+  mats   : makelist(assoc(recurrence_matrix, cl), cl, classes),
+  shifts : makelist(assoc(shift, cl), cl, classes),
+  check("anchor: one distinct matrix", length(setify(mats)), 1),
+  check("anchor: one distinct shift",  length(setify(shifts)), 1),
+
+  /* clean output: recurrence + 6 seeds */
+  cs : solve_diophantine(-3*x^2 + x*y + y^2 + 2*x - y + 1),
+  check_bool("anchor: clean has recurrence", listp(assoc(recurrence, cs))),
+  check("anchor: clean 6 seeds", length(assoc(seeds, cs)), 6),
+
+  /* correctness: every seed and its forward image satisfy F = 0 */
+  rec : assoc(recurrence, cs),
+  xr : rhs(rec[1]), yr : rhs(rec[2]),
+  ok : true,
+  for sd in assoc(seeds, cs) do (
+    a : rhs(sd[1]), b : rhs(sd[2]),
+    if ratsimp(F(a, b)) # 0 then ok : false,
+    x1 : subst([subvar(x, n) = a, subvar(y, n) = b], xr),
+    y1 : subst([subvar(x, n) = a, subvar(y, n) = b], yr),
+    if ratsimp(F(x1, y1)) # 0 then ok : false
+  ),
+  check_bool("anchor: seeds and forward images satisfy F=0", ok),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -861,6 +934,8 @@ run_all_tests() := block([],
   test_solve_diophantine(),
   test_full_integration(),
   test_equation_input(),
+  test_clean_output(),
+  test_anchor_case(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
