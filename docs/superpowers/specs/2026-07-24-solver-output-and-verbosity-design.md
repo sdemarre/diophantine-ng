@@ -199,15 +199,14 @@ Plan: keep the struct-level integration checks but call them with
 4. `details=true` returns the same struct as today for a couple of cases
    (back-compat of the detailed path).
 
-## Open sub-choices for review
+## Open sub-choices for review — RESOLVED 2026-07-24
 
-1. **Backward direction (d):** just document `n ∈ ℤ`, or also include the
-   explicit inverse recurrence in the output? *(Recommend: document `n ∈ ℤ`,
-   forward form only — YAGNI; the inverse is one matrix inversion.)*
-2. **`details` argument form:** positional boolean `solve_diophantine(eqn,true)`
-   only, or also accept `details=true` keyword-style? *(Recommend: positional
-   boolean; simplest.)*
-3. **Zero shift in (d):** omit `+K/+L` when `K=L=0`, or always show them?
-   *(Recommend: omit for readability.)*
-4. **Function name:** `solution_set` vs. an alternative (`format_solutions`,
-   `describe_solutions`). *(Recommend: `solution_set`.)*
+All four resolved to the recommended options:
+
+1. **Backward direction (d):** forward recurrence only, document `n ∈ ℤ`. No
+   explicit inverse recurrence in the output (YAGNI; inverse is one matrix
+   inversion the caller can compute).
+2. **`details` argument form:** positional boolean only —
+   `solve_diophantine(eqn, true)`. No `details=true` keyword form.
+3. **Zero shift in (d):** omit `+K/+L` when `K=L=0`, for readability.
+4. **Function name:** `solution_set`.
