@@ -911,6 +911,10 @@ _pell_fundamental(D) := block(
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
   if d # 0 or e # 0 then
     error("perfect-square hyperbolic with linear terms not yet supported"),
+  /* The homogeneous split (2a·x+(b∓k)y) divides by 2a, so a=0 is unsupported.
+   * Error explicitly rather than returning [] (a silent wrong answer). */
+  if a = 0 then
+    error("perfect-square hyperbolic with a=0 not yet supported"),
   k : %integer_sqrt(b^2 - 4*a*c),
   n : -f,                                   /* a·x²+b·xy+c·y² = n */
   sols : [],
