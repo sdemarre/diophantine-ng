@@ -551,6 +551,14 @@ test_hyperbolic_solver() := block([r],
 test_hyperbolic_integration() := block([res, cls, cc, pts, p, allok],
   print("--- Hyperbolic Integration (spec cases 1,2,8,10) ---"),
 
+  /* case 1: x²−2y²−1 (classic Pell) */
+  res : %solve_hyperbolic(x^2 - 2*y^2 - 1, [1,0,-2,0,0,-1], [x,y]),
+  allok : true,
+  for cc in assoc(classes, res) do
+    for p in %gen_forward(cc, 3) do
+      if p[1]^2 - 2*p[2]^2 - 1 # 0 then allok : false,
+  check("case1 all generated valid", allok, true),
+
   /* case 2: x²−3y²−1 */
   res : %solve_hyperbolic(x^2 - 3*y^2 - 1, [1,0,-3,0,0,-1], [x,y]),
   allok : true,
