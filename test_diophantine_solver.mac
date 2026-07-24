@@ -648,6 +648,7 @@ test_full_integration() := block([result, sol],
   /* Spec Test 5: 5xy + 3x + 7y + 1 (XY-only) */
   result : solve_diophantine(5*x*y + 3*x + 7*y + 1),
   check("IT5: xy-only", assoc(type, result), "xy-only"),
+  check("IT5: solution count", assoc(solution_count, result), 2),
   /* Verify each solution */
   for sol in assoc(solutions, result) do (
     if listp(sol) and length(sol) = 2 then
@@ -669,6 +670,7 @@ test_full_integration() := block([result, sol],
   /* Spec Test 9: 2x^2 + 3xy + 5y^2 = 7 (elliptic with cross term) */
   result : solve_diophantine(2*x^2 + 3*x*y + 5*y^2 - 7),
   check("IT9: elliptic", assoc(type, result), "elliptic"),
+  check("IT9: solution count", assoc(solution_count, result), 2),
   /* Verify each solution */
   for sol in assoc(solutions, result) do
     check("IT9: solution valid", 2*sol[1]^2 + 3*sol[1]*sol[2] + 5*sol[2]^2, 7),
@@ -677,6 +679,17 @@ test_full_integration() := block([result, sol],
   result : solve_diophantine(x^2 - 7*y^2 + 3*x - 2*y - 5),
   check("IT10: hyperbolic", assoc(type, result), "hyperbolic"),
   check("IT10: soluble", assoc(soluble, result), true),
+
+  /* Spec Test 11: x^2 - y^2 - 3 (hyperbolic, perfect-square discriminant,
+   * finite via factorization: (x-y)(x+y)=3) */
+  result : solve_diophantine(x^2 - y^2 - 3),
+  check("IT11: hyperbolic-finite type", assoc(type, result), "hyperbolic"),
+  check("IT11: infinite_p false", assoc(infinite_p, result), false),
+  check("IT11: soluble", assoc(soluble, result), true),
+  check("IT11: solution count", assoc(solution_count, result), 4),
+  /* Verify each solution */
+  for sol in assoc(solutions, result) do
+    check("IT11: solution valid", sol[1]^2 - sol[2]^2 - 3, 0),
 
   print("")
 )$

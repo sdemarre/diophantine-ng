@@ -1188,6 +1188,7 @@ solve_diophantine(eqn) := block([
       soluble = sol_result[1],
       obstruction = nil,
       solution_form = sol_result[2],
+      infinite_p = true,
       method = "linear_reduction"
     ]
   ) else if type_str = "xy-only" then (
@@ -1206,6 +1207,7 @@ solve_diophantine(eqn) := block([
       obstruction = nil,
       solutions = sols,
       solution_count = length(sols),
+      infinite_p = false,
       method = "divisor_enumeration"
     ]
   ) else if type_str = "elliptic" then (
@@ -1312,7 +1314,10 @@ print_solutions(result) := block([type_str, sols],
    * type (e.g. "hyperbolic"), so type-based dispatch alone would
    * wrongly report "Found 0 solutions" instead of the obstruction. */
   if assoc(soluble, result) = false then (
-    print("No integer solutions (", assoc(obstruction, result)[2], ")")
+    if listp(assoc(obstruction, result)) then
+      print("No integer solutions (", assoc(obstruction, result)[2], ")")
+    else
+      print("No integer solutions")
   ) else if type_str = "elliptic" or type_str = "xy-only" then (
     sols : assoc(solutions, result),
     print("Found ", assoc(solution_count, result), " solutions:"),
