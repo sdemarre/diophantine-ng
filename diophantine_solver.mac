@@ -1342,10 +1342,12 @@ solve_diophantine(eqn) := %solve_diophantine_full(eqn) $
  * variable. Prefer `want`; if it is one of the detected variables (or an
  * already-chosen symbol) in `avoid`, fall back to want1, want2, else a
  * gensym. */
-%free_param(avoid, want) := block([cands, c],
+%free_param(avoid, want) := block([cands, found, c],
   cands : [want, concat(want, 1), concat(want, 2)],
-  for c in cands do if not member(c, avoid) then return(c),
-  gensym()
+  found : false,
+  for c in cands do
+    if found = false and not member(c, avoid) then found : c,
+  if found # false then found else gensym()
 )$
 
 /* Public transformer: detailed struct (from %solve_diophantine_full) -> the
@@ -1416,7 +1418,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
 
   if type_str = "hyperbolic" and assoc(infinite_p, result) = true then
     return(
-      block([sdata, classes, c0, mat, sh, pp, qq, rr, sss, kk, ll,
+      block([sdata, classes, c0, mat, sh, pp, qq, rr, sss, kk, ll, idx,
              xn, yn, xn1, yn1, rx, ry, seedlist, cl, sd],
         sdata : assoc(solution_data, result),
         classes : assoc(classes, sdata),
@@ -1425,8 +1427,9 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
         sh  : assoc(shift, c0),
         pp : mat[1][1], qq : mat[1][2], rr : mat[2][1], sss : mat[2][2],
         kk : sh[1], ll : sh[2],
-        xn  : subvar(v1, n),   yn  : subvar(v2, n),
-        xn1 : subvar(v1, n+1), yn1 : subvar(v2, n+1),
+        idx : %free_param([v1, v2], 'n),
+        xn  : subvar(v1, idx),   yn  : subvar(v2, idx),
+        xn1 : subvar(v1, idx+1), yn1 : subvar(v2, idx+1),
         rx : pp*xn + qq*yn,  if kk # 0 then rx : rx + kk,
         ry : rr*xn + sss*yn, if ll # 0 then ry : ry + ll,
         seedlist : [],
