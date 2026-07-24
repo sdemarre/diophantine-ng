@@ -3,9 +3,13 @@
  * Solves: ax² + bxy + cy² + dx + ey + f = 0
  *
  * Public API:
- *   solve_diophantine(eqn)  — main entry point
- *   classify_form(eqn)      — classification without solving
- *   test_solubility(eqn)    — local solubility test only
+ *   solve_diophantine(eqn)        — clean solution-set form (default)
+ *   solve_diophantine(eqn, true)  — full detailed struct
+ *   solution_set(result)          — detailed struct -> clean form
+ *   classify_form(eqn)            — classification without solving
+ *   test_solubility(eqn)          — local solubility test only
+ *   print_solutions(result)       — pretty-print either shape
+ *   diophantine_verbose           — global trace switch (default false)
  *
  * Methods: purely algebraic (no brute-force bounded search)
  * For finite cases: returns ALL solutions
@@ -1334,9 +1338,16 @@ _pell_fundamental(D) := block(
   result
 )$
 
-/* Temporary passthrough — replaced by the details-aware wrapper in a later
- * task. Keeps the public name working while solution_set is built. */
-solve_diophantine(eqn) := %solve_diophantine_full(eqn) $
+/* Public entry point.
+ *   solve_diophantine(eqn)        -> clean solution-set form (see solution_set)
+ *   solve_diophantine(eqn, true)  -> full detailed struct (%solve_diophantine_full)
+ * Accepts equation form A = B (normalized inside %solve_diophantine_full).
+ * Printing is controlled globally by diophantine_verbose (default false). */
+solve_diophantine(eqn, [opt]) := block([full, details],
+  details : (length(opt) >= 1 and opt[1] = true),
+  full : %solve_diophantine_full(eqn),
+  if details then full else solution_set(full)
+)$
 
 /* Pick a parameter/index symbol that does not collide with a solution
  * variable. Prefer `want`; if it is one of the detected variables (or an
@@ -1451,7 +1462,29 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
  * list elements pulled from assoc() lookups in manual testing, so
  * print() (which never misformats) is used for a working
  * pretty-printer instead of chasing printf's directive quirks. */
-print_solutions(result) := block([type_str, sols],
+print_solutions(result) := block([type_str, sols, fam],
+  /* Accept the clean solution_set output as well as the detailed struct. */
+  if result = [] then (
+    print("No integer solutions"),
+    return(true)
+  ),
+  if assoc(recurrence, result) # false then (
+    print("Infinite solutions via recurrence relations:"),
+    print("  ", assoc(recurrence, result)[1]),
+    print("  ", assoc(recurrence, result)[2]),
+    print("Seeds:"),
+    for fam in assoc(seeds, result) do print("  ", fam),
+    return(true)
+  ),
+  if listp(first(result)) then (
+    /* clean list of point / parametric equations: first entry is itself
+     * a [v1=.., v2=..] list (a detailed struct's first entry is the
+     * `equation = ...` equation, for which listp is false). */
+    print("Solution set:"),
+    for fam in result do print("  ", fam),
+    return(true)
+  ),
+  /* Detailed struct path (unchanged below). */
   type_str : assoc(type, result),
   /* Check obstruction/insolubility before dispatching on type: a
    * result with a local obstruction still carries the classified
