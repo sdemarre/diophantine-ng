@@ -1,0 +1,7 @@
+# Claude Code native worktrees
+.claude/worktrees/
+
+# Subagent-driven-development scratch (briefs, reports, review packages).
+# The progress ledger is tracked; everything else here is disposable.
+/.superpowers/sdd/*
+!/.superpowers/sdd/progress.md
