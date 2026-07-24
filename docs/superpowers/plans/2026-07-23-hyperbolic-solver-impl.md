@@ -900,7 +900,8 @@ Explicitly out of scope — no spec test case exercises these; document, don't s
 
 1. **General perfect-square case with linear terms** (`Δ = k²`, `d,e ≠ 0`) — `%hyperbolic_factored` currently errors on `d,e ≠ 0`. Complete via the `(2a·x + (b∓k)·y + shift)` factorization.
 2. **LMM extra-period branch** (Task 3 note) — when `r² − D·s² = −m` and `x²−D·y² = −1` is unsolvable, continue PQa one more period for the `Q_i = 1` convergent.
-3. **Cross-term forms** (`b ≠ 0`) end-to-end — the reduction and dispatcher are written generally, but only `b = 0` inputs are anchored by tests. Add cross-term anchors (e.g. a hyperbolic form with `b ≠ 0`) before relying on that path.
+3. **`%sqrt_mod` performance (O(n) residue scan).** `%sqrt_mod(a,n)` scans all `n` residues; the LMM z-search in `%pell_classes` calls it with `n = |m|` up to `|M|`. For large-coefficient inputs (`|M| ~ 1e6+`) this costs seconds (e.g. `[13,5,-17,7,-3,-19]` ~10s). The spec test cases (small `M`) are unaffected. Fix: factor `n`, solve `z² ≡ a (mod p^e)` per prime power via Tonelli–Shanks + Hensel lifting, and CRT-combine. Deferred by user decision 2026-07-24. (The related `_all_divisors` O(|n|) scan was already fixed to O(√n).)
+4. **Cross-term forms** (`b ≠ 0`) end-to-end — the reduction and dispatcher are written generally, but only `b = 0` inputs are anchored by tests. Add cross-term anchors (e.g. a hyperbolic form with `b ≠ 0`) before relying on that path.
 
 ## Self-Review Notes
 
