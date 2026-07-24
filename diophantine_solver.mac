@@ -10,6 +10,8 @@
  *   test_solubility(eqn)          — local solubility test only
  *   print_solutions(result)       — pretty-print either shape
  *   diophantine_closed_form(sol)  — explicit x(n),y(n) per seed (hyperbolic)
+ *   diophantine_instantiate_recurrence(rec_sol,n,i,j) — points x,y for index i..j per seed
+ *   diophantine_instantiate_closed_form(cf_sol,n,i,j) — same, from the closed form (allows n<0)
  *   diophantine_verbose           — global trace switch (default false)
  *
  * Methods: purely algebraic (no brute-force bounded search)

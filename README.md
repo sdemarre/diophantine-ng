@@ -40,6 +40,8 @@ load("diophantine_solver.mac")$
 | `test_solubility(eqn)` | Local solubility test only — quick "could this have solutions?" |
 | `print_solutions(result)` | Pretty-print either result shape. |
 | `diophantine_closed_form(sol)` | Explicit `x(n), y(n)` per seed (hyperbolic infinite case). |
+| `diophantine_instantiate_recurrence(rec_sol, n, i, j)` | Concrete points for indices `i..j`, one list per seed, by iterating the recurrence (`0 ≤ i ≤ j`). |
+| `diophantine_instantiate_closed_form(cf_sol, n, i, j)` | Same, evaluated from the closed form; negative indices allowed (backward orbit). |
 | `diophantine_verbose` | Global switch (default `false`); set `true` to trace the solve. |
 
 The equation is passed as an expression that is implicitly `= 0`, so `x^2 + y^2 - 25` means `x² + y² = 25`. Variables are auto-detected.
@@ -120,6 +122,28 @@ diophantine_closed_form(sol);
         y = (sqrt(3)*(4*sqrt(3)+7)^n - sqrt(3)*(7-4*sqrt(3))^n)/6],
        ... one entry per seed ...]
 ```
+
+### Materialising concrete points
+
+Turn an infinite hyperbolic family into actual solutions over an index range.
+Both functions return one sublist per seed; the seed is the index-0 point.
+
+```maxima
+sol : solve_diophantine(x^2 - 3*y^2 - 1)$
+
+/* iterate the recurrence for indices 0..2 (first seed's orbit shown) */
+diophantine_instantiate_recurrence(sol, n, 0, 2);
+  =>  [ [[x=1, y=0], [x=7, y=4], [x=97, y=56]], ... one list per seed ... ]
+
+/* the closed form gives the same points, and also accepts negative indices */
+cf : diophantine_closed_form(sol)$
+diophantine_instantiate_closed_form(cf, n, -2, 2);
+  =>  [ [[x=97, y=-56], [x=7, y=-4], [x=1, y=0], [x=7, y=4], [x=97, y=56]], ... ]
+```
+
+`diophantine_instantiate_recurrence` requires `0 ≤ i ≤ j` (backward iteration is
+not yet supported); `diophantine_instantiate_closed_form` accepts negative
+indices, walking the orbit backward.
 
 ### Linear equations
 
