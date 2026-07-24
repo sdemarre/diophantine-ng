@@ -814,6 +814,29 @@ test_solution_set() := block([r, cs, s, ok],
     check_bool("solution_set parabolic: samples satisfy equation", valid)
   ),
 
+  /* recurrence hyperbolic: x^2 - 2y^2 - 1 (classic Pell, homogeneous) */
+  r  : %solve_diophantine_full(x^2 - 2*y^2 - 1),
+  cs : solution_set(r),
+  check_bool("solution_set Pell: has recurrence", listp(assoc(recurrence, cs))),
+  check_bool("solution_set Pell: has seeds", listp(assoc(seeds, cs))),
+  block([rec, sd, k, xr, yr, s0, x0, y0, x1, y1],
+    rec : assoc(recurrence, cs),
+    sd  : assoc(seeds, cs),
+    /* homogeneous: shift is zero, so recurrence RHS has no constant term */
+    xr : rhs(rec[1]), yr : rhs(rec[2]),
+    check("solution_set Pell: zero shift omitted (x)",
+          subst([subvar(x, n) = 0, subvar(y, n) = 0], xr), 0),
+    check("solution_set Pell: zero shift omitted (y)",
+          subst([subvar(x, n) = 0, subvar(y, n) = 0], yr), 0),
+    /* each seed satisfies the equation, and its forward image does too */
+    check_bool("solution_set Pell: has >=1 seed", is(length(sd) >= 1)),
+    s0 : sd[1], x0 : rhs(s0[1]), y0 : rhs(s0[2]),
+    check("solution_set Pell: seed valid", x0^2 - 2*y0^2 - 1, 0),
+    x1 : subst([subvar(x, n) = x0, subvar(y, n) = y0], xr),
+    y1 : subst([subvar(x, n) = x0, subvar(y, n) = y0], yr),
+    check("solution_set Pell: forward image valid", ratsimp(x1^2 - 2*y1^2 - 1), 0)
+  ),
+
   print("")
 )$
 

@@ -1414,7 +1414,31 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
       )
     ),
 
-  /* hyperbolic-infinite recurrence clause added in the next task */
+  if type_str = "hyperbolic" and assoc(infinite_p, result) = true then
+    return(
+      block([sdata, classes, c0, mat, sh, pp, qq, rr, sss, kk, ll,
+             xn, yn, xn1, yn1, rx, ry, seedlist, cl, sd],
+        sdata : assoc(solution_data, result),
+        classes : assoc(classes, sdata),
+        c0  : classes[1],
+        mat : assoc(recurrence_matrix, c0),
+        sh  : assoc(shift, c0),
+        pp : mat[1][1], qq : mat[1][2], rr : mat[2][1], sss : mat[2][2],
+        kk : sh[1], ll : sh[2],
+        xn  : subvar(v1, n),   yn  : subvar(v2, n),
+        xn1 : subvar(v1, n+1), yn1 : subvar(v2, n+1),
+        rx : pp*xn + qq*yn,  if kk # 0 then rx : rx + kk,
+        ry : rr*xn + sss*yn, if ll # 0 then ry : ry + ll,
+        seedlist : [],
+        for cl in classes do (
+          sd : assoc(seed, cl),
+          seedlist : endcons([v1 = sd[1], v2 = sd[2]], seedlist)
+        ),
+        [recurrence = [xn1 = rx, yn1 = ry], seeds = seedlist]
+      )
+    ),
+
+  /* nothing matched */
   []
 )$
 
