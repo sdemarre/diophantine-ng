@@ -781,6 +781,39 @@ test_solution_set() := block([r, cs, s, ok],
             and rhs(s[1])^2 - rhs(s[2])^2 - 3 = 0) then ok : false,
   check_bool("solution_set x^2-y^2-3: all valid", ok),
 
+  /* parametric linear: 6x + 9y + 3 = 0 -> one [x = .., y = ..] in a parameter */
+  r  : %solve_diophantine_full(6*x + 9*y + 3),
+  cs : solution_set(r),
+  check("solution_set linear: single family", length(cs), 1),
+  block([fam, px, py, tt, k, valid],
+    fam : cs[1],
+    px : rhs(fam[1]), py : rhs(fam[2]),
+    /* RHS must actually depend on a free parameter (not a bare integer) */
+    check_bool("solution_set linear: x depends on parameter", not integerp(px)),
+    tt : first(listofvars([px, py])),
+    valid : true,
+    for k : -3 thru 3 do
+      if 6*subst(tt=k, px) + 9*subst(tt=k, py) + 3 # 0 then valid : false,
+    check_bool("solution_set linear: samples satisfy equation", valid)
+  ),
+
+  /* parametric parabolic: (x-2y)^2 = 9  (x^2 -4xy +4y^2 -9) */
+  r  : %solve_diophantine_full(x^2 - 4*x*y + 4*y^2 - 9),
+  cs : solution_set(r),
+  check_bool("solution_set parabolic: at least one family", is(length(cs) >= 1)),
+  block([fam, px, py, tt, k, valid],
+    valid : true,
+    for fam in cs do (
+      px : rhs(fam[1]), py : rhs(fam[2]),
+      tt : first(listofvars([px, py])),
+      if tt # false then
+        for k : -3 thru 3 do
+          if ratsimp(subst(tt=k, px)^2 - 4*subst(tt=k, px)*subst(tt=k, py)
+                     + 4*subst(tt=k, py)^2 - 9) # 0 then valid : false
+    ),
+    check_bool("solution_set parabolic: samples satisfy equation", valid)
+  ),
+
   print("")
 )$
 

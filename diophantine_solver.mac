@@ -1338,6 +1338,16 @@ _pell_fundamental(D) := block(
  * task. Keeps the public name working while solution_set is built. */
 solve_diophantine(eqn) := %solve_diophantine_full(eqn) $
 
+/* Pick a parameter/index symbol that does not collide with a solution
+ * variable. Prefer `want`; if it is one of the detected variables (or an
+ * already-chosen symbol) in `avoid`, fall back to want1, want2, else a
+ * gensym. */
+%free_param(avoid, want) := block([cands, c],
+  cands : [want, concat(want, 1), concat(want, 2)],
+  for c in cands do if not member(c, avoid) then return(c),
+  gensym()
+)$
+
 /* Public transformer: detailed struct (from %solve_diophantine_full) -> the
  * clean solution-set form. Returns exactly one of:
  *   []                                        (no solutions)
@@ -1363,8 +1373,48 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
     return(pts)
   ),
 
-  /* Parametric (linear/parabolic) and recurrence (hyperbolic-infinite)
-   * clauses are added in later tasks; until then fall through to []. */
+  if type_str = "linear" then
+    return(
+      block([form, tt, ss, res],
+        form : assoc(solution_form, result),
+        tt : %free_param([v1, v2], 't),
+        if form[1] = all then (
+          ss : %free_param([v1, v2, tt], 's),
+          res : [[v1 = tt, v2 = ss]]
+        ) else if form[1] = fixed_v1 then
+          res : [[v1 = form[2], v2 = tt]]
+        else if form[1] = fixed_v2 then
+          res : [[v1 = tt, v2 = form[2]]]
+        else if form[1] = parametric then
+          res : [[v1 = form[4] + form[2]*tt, v2 = form[5] + form[3]*tt]]
+        else
+          res : [],
+        res
+      )
+    ),
+
+  if type_str = "parabolic" then
+    return(
+      block([form, tt, ss, res, br],
+        form : assoc(solution_form, result),
+        tt : %free_param([v1, v2], 't),
+        res : [],
+        for br in form do (
+          if br[1] = all then (
+            ss : %free_param([v1, v2, tt], 's),
+            res : endcons([v1 = tt, v2 = ss], res)
+          ) else
+            /* br = [param, [xA,xB,xC], [yA,yB,yC]] : v = A*t^2 + B*t + C */
+            res : endcons(
+              [v1 = br[2][1]*tt^2 + br[2][2]*tt + br[2][3],
+               v2 = br[3][1]*tt^2 + br[3][2]*tt + br[3][3]],
+              res)
+        ),
+        res
+      )
+    ),
+
+  /* hyperbolic-infinite recurrence clause added in the next task */
   []
 )$
 
