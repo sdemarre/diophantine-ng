@@ -1651,3 +1651,32 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
   ),
   out
 )$
+
+/*
+ * diophantine_instantiate_closed_form(cf_sol, n, i, j) substitutes each
+ * concrete index k in i..j into the per-seed closed forms produced by
+ * diophantine_closed_form, ratsimp-ing every value to a plain integer.
+ * Returns one nested sublist per seed. `n` is the index symbol appearing
+ * in the closed form (n by default). Negative indices are allowed and
+ * walk the backward orbit.
+ */
+diophantine_instantiate_closed_form(cf_sol, n, i, j) := block(
+  [out, entry, pts, k, xe, ye],
+  if not listp(cf_sol) or cf_sol = [] then
+    error("diophantine_instantiate_closed_form: expected a non-empty list of ",
+          "per-seed [v1 = f(n), v2 = g(n)] closed forms; got: ", cf_sol),
+  if not integerp(i) or not integerp(j) then
+    error("diophantine_instantiate_closed_form: i and j must be integers; got: ",
+          i, " ", j),
+  out : [],
+  for entry in cf_sol do (
+    pts : [],
+    for k : i thru j do (
+      xe : ratsimp(subst(n = k, rhs(entry[1]))),
+      ye : ratsimp(subst(n = k, rhs(entry[2]))),
+      pts : endcons([lhs(entry[1]) = xe, lhs(entry[2]) = ye], pts)
+    ),
+    out : endcons(pts, out)
+  ),
+  out
+)$

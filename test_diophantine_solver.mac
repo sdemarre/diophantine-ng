@@ -913,6 +913,31 @@ test_instantiation() := block([rec_sol, cf_sol, r, s, ok, orbit],
       if rhs(s[1])^2 - 3*rhs(s[2])^2 # 1 then ok : false,
   check_bool("instantiate_recurrence: all points satisfy equation", ok),
 
+  /* closed form */
+  cf_sol : diophantine_closed_form(rec_sol),
+
+  /* closed form 0..2 matches recurrence 0..2 exactly (ratsimp collapses radicals) */
+  check("instantiate_closed_form 0..2 == recurrence 0..2",
+        diophantine_instantiate_closed_form(cf_sol, n, 0, 2),
+        diophantine_instantiate_recurrence(rec_sol, n, 0, 2)),
+
+  /* negative indices supported for the closed form (backward orbit) */
+  r : diophantine_instantiate_closed_form(cf_sol, n, -2, 2),
+  check("instantiate_closed_form -2..2 (first orbit)",
+        r[1],
+        [[x=97,y=-56],[x=7,y=-4],[x=1,y=0],[x=7,y=4],[x=97,y=56]]),
+
+  /* bad input (not a list of closed forms) errors */
+  check_bool("instantiate_closed_form bad input errors",
+             errcatch(diophantine_instantiate_closed_form([], n, 0, 2)) = []),
+
+  /* every closed-form point satisfies the equation, including n<0 */
+  ok : true,
+  for orbit in r do
+    for s in orbit do
+      if rhs(s[1])^2 - 3*rhs(s[2])^2 # 1 then ok : false,
+  check_bool("instantiate_closed_form: all points (incl n<0) satisfy equation", ok),
+
   print("")
 )$
 
