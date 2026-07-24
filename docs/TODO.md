@@ -18,7 +18,8 @@ the documented spec cases) are fast.
 
 **Fix:** replace the scan with Tonelli–Shanks per prime power + Hensel lifting +
 CRT recombination. This bounds the modular-square-root cost by the factorization
-of `n` rather than its magnitude.
+of `n` rather than its magnitude. Full design (contract, per-prime-power cases,
+2-adic edges, CRT, testing plan): [`modular-sqrt-design.md`](modular-sqrt-design.md).
 
 ## 2. LMM extra-period branch is a stub (correctness for untested inputs)
 
