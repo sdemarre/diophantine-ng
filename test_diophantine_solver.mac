@@ -875,7 +875,13 @@ test_clean_output() := block([e, r, s, ok],
 /* Anchor regression: -3x^2 + xy + y^2 + 2x - y + 1 = 0 (hyperbolic, D=13,
  * infinite). Property under guard: exactly 6 classes ALL sharing ONE
  * recurrence (one matrix, one shift); multiplicity is entirely in the seeds. */
-test_anchor_case() := block([F, r, sdata, classes, mats, shifts, cs, sd,
+/* NOTE: the class list is bound to a local named `cls_list`, NOT `classes`.
+ * `classes` is an assoc KEY that %solve_hyperbolic reads internally as a bare
+ * symbol (assoc(classes, pell)); Maxima's dynamic scoping means a caller-local
+ * named `classes` still bound to a list here would poison that lookup during
+ * the later clean solve_diophantine() re-solve. Keep struct-key symbols out of
+ * this block's locals. */
+test_anchor_case() := block([F, r, sdata, cls_list, mats, shifts, cs, sd, cl,
                              rec, xr, yr, ok, a, b, x1, y1],
   print("--- Anchor case: single shared recurrence ---"),
   F(xa, ya) := -3*xa^2 + xa*ya + ya^2 + 2*xa - ya + 1,
@@ -885,10 +891,10 @@ test_anchor_case() := block([F, r, sdata, classes, mats, shifts, cs, sd,
   check("anchor: hyperbolic", assoc(type, r), "hyperbolic"),
   check("anchor: infinite", assoc(infinite_p, r), true),
   sdata : assoc(solution_data, r),
-  classes : assoc(classes, sdata),
-  check("anchor: 6 classes", length(classes), 6),
-  mats   : makelist(assoc(recurrence_matrix, cl), cl, classes),
-  shifts : makelist(assoc(shift, cl), cl, classes),
+  cls_list : assoc(classes, sdata),
+  check("anchor: 6 classes", length(cls_list), 6),
+  mats   : makelist(assoc(recurrence_matrix, cl), cl, cls_list),
+  shifts : makelist(assoc(shift, cl), cl, cls_list),
   check("anchor: one distinct matrix", length(setify(mats)), 1),
   check("anchor: one distinct shift",  length(setify(shifts)), 1),
 
