@@ -13,6 +13,12 @@
  */
 display2d : false$
 
+/* Global verbosity switch. When false (default) solve_diophantine and
+ * %solve_diophantine_full emit no trace; set true to see the step-by-step
+ * classification/solve trace. print_solutions is a separate explicit
+ * pretty-printer and is NOT gated by this flag. */
+diophantine_verbose : false $
+
 /* ================================================================ */
 /* Section A: Utility Functions                                     */
 /* ================================================================ */
@@ -1128,7 +1134,7 @@ _pell_fundamental(D) := block(
  *   hyperbolic        : infinite_p, solution_data, and — when
  *                        infinite_p=false — solutions, solution_count
  *                        (mirroring xy-only/elliptic) */
-solve_diophantine(eqn) := block([
+%solve_diophantine_full(eqn) := block([
   classified, type_str, D, coeffs, vars,
   sol_result, obstr, sols, is_inf,
   a, b, c, d, e, f,
@@ -1138,10 +1144,10 @@ solve_diophantine(eqn) := block([
    * expression; everything downstream operates on the = 0 form. */
   eqn : %normalize_eqn(eqn),
 
-  print(""),
-  print("========================================"),
-  print("Solving: ", eqn, " = 0"),
-  print("========================================"),
+  if diophantine_verbose then print(""),
+  if diophantine_verbose then print("========================================"),
+  if diophantine_verbose then print("Solving: ", eqn, " = 0"),
+  if diophantine_verbose then print("========================================"),
 
   /* Step 1: Classify */
   classified : %classify_full(eqn),
@@ -1152,10 +1158,10 @@ solve_diophantine(eqn) := block([
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
 
-  print("Type: ", type_str),
-  print("Discriminant D = ", D),
-  print("Coefficients: [", a, ",", b, ",", c, ",", d, ",", e, ",", f, "]"),
-  print(""),
+  if diophantine_verbose then print("Type: ", type_str),
+  if diophantine_verbose then print("Discriminant D = ", D),
+  if diophantine_verbose then print("Coefficients: [", a, ",", b, ",", c, ",", d, ",", e, ",", f, "]"),
+  if diophantine_verbose then print(""),
 
   /* Step 2: Local solubility test.
    * NOTE: the result-list keys below (obstruction, solutions, ...) are
@@ -1168,13 +1174,14 @@ solve_diophantine(eqn) := block([
    * instead of obstruction/solutions for the locals. */
   obstr : test_solubility(eqn),
   if obstr # true then (
-    print("LOCAL OBSTRUCTION at prime p = ", obstr[1]),
-    print("  ", obstr[2]),
-    print("  -> NO INTEGER SOLUTIONS EXIST"),
-    print(""),
+    if diophantine_verbose then print("LOCAL OBSTRUCTION at prime p = ", obstr[1]),
+    if diophantine_verbose then print("  ", obstr[2]),
+    if diophantine_verbose then print("  -> NO INTEGER SOLUTIONS EXIST"),
+    if diophantine_verbose then print(""),
     return([
       equation = eqn,
       coefficients = coeffs,
+      variables = vars,
       type = type_str,
       discriminant = D,
       soluble = false,
@@ -1184,19 +1191,22 @@ solve_diophantine(eqn) := block([
       method = "local_obstruction"
     ])
   ),
-  print("Local solubility: no obstruction found"),
-  print(""),
+  if diophantine_verbose then print("Local solubility: no obstruction found"),
+  if diophantine_verbose then print(""),
 
   /* Step 3: Dispatch to case-specific solver */
   if type_str = "linear" then (
     sol_result : _solve_linear(coeffs, vars),
-    if sol_result[1] then
-      print("Linear equation: solvable")
-    else
-      print("Linear equation: no solution"),
+    if diophantine_verbose then (
+      if sol_result[1] then
+        print("Linear equation: solvable")
+      else
+        print("Linear equation: no solution")
+    ),
     result : [
       equation = eqn,
       coefficients = coeffs,
+      variables = vars,
       type = "linear",
       discriminant = 0,
       soluble = sol_result[1],
@@ -1207,14 +1217,17 @@ solve_diophantine(eqn) := block([
     ]
   ) else if type_str = "xy-only" then (
     sols : _solve_xy_only(coeffs, vars),
-    print("XY-only form: ", length(sols), " solutions found"),
-    if length(sols) > 0 then (
-      print("Solutions:"),
-      for sol in sols do print("  ", sol)
+    if diophantine_verbose then print("XY-only form: ", length(sols), " solutions found"),
+    if diophantine_verbose then (
+      if length(sols) > 0 then (
+        print("Solutions:"),
+        for sol in sols do print("  ", sol)
+      )
     ),
     result : [
       equation = eqn,
       coefficients = coeffs,
+      variables = vars,
       type = "xy-only",
       discriminant = 0,
       soluble = is(length(sols) > 0),
@@ -1226,23 +1239,26 @@ solve_diophantine(eqn) := block([
     ]
   ) else if type_str = "elliptic" then (
     sols : %solve_elliptic(eqn, coeffs, vars),
-    print("Elliptic case: ", length(sols), " solutions found"),
+    if diophantine_verbose then print("Elliptic case: ", length(sols), " solutions found"),
     for sol in sols do block([check_sol],
       check_sol : is(ratsimp(subst([vars[1]=sol[1], vars[2]=sol[2]], eqn)) = 0),
-      if check_sol # true then
+      if check_sol # true and diophantine_verbose then
         print("  WARNING: solution (", sol[1], ",", sol[2], ") did not verify!")
     ),
-    if length(sols) <= 20 then (
-      print("Solutions:"),
-      for sol in sols do print("  (", sol[1], ", ", sol[2], ")")
-    ) else (
-      print("First 10 solutions:"),
-      for i : 1 thru 10 do print("  (", sols[i][1], ", ", sols[i][2], ")"),
-      print("  ... and ", length(sols) - 10, " more")
+    if diophantine_verbose then (
+      if length(sols) <= 20 then (
+        print("Solutions:"),
+        for sol in sols do print("  (", sol[1], ", ", sol[2], ")")
+      ) else (
+        print("First 10 solutions:"),
+        for i : 1 thru 10 do print("  (", sols[i][1], ", ", sols[i][2], ")"),
+        print("  ... and ", length(sols) - 10, " more")
+      )
     ),
     result : [
       equation = eqn,
       coefficients = coeffs,
+      variables = vars,
       type = "elliptic",
       discriminant = D,
       soluble = is(length(sols) > 0),
@@ -1254,11 +1270,12 @@ solve_diophantine(eqn) := block([
     ]
   ) else if type_str = "parabolic" then (
     sol_result : %solve_parabolic(eqn, coeffs, vars),
-    print("Parabolic case: ", length(sol_result), " branch(es) found"),
-    print("Result: ", sol_result),
+    if diophantine_verbose then print("Parabolic case: ", length(sol_result), " branch(es) found"),
+    if diophantine_verbose then print("Result: ", sol_result),
     result : [
       equation = eqn,
       coefficients = coeffs,
+      variables = vars,
       type = "parabolic",
       discriminant = 0,
       soluble = is(length(sol_result) > 0),
@@ -1275,10 +1292,11 @@ solve_diophantine(eqn) := block([
     sol_result : %solve_hyperbolic(eqn, coeffs, vars),
     is_inf : assoc(infinite_p, sol_result),
     if is_inf = true then (
-      print("Hyperbolic case: infinite solutions (recurrence relations)"),
+      if diophantine_verbose then print("Hyperbolic case: infinite solutions (recurrence relations)"),
       result : [
         equation = eqn,
         coefficients = coeffs,
+        variables = vars,
         type = "hyperbolic",
         discriminant = D,
         soluble = true,
@@ -1289,10 +1307,11 @@ solve_diophantine(eqn) := block([
       ]
     ) else (
       sols : assoc(solutions, sol_result),
-      print("Hyperbolic case: ", length(sols), " finite solution(s) found"),
+      if diophantine_verbose then print("Hyperbolic case: ", length(sols), " finite solution(s) found"),
       result : [
         equation = eqn,
         coefficients = coeffs,
+        variables = vars,
         type = "hyperbolic",
         discriminant = D,
         soluble = is(length(sols) > 0),
@@ -1306,14 +1325,18 @@ solve_diophantine(eqn) := block([
     )
   ),
 
-  print(""),
-  print("========================================"),
-  print("Solution complete"),
-  print("========================================"),
-  print(""),
+  if diophantine_verbose then print(""),
+  if diophantine_verbose then print("========================================"),
+  if diophantine_verbose then print("Solution complete"),
+  if diophantine_verbose then print("========================================"),
+  if diophantine_verbose then print(""),
 
   result
 )$
+
+/* Temporary passthrough — replaced by the details-aware wrapper in a later
+ * task. Keeps the public name working while solution_set is built. */
+solve_diophantine(eqn) := %solve_diophantine_full(eqn) $
 
 /* Pretty-print a solution result returned by solve_diophantine().
  * Uses print() throughout rather than printf(2, "...~d...", ...):

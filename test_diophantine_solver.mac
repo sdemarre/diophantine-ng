@@ -735,6 +735,23 @@ test_equation_input() := block([res_eq, res_expr, sol_eq, sol_expr],
   print("")
 )$
 
+test_verbosity() := block([rf, rt, saved],
+  print("--- Verbosity flag ---"),
+  /* default is silent */
+  check("diophantine_verbose defaults false", diophantine_verbose, false),
+  saved : diophantine_verbose,
+  /* return value is unaffected by the flag */
+  diophantine_verbose : false,
+  rf : %solve_diophantine_full(x^2 + y^2 - 25),
+  diophantine_verbose : true,
+  rt : %solve_diophantine_full(x^2 + y^2 - 25),
+  diophantine_verbose : saved,
+  check("full struct unaffected by verbose flag", rf, rt),
+  /* new variables field is present */
+  check("full struct carries variables", assoc(variables, rf), [x, y]),
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -742,6 +759,7 @@ run_all_tests() := block([],
   print("========================================"),
   print(""),
   test_utilities(),
+  test_verbosity(),
   test_coefficient_extraction(),
   test_classification(),
   test_local_solubility(),
