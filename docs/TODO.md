@@ -34,7 +34,9 @@ there is no guard proving it is unreachable in general.
 
 **Fix:** implement the extra-period class emission, or add an explicit
 error/guard if a case falls into this branch so the gap is loud rather than
-silent.
+silent. Full design (doc §7 step 4, two-period PQa, triggering-case
+construction, brute-force oracle):
+[`lmm-extra-period-design.md`](lmm-extra-period-design.md).
 
 ## 3. Perfect-square-discriminant hyperbolic: linear terms and `a=0` unsupported
 
@@ -48,7 +50,25 @@ or `e ≠ 0`, and `"...with a=0 not yet supported"` when `a = 0`. These currentl
 error (loudly, by design) rather than solve.
 
 **Fix:** extend the factorization to handle non-zero linear terms (complete the
-square / shift variables before factoring) and the `a = 0` layout.
+square / shift variables before factoring) and the `a = 0` layout. Full design
+(SFFT identity `(2kU−g)(2kW+g) = 4k²h−g²`, `C=0` degenerate lines, `a=0`
+linear-in-`x` reduction): [`perfect-square-linear-design.md`](perfect-square-linear-design.md).
+
+## 4. Single-variable Diophantine equations unsupported (missing feature)
+
+**Where:** `%auto_vars` (`diophantine_solver.mac:152`) hard-errors on anything
+but exactly 2 variables.
+
+**Issue:** one-variable equations — linear `d·x + f = 0` and quadratic
+`a·x² + d·x + f = 0` — are rejected outright (`solve_diophantine(2*x - 6)` and
+`solve_diophantine(x^2 - 5*x + 6)` both error), though they have clean finite
+answers.
+
+**Fix:** relax `%auto_vars` to accept 1 or 2 variables and dispatch a
+single-variable solver (integer root of a linear/quadratic; divisibility and
+perfect-square-discriminant tests; parametric `0 = 0` case). Full design
+(detection/dispatch, solver cases, one-element `[v = r]` output shape, tests):
+[`single-variable-design.md`](single-variable-design.md).
 
 ## Related (already documented separately)
 
