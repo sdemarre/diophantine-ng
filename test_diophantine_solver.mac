@@ -620,6 +620,43 @@ test_form_class_roots() := block([rts, ok, t],
   print("")
 )$
 
+test_form_norm1_seeds() := block([prm, sds, ok, sd],
+  print("--- %form_norm1_seeds ---"),
+
+  /* 149-case, T = 28505, n' = 287719. details §5 */
+  prm : %form_norm1_params(5, -13, 1, 287719, 28505),
+  check("norm1_params P", prm[1], 14119),
+  check("norm1_params Q", prm[2], -285037),
+  check("norm1_params R", prm[3], 1438595),
+  check("norm1_params Q²−4PR = D",
+        prm[2]^2 - 4*prm[1]*prm[3], 149),
+
+  /* every returned seed must satisfy the homogeneous form exactly */
+  sds : %form_norm1_seeds(5, -13, 1, 287719, 28505, 149),
+  ok : true,
+  for sd in sds do
+    if 5*sd[1]^2 - 13*sd[1]*sd[2] + sd[2]^2 # 287719 then ok : false,
+  check_bool("norm1_seeds 149 all satisfy aX²+bXY+cY²=n'", ok),
+
+  /* case 1 (x²−2y²−1): n' = 1, T = 0 is a root of T²−2 ≡ 0 mod 1 */
+  sds : %form_norm1_seeds(1, 0, -2, 1, 0, 8),
+  ok : true,
+  for sd in sds do
+    if sd[1]^2 - 2*sd[2]^2 # 1 then ok : false,
+  check_bool("norm1_seeds case1 all satisfy X²−2Y²=1", ok),
+  check_bool("norm1_seeds case1 non-empty", length(sds) > 0),
+
+  /* R = 0 must be a loud error — the caller owes us the degeneracy ladder */
+  check_bool("norm1_seeds errors on R=0",
+             errcatch(%form_norm1_seeds(0, 3, 1, 5, 1, 9)) = []),
+
+  /* discriminant mismatch must be a loud error */
+  check_bool("norm1_seeds errors on wrong D",
+             errcatch(%form_norm1_seeds(5, -13, 1, 287719, 28505, 148)) = []),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1270,6 +1307,7 @@ run_all_tests() := block([],
   test_legendre_homogenize(),
   test_form_square_scales(),
   test_form_class_roots(),
+  test_form_norm1_seeds(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

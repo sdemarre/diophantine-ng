@@ -1095,6 +1095,76 @@ _pell_fundamental(D) := block(
   if dead then [] else sort(res)
 )$
 
+/* The norm-1 form parameters for the substitution X = T·Y − n'·k.
+ * Substituting into aX²+bXY+cY² = n' and dividing by n' gives
+ *   P·Y² + Q·Y·k + R·k² = 1,  P=(aT²+bT+c)/n', Q=−(2aT+b), R=a·n'.
+ * P is an integer precisely because T is a root of aT²+bT+c ≡ 0 (mod |n'|). */
+%form_norm1_params(a, b, c, np, T) := [ (a*T^2 + b*T + c)/np,
+                                        -(2*a*T + b),
+                                        a*np ]$
+
+/* Integer points [X,Y] with a·X² + b·X·Y + c·Y² = n', found by scanning PQa
+ * convergents for solutions of P·Y² + Q·Y·k + R·k² = 1 and mapping back with
+ * X = T·Y − n'·k.
+ *
+ * Completing the square on the norm-1 form gives the identity actually used:
+ *   4R·(P·Y² + Q·Y·k + R·k²) = (2R·k + Q·Y)² − D·Y².
+ * So [Y,k] solves the form exactly when u = 2R·k + Q·Y satisfies u² − D·Y² = 4R.
+ * PQa's fundamental relation (Task 1's docs/pell-algorithms-jetir2202033.md §6)
+ * is G_i² − D·B_i² = (−1)^(i+1)·Q0·Q_{i+1}, so setting Y = B_i and u = ±G_i tests
+ * exactly the rows where that relation lands on 4R, and k is then recovered as
+ * k = (u − Q·Y)/(2R) — an integer exactly when u,Y is a genuine hit. (An earlier
+ * version of this function paired k directly with ±G_i instead of deriving it
+ * through this identity; that pairing is dimensionally wrong — Q0 = 2R divides
+ * G_i identically in some cases — and provably finds zero solutions for some
+ * valid inputs, e.g. a=1,b=0,c=-2,np=1,T=0,D=8, where the true fundamental
+ * solution [Y,k]=[2,3] requires k=(6−0)/2, not k=6.)
+ *
+ * Two expansions are scanned, (Q, 2R) and (−Q, −2R), covering both roots of the
+ * associated quadratic; empirically (both test cases below), each expansion
+ * contributes solutions the other misses. The PQa precondition P0² ≡ D (mod Q0)
+ * holds automatically: Q² − D = 4PR and 2R | 4PR.
+ *
+ * Two periods: solutions of the norm-1 equation need not appear in the first
+ * (TODO item 1, docs/lmm-extra-period-design.md).
+ *
+ * Accumulates every hit, so no early exit — a `for … unless` would be wrong
+ * here, we want them all. */
+%form_norm1_seeds(a, b, c, np, T, D) := block(
+  [prm, P, Q, R, rows, row, out, Y, kk, sgn, expansion, u],
+  prm : %form_norm1_params(a, b, c, np, T),
+  P : prm[1],  Q : prm[2],  R : prm[3],
+  if R = 0 then
+    error("%form_norm1_seeds: R = a·n' = 0, the norm-1 form has collapsed; ",
+          "the caller must use the dual or unimodular rung of the T-reduction ",
+          "ladder. a=", a, " n'=", np),
+  if not integerp(P) then
+    error("%form_norm1_seeds: P = (aT²+bT+c)/n' is not an integer (P=", P,
+          "); T=", T, " is not a root mod ", np, " — %form_class_roots is wrong"),
+  if Q^2 - 4*P*R # D then
+    error("%form_norm1_seeds: Q²−4PR = ", Q^2 - 4*P*R, " but D = ", D),
+
+  out : [],
+  for expansion in [[Q, 2*R], [-Q, -2*R]] do (
+    rows : %pqa_periods(expansion[1], expansion[2], D, 2),
+    for row in rows do (
+      Y : row[6],
+      for sgn in [1, -1] do (
+        u : sgn*row[5],
+        if integerp((u - Q*Y)/(2*R)) then (
+          kk : (u - Q*Y)/(2*R),
+          if P*Y^2 + Q*Y*kk + R*kk^2 = 1 then
+            out : endcons([T*Y - np*kk, Y], out)
+        )
+      )
+    )
+  ),
+  /* dedupe by exact equality, order preserved */
+  block([uniq, p], uniq : [],
+    for p in out do if not member(p, uniq) then uniq : endcons(p, uniq),
+    uniq)
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
