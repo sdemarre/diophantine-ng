@@ -1240,14 +1240,13 @@ test_instantiation() := block([rec_sol, cf_sol, r, s, ok, orbit],
   check("instantiate_recurrence 1..2 drops seed (first orbit)",
         r[1], [[x=7,y=4],[x=97,y=56]]),
 
-  /* i > j -> empty sublist per seed */
-  r : diophantine_instantiate_recurrence(rec_sol, n, 2, 1),
-  check_bool("instantiate_recurrence i>j -> empty orbits",
-             is(r[1] = []) and is(r[3] = [])),
+  /* i > j now errors (Task 10: require i <= j; previously a silent empty orbit) */
+  check_bool("instantiate_recurrence i>j now errors",
+             errcatch(diophantine_instantiate_recurrence(rec_sol, n, 2, 1)) = []),
 
-  /* negative start index errors (backward iteration deferred) */
-  check_bool("instantiate_recurrence negative i errors",
-             errcatch(diophantine_instantiate_recurrence(rec_sol, n, -1, 2)) = []),
+  /* negative start index is now supported (Task 10: backward walk) */
+  check_bool("instantiate_recurrence negative i now supported",
+             errcatch(diophantine_instantiate_recurrence(rec_sol, n, -1, 2)) # []),
 
   /* bad input (not a recurrence result) errors */
   check_bool("instantiate_recurrence bad input errors",
@@ -1285,6 +1284,54 @@ test_instantiation() := block([rec_sol, cf_sol, r, s, ok, orbit],
     for s in orbit do
       if rhs(s[1])^2 - 3*rhs(s[2])^2 # 1 then ok : false,
   check_bool("instantiate_closed_form: all points (incl n<0) satisfy equation", ok),
+
+  print("")
+)$
+
+/* ========== Section: Instantiation of recurrence — backward walk (Task 10) ========== */
+test_instantiate_backward() := block(
+  [rec_sol, pts, ok, p, F, fwd, cf, cfpts, k],
+  print("--- instantiate: backward walk ---"),
+
+  F(xa, ya) := -3*xa^2 + xa*ya + ya^2 + 2*xa - ya + 1,
+
+  /* the anchor's single minimal class, built by hand so this task does not
+     depend on the dispatcher switch (Task 13) */
+  rec_sol : [ recurrence = [subvar(x, n+1) = -4*subvar(x, n) + 3*subvar(y, n) + 1,
+                            subvar(y, n+1) =  9*subvar(x, n) - 7*subvar(y, n) - 1],
+              seeds = [[x = 1, y = 0]] ],
+
+  /* negative indices are now accepted */
+  pts : diophantine_instantiate_recurrence(rec_sol, n, -5, 5)[1],
+  check("backward: 11 points from -5..5", length(pts), 11),
+
+  ok : true,
+  for p in pts do
+    if ratsimp(F(rhs(p[1]), rhs(p[2]))) # 0 then ok : false,
+  check_bool("backward: all 11 satisfy F=0", ok),
+
+  check("backward: index 0 is the seed", pts[6], [x = 1, y = 0]),
+
+  /* i = 0 still reproduces today's behaviour exactly */
+  fwd : diophantine_instantiate_recurrence(rec_sol, n, 0, 4)[1],
+  check("backward: i=0 unchanged, 5 points", length(fwd), 5),
+  check("backward: i=0 starts at seed", fwd[1], [x = 1, y = 0]),
+  check("backward: i=0 agrees with -5..5 slice", fwd, rest(rest(pts, 5), -1)),
+
+  /* differential check against the already-working backward path */
+  cf : diophantine_closed_form(rec_sol),
+  cfpts : diophantine_instantiate_closed_form(cf, n, -5, 5)[1],
+  ok : true,
+  for k : 1 thru 11 do
+    if rhs(cfpts[k][1]) # rhs(pts[k][1]) or rhs(cfpts[k][2]) # rhs(pts[k][2]) then
+      ok : false,
+  check_bool("backward: agrees with closed form over -5..5", ok),
+
+  /* guards */
+  check_bool("backward: errors when i > j",
+             errcatch(diophantine_instantiate_recurrence(rec_sol, n, 3, 1)) = []),
+  check_bool("backward: errors on non-integer i",
+             errcatch(diophantine_instantiate_recurrence(rec_sol, n, 1.5, 3)) = []),
 
   print("")
 )$
@@ -1459,6 +1506,7 @@ run_all_tests() := block([],
   test_equation_input(),
   test_clean_output(),
   test_instantiation(),
+  test_instantiate_backward(),
   test_anchor_case(),
   print(""),
   print("========================================"),

@@ -2111,15 +2111,22 @@ diophantine_closed_form(sol) := block(
  * returns the concrete integer points for indices i..j (inclusive),
  * one nested sublist per seed. The seed is the index-0 point.
  *
- * Arithmetic is delegated to Maxima's substitution engine: at index k
- * we compute the next point as subst(current, subst(n = k, recurrence)),
- * where `current` holds [v1[k] = a, v2[k] = b].
+ * Orbits are BI-INFINITE and seeds sit mid-orbit, so negative indices are not a
+ * nicety: with one canonical seed per orbit, forward-only iteration reaches 6 of
+ * the anchor's 11 smallest solutions (details §7). The inverse map is computed
+ * ONCE via %invert_recurrence and applied |i| times to reach the starting index;
+ * never invert per step.
  *
- * Positive-only this iteration: requires 0 <= i <= j. Negative i (the
- * backward orbit, obtained by inverting the unit matrix) is deferred.
+ * Arithmetic on the forward leg is delegated to Maxima's substitution engine, as
+ * before: at index k the next point is subst(current, subst(n = k, recurrence)).
+ *
+ * Early exit: none. Both `for` loops (the per-seed loop and the two walking
+ * loops inside it) run to completion every time; there is no return/throw in
+ * this body.
  */
 diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
-  [rec, seeds, v1, v2, out, sd, seed0, cur, k, pts],
+  [rec, seeds, v1, v2, idx, xn, yn, P, Q, K, R, S, L, inv, Pmi, shi,
+   out, sd, cur, k, pts, start],
   rec   : assoc(recurrence, rec_sol),
   seeds : assoc(seeds, rec_sol),
   if rec = false or seeds = false then
@@ -2128,21 +2135,41 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
   if not integerp(i) or not integerp(j) then
     error("diophantine_instantiate_recurrence: i and j must be integers; got: ",
           i, " ", j),
-  if i < 0 then
-    error("diophantine_instantiate_recurrence: negative start index not supported ",
-          "(backward iteration deferred); got i = ", i),
+  if i > j then
+    error("diophantine_instantiate_recurrence: require i <= j; got i = ", i,
+          ", j = ", j),
+
   v1 : op(lhs(rec[1])),  v2 : op(lhs(rec[2])),
+  start : min(i, 0),
+
+  /* the inverse, built once, only when we actually walk backward */
+  if start < 0 then (
+    idx : first(args(lhs(rec[1]))) - 1,
+    xn : subvar(v1, idx),  yn : subvar(v2, idx),
+    P : ratcoeff(rhs(rec[1]), xn),  Q : ratcoeff(rhs(rec[1]), yn),
+    K : subst([xn = 0, yn = 0], rhs(rec[1])),
+    R : ratcoeff(rhs(rec[2]), xn),  S : ratcoeff(rhs(rec[2]), yn),
+    L : subst([xn = 0, yn = 0], rhs(rec[2])),
+    inv : %invert_recurrence([[P, Q], [R, S]], [K, L]),
+    Pmi : inv[1],  shi : inv[2]
+  ),
+
   out : [],
   for sd in seeds do (
-    seed0 : subst([v1 = v1[0], v2 = v2[0]], sd),  /* [x=2,y=1] -> [x[0]=2,y[0]=1] */
-    cur : seed0,
+    cur : [rhs(sd[1]), rhs(sd[2])],
+    /* step back to `start` */
+    for k : 1 thru -start do
+      cur : [Pmi[1][1]*cur[1] + Pmi[1][2]*cur[2] + shi[1],
+             Pmi[2][1]*cur[1] + Pmi[2][2]*cur[2] + shi[2]],
+    /* then walk forward to j, collecting from i */
     pts : [],
-    if 0 >= i and 0 <= j then
-      pts : endcons([v1 = rhs(cur[1]), v2 = rhs(cur[2])], pts),
-    for k : 0 thru j - 1 do (
-      cur : subst(cur, subst(n = k, rec)),        /* -> [x[k+1]=.., y[k+1]=..] */
-      if k + 1 >= i and k + 1 <= j then
-        pts : endcons([v1 = rhs(cur[1]), v2 = rhs(cur[2])], pts)
+    for k : start thru j do (
+      if k >= i then pts : endcons([v1 = cur[1], v2 = cur[2]], pts),
+      if k < j then
+        cur : [ratsimp(subst([subvar(v1, k) = cur[1], subvar(v2, k) = cur[2]],
+                             subst(n = k, rhs(rec[1])))),
+               ratsimp(subst([subvar(v1, k) = cur[1], subvar(v2, k) = cur[2]],
+                             subst(n = k, rhs(rec[2]))))]
     ),
     out : endcons(pts, out)
   ),
