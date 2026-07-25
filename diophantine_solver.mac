@@ -1028,7 +1028,8 @@ _pell_fundamental(D) := block(
 /* All g > 0 with g² | n, ascending. Used for the non-primitive pass: for each
  * such g, n/g² is solved primitively and the seeds scaled back by g.
  * g² ≤ |n| bounds the loop. n = 0 has no meaningful scale, so [1].
- * Straight accumulation, no early exit. */
+ * Top-level return short-circuits the n = 0 case (return at block top level exits
+ * the block). Divisor scan is straight accumulation with no early exit. */
 %form_square_scales(n) := block([an, g, out],
   if n = 0 then return([1]),
   an : abs(n),
