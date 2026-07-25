@@ -1252,6 +1252,54 @@ _pell_fundamental(D) := block(
     [ -(S*K - Q*L), -(-R*K + P*L) ] ]
 )$
 
+/* Total order on integer points: (|x|+|y|, x, y) lexicographically. Total, so
+ * the orbit minimum is unique and canonicalisation is deterministic — unlike a
+ * CF-order-dependent choice of seed. */
+%pt_less(p, q) := block([np, nq],
+  np : abs(p[1]) + abs(p[2]),
+  nq : abs(q[1]) + abs(q[2]),
+  is( np < nq
+      or (np = nq and (p[1] < q[1]
+                       or (p[1] = q[1] and p[2] < q[2]))) )
+)$
+
+/* The orbit-minimal point reachable from pt under the affine recurrence,
+ * descending to whichever of the forward or backward neighbour is smaller.
+ *
+ * Terminating at a local minimum is safe, not a heuristic: |trace| > 2 for a
+ * non-square D, so points grow geometrically in BOTH directions away from a
+ * single minimum — the orbit is V-shaped under this norm and has no second
+ * basin to get stuck in.
+ *
+ * Canonicalising before dedup makes orbit-equal points literally equal, so the
+ * caller dedupes with `member` rather than %same_orbit's bounded walk.
+ *
+ * The guard is a bug detector, not a search bound: reaching it means |trace| ≤ 2
+ * and the caller handed us something that is not a hyperbolic automorph.
+ * Exits via while condition and post-loop error(). */
+%canonical_seed(pt, Pm, sh) := block(
+  [inv, Pmi, shi, cur, fwd, bwd, best, moved, guard],
+  inv : %invert_recurrence(Pm, sh),
+  Pmi : inv[1],  shi : inv[2],
+  cur : pt,  moved : true,  guard : 0,
+  while moved and guard < 10000 do (
+    moved : false,
+    guard : guard + 1,
+    fwd : [Pm[1][1]*cur[1] + Pm[1][2]*cur[2] + sh[1],
+           Pm[2][1]*cur[1] + Pm[2][2]*cur[2] + sh[2]],
+    bwd : [Pmi[1][1]*cur[1] + Pmi[1][2]*cur[2] + shi[1],
+           Pmi[2][1]*cur[1] + Pmi[2][2]*cur[2] + shi[2]],
+    best : cur,
+    if %pt_less(fwd, best) then best : fwd,
+    if %pt_less(bwd, best) then best : bwd,
+    if best # cur then (cur : best,  moved : true)
+  ),
+  if guard >= 10000 then
+    error("%canonical_seed: descent failed to terminate after 10000 steps; ",
+          "|trace| ≤ 2? Pm = ", Pm, " sh = ", sh, " from pt = ", pt),
+  cur
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],

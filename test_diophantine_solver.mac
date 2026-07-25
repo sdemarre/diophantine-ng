@@ -1383,6 +1383,49 @@ test_invert_recurrence() := block([inv, rec, back, roundtrip],
   print("")
 )$
 
+test_canonical_seed() := block([Pm, sh, orbit, cur, i, ok, inv, Pmi, shi],
+  print("--- %canonical_seed ---"),
+
+  check_bool("pt_less by norm",    %pt_less([1, 0], [3, 4])),
+  check_bool("pt_less tie by x",   %pt_less([-2, 1], [2, 1])),
+  check_not("pt_less irreflexive", %pt_less([1, 0], [1, 0])),
+
+  /* anchor orbit: walk ±6 steps from the known minimal seed [1,0] and assert
+     every point canonicalises back to it. details §1, §6 */
+  Pm : [[-4, 3], [9, -7]],  sh : [1, -1],
+  inv : %invert_recurrence(Pm, sh),  Pmi : inv[1],  shi : inv[2],
+  orbit : [[1, 0]],
+  cur : [1, 0],
+  for i : 1 thru 6 do (
+    cur : [Pm[1][1]*cur[1] + Pm[1][2]*cur[2] + sh[1],
+           Pm[2][1]*cur[1] + Pm[2][2]*cur[2] + sh[2]],
+    orbit : endcons(cur, orbit)),
+  cur : [1, 0],
+  for i : 1 thru 6 do (
+    cur : [Pmi[1][1]*cur[1] + Pmi[1][2]*cur[2] + shi[1],
+           Pmi[2][1]*cur[1] + Pmi[2][2]*cur[2] + shi[2]],
+    orbit : endcons(cur, orbit)),
+  check("anchor orbit has 13 distinct points", length(setify(orbit)), 13),
+
+  ok : true,
+  for cur in orbit do
+    if %canonical_seed(cur, Pm, sh) # [1, 0] then ok : false,
+  check_bool("anchor: all 13 orbit points canonicalise to [1,0]", ok),
+
+  /* every point of the orbit still satisfies the anchor equation, so the test
+     orbit is real and not an artefact of a wrong matrix */
+  ok : true,
+  for cur in orbit do
+    if -3*cur[1]^2 + cur[1]*cur[2] + cur[2]^2 + 2*cur[1] - cur[2] + 1 # 0 then
+      ok : false,
+  check_bool("anchor test orbit satisfies F=0", ok),
+
+  /* a seed already minimal is returned unchanged */
+  check("canonical_seed fixed point", %canonical_seed([1, 0], Pm, sh), [1, 0]),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1408,6 +1451,7 @@ run_all_tests() := block([],
   test_form_norm1_seeds(),
   test_form_automorph(),
   test_invert_recurrence(),
+  test_canonical_seed(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),
