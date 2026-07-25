@@ -886,8 +886,17 @@ _pell_fundamental(D) := block(
  * nper=1 reproduces %pqa exactly.
  *
  * %pqa stops at the first repeated (P,Q) state at index i. For nper periods,
- * we generate rows 0..nper*i-1. The loop processes all rows up to (but not
- * including) index nper*i. See docs/pell-algorithms-jetir2202033.md §6. */
+ * we generate rows 0..nper*i-1 and use target = nper*i (not the brief's
+ * start + nper*L formula). The simpler target = nper*i is correct because
+ * %pqa includes any preperiod rows in its output, so nper*len(%pqa) rows
+ * is the natural semantics (nper copies of the full %pqa output).
+ *
+ * Early-exit mechanism: `return(rows)` at line ~923 inside the `while` loop
+ * exits once target is reached mid-iteration. This skips processing the
+ * boundary row (where (P,Q) first repeats) for nper=1, ensuring exact
+ * %pqa reproduction. The `return` inside a loop inside a `block` exits the
+ * loop only and assigns the block result to rows, which is the correct
+ * Maxima idiom here (no catch/throw needed). See docs/pell-algorithms-jetir2202033.md §6. */
 %pqa_periods(P0, Q0, D, nper) := block(
   [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, hits, period_index, target],
   if D <= 0 or %is_perfect_square(D) then
