@@ -2144,6 +2144,7 @@ diophantine_instantiate_closed_form(cf_sol, n, i, j) := block(
  * than by re-extracting coefficients from freshly constructed expressions —
  * the ratcoeff + subst(vars=0) pattern TODO item 4 flags at %cf_split.
  * Extraction on the INPUT is unavoidable, and mirrors %hyp_recurrence.
+ * Straight-line code.
  */
 diophantine_invert_recurrence(rec) := block(
   [xn1, yn1, rx, ry, v1, v2, idx, xn, yn, P, Q, K, R, S, L, inv, Pm2, sh2],
