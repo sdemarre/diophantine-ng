@@ -749,14 +749,86 @@ _pell_fundamental(D) := block(
 /* Section I: Hyperbolic Solver                                     */
 /* ================================================================ */
 
-/* All z in [0, n-1] with z² ≡ a (mod n). Finite residue scan (LMM step 2). */
-%sqrt_mod(a, n) := block([am, z, roots],
+/* All z in [0, p^e - 1] with z² ≡ a (mod p^e).
+ *
+ * Maxima's zn_nth_root(a, 2, m) is only valid when a is a unit mod m — for
+ * gcd(a,m) > 1 it answers a narrower question (r-th roots within the group
+ * structure) and drops roots, e.g. zn_nth_root(4,2,12) = [4,8] where the full
+ * root set is [2,4,8,10]. So reduce to the unit case first, then delegate:
+ *
+ *   v := v_p(a). A square has even valuation, so odd v ⇒ no roots. For even
+ *   v < e, write a = p^v·a' with p ∤ a' and z = p^(v/2)·w; then w² ≡ a'
+ *   (mod p^(e−v)) with a' a unit, which is exactly zn_nth_root's contract.
+ *   Each w fans back out to p^(v/2) roots spaced p^(e − v/2) apart.
+ *
+ * This also covers p = 2, where roots are not simple and Hensel's unique lift
+ * does not apply: an odd a is a unit mod 2^e, so zn_nth_root handles it
+ * directly (returning all four roots when e ≥ 3 and a ≡ 1 mod 8). */
+%sqrt_mod_pp(a, p, e) := block([pe, am, v, ap, ws, out, half, s, t, w],
+  pe : p^e,
+  am : mod(a, pe),
+
+  /* a ≡ 0: z² ≡ 0 (mod p^e) ⟺ z ≡ 0 (mod p^ceil(e/2)) */
+  if am = 0 then (
+    half : ceiling(e/2),
+    out : [],
+    for t : 0 thru p^(e - half) - 1 do out : endcons(t*p^half, out),
+    return(out)
+  ),
+
+  v : 0,
+  ap : am,
+  while mod(ap, p) = 0 do (ap : ap/p, v : v + 1),
+  if oddp(v) then return([]),
+
+  ws : zn_nth_root(ap, 2, p^(e - v)),
+  if ws = false then return([]),
+
+  out : [],
+  for w in ws do
+    for s : 0 thru p^(v/2) - 1 do
+      out : endcons(mod(p^(v/2)*w + s*p^(e - v/2), pe), out),
+  out
+)$
+
+/* The unique z mod m·k with z ≡ x (mod m) and z ≡ y (mod k), for coprime m, k.
+ * gcdex(m, k) returns [u, v, g] with u·m + v·k = g = 1, so x + m·u·(y − x)
+ * is ≡ x (mod m) and ≡ y (mod k). */
+%crt_pair(x, m, y, k) := block([g],
+  g : gcdex(m, k),
+  mod(x + m*g[1]*(y - x), m*k)
+)$
+
+/* All z in [0, n-1] with z² ≡ a (mod n), ascending (LMM step 2).
+ *
+ * Solved per prime power and recombined by CRT, so the cost is governed by the
+ * factorization of n rather than its magnitude. This matters: the LMM call site
+ * passes moduli far larger than the equation's visible coefficients (solving
+ * x²−13y²=15120 reaches n = 12579840), where a residue scan costs ~27 s. */
+%sqrt_mod(a, n) := block([am, fs, res, modsofar, pe, roots, nxt, dead, x, r],
   if n <= 1 then return([0]),
   am : mod(a, n),
-  roots : [],
-  for z : 0 thru n - 1 do
-    if mod(z*z, n) = am then roots : endcons(z, roots),
-  roots
+  fs : ifactors(n),
+
+  res : [0],
+  modsofar : 1,
+  dead : false,
+  for f in fs do
+    if not dead then (
+      pe : f[1]^f[2],
+      roots : %sqrt_mod_pp(am, f[1], f[2]),
+      /* no root at one prime power ⇒ none mod n */
+      if roots = [] then dead : true
+      else (
+        nxt : [],
+        for x in res do
+          for r in roots do nxt : endcons(%crt_pair(x, modsofar, r, pe), nxt),
+        res : nxt,
+        modsofar : modsofar * pe
+      )
+    ),
+
+  if dead then [] else sort(res)
 )$
 
 /* Integer floor of (P + √D)/Q for either sign of Q (D non-square). */

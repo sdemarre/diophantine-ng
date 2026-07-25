@@ -1,188 +1,115 @@
-# Design: sub-linear modular square root (`%sqrt_mod` replacement)
+# Sub-linear modular square root (`%sqrt_mod`)
 
-Status: design only — not yet implemented. Tracked in [`TODO.md`](TODO.md) item 1.
+Status: **implemented**. This note records what shipped and why, replacing the
+earlier design sketch (Tonelli–Shanks + Hensel + CRT), most of which turned out
+to be unnecessary.
 
-## Motivation
+## The problem, measured
 
-`%sqrt_mod(a, n)` (`diophantine_solver.mac:753`) currently finds every square
-root of `a` modulo `n` by scanning all `n` residues — **O(n)**. The LMM
-representative search (`diophantine_solver.mac:855`) calls it with `n` as large
-as `|M|` (a function of the equation's coefficients), so large-coefficient
-hyperbolic inputs (`|M| ~ 10⁶`+) cost seconds. This note specifies a replacement
-whose cost is governed by the *factorization* of `n` rather than its magnitude.
+`%sqrt_mod(a, n)` used to find every square root of `a` mod `n` by scanning all
+`n` residues — O(n). Two things about the real call site, both worse than the
+original TODO entry assumed:
 
-## Contract to preserve (drop-in replacement)
+**The modulus is far larger than the equation's coefficients.** The LMM
+representative search calls `%sqrt_mod(D, mm)` where `D = b²−4ac` and `mm`
+divides the *transformed* right-hand side. Solving `x²−13y² = 15120` reaches
+`mm = 12579840` — **832×** the visible coefficient. So "large-coefficient
+inputs" is misleading: modest-looking equations were already in the slow regime.
 
-The new implementation MUST match the current observable behavior exactly:
+| equation | old | `%sqrt_mod` calls | max modulus |
+|---|---|---|---|
+| `x²−13y² = 15120` | 41 s | 12 | 12,579,840 |
+| `x²−2y² = 100800` | 44 s | 28 | 12,902,400 |
+| `x²−61y² = 3628800` | did not finish (>9 min) | — | — |
 
-- **Signature:** `%sqrt_mod(a, n)` → list of all `z` with `0 ≤ z < n` and
-  `z² ≡ a (mod n)`.
-- **Order:** ascending. (Consumers and tests may depend on it; the current scan
-  emits ascending, so `sort` the final result.)
-- **`n ≤ 1`:** return `[0]` (matches current code).
-- **General `a`:** reduce `a := mod(a, n)` first. Handle `a = 0` and
-  `gcd(a, n) ≠ 1` — these occur in practice (called as `%sqrt_mod(D, mm)` where
-  `D` is the discriminant and `gcd(D, mm)` need not be 1).
-- **No roots:** return `[]`.
+The scan accounted for ~97% of solve time (18.63M residues × 2.13 µs = 39.7 s of
+the 40.9 s measured).
 
-The reference scan is the oracle: property-test the replacement against it for
-all `n` up to a few thousand and all `a` (see Testing).
+**`a` is never a unit.** The original plan was to delegate to `zn_nth_root` when
+`gcd(a, n) = 1` — "the common case, and the one that is slow" — and keep a
+fallback otherwise. That is backwards. At the real call site `gcd(D, mm) > 1` in
+**every** call (12 of 12, and 28 of 28 above); for `x²−13y²` the gcd is 52, the
+*entire* discriminant. This is structural, not luck: `D` and the transformed RHS
+are built from the same coefficients, so the RHS inherits `D`'s primes. A
+gcd-based hybrid would have taken the slow fallback 100% of the time.
 
-## Structure
+## What shipped
+
+Solve per prime power, recombine by CRT — cost governed by the factorization of
+`n` rather than its magnitude:
 
 ```
 %sqrt_mod(a, n):
-    reduce a mod n; handle n <= 1
-    factor n = ∏ pᵢ^eᵢ                         (Maxima ifactors)
-    for each prime power pᵢ^eᵢ:
-        Rᵢ := all roots of z² ≡ a (mod pᵢ^eᵢ)   (§1 odd p, §2 p=2)
-        if Rᵢ = [] : return []                  (no root at one factor ⇒ none)
-    combine the Rᵢ across factors by CRT         (§3)
-    return sort(result)
+    n <= 1                    -> [0]
+    factor n = ∏ pᵢ^eᵢ         (ifactors)
+    Rᵢ := %sqrt_mod_pp(a, pᵢ, eᵢ)
+    any Rᵢ empty              -> []          (no root at one factor ⇒ none)
+    CRT-combine the Rᵢ         (%crt_pair)
+    sort
 ```
 
-Maxima provides integer factorization via `ifactors(n)` →
-`[[p1,e1], [p2,e2], ...]` (load with `load("ifactor")$` if not autoloaded).
-For the coefficient magnitudes in scope (`|M|` up to ~10⁶–10⁸) this factorization
-is cheap.
+The key simplification is in `%sqrt_mod_pp`: **reduce to the unit case first,
+then delegate to `zn_nth_root`.** With `v = v_p(a)`:
 
-## §1. Roots modulo an odd prime power `p^e`
+- `a ≡ 0 (mod p^e)`: roots are the multiples of `p^⌈e/2⌉`.
+- `v` odd: no roots (a square has even valuation).
+- `v` even, `v < e`: write `a = p^v·a'`, `z = p^{v/2}·w`. Then `w² ≡ a'
+  (mod p^{e−v})` with `a'` a **unit**, which is exactly `zn_nth_root`'s
+  contract. Each `w` fans back out to `p^{v/2}` roots spaced `p^{e−v/2}` apart.
 
-Let `v = v_p(a)` be the p-adic valuation of `a` (with `v = e` used to mean
-"`a ≡ 0 mod p^e`", i.e. `v ≥ e`).
+Because the reduced residue is always a unit, `zn_nth_root` is always called
+in-contract. That removes the entire Tonelli–Shanks implementation, the Hensel
+lift, **and** all of the 2-adic bit-lifting the old sketch needed: an odd `a` is
+a unit mod `2^e`, so `zn_nth_root` handles it directly, returning all four roots
+when `e ≥ 3` and `a ≡ 1 (mod 8)`. Verified against the reference scan for every
+`a` and every `n ≤ 400`, including all powers of 2 in range.
 
-### 1a. `p ∤ a` (`v = 0`) — the simple-root case
+## Why `zn_nth_root` cannot be called directly
 
-1. **Tonelli–Shanks** finds one root `r₀` of `z² ≡ a (mod p)`, or reports that
-   `a` is a non-residue (⇒ no roots, return `[]`).
-2. **Hensel lift** `r₀` from mod `p` to mod `p^e` (unique, since `f'(z) = 2z ≢ 0`).
-3. The two roots mod `p^e` are `r` and `p^e − r`.
+It is only valid for units. Cross-checked against a brute-force scan for every
+`a < n`, `n ≤ 400`: it agreed in all 48677 cases with `gcd(a,n) = 1`, and
+disagreed in 661 of 7868 cases with `gcd(a,n) > 1` — dropping roots silently
+(`zn_nth_root(4,2,12) = [4,8]` where the root set is `[2,4,8,10]`) and returning
+`false` in 153 of them (`a=4, n=8` → `false`, roots are `[2,6]`).
 
-**Tonelli–Shanks** (one root mod odd prime `p`, assuming `a` is a QR, `a ≢ 0`):
+This is by design, not a Maxima bug: `zn-nrt` (`src/numth.lisp:875`) answers
+"r-th roots within the group structure" via Shanks' Theorems 49/50, a strictly
+narrower question than "all `z` with `z² ≡ a (mod n)`". Do not report upstream —
+just don't call it outside its contract.
 
-```
-tonelli(a, p):
-    a := mod(a, p)
-    if %legendre(a, p) = -1 : return false        # non-residue ⇒ caller returns []
-    if mod(p, 4) = 3 : return power_mod(a, (p+1)/4, p)   # fast path (p ≡ 3 mod 4)
+`~/src/diophantine-old` (`dio_lisp_helpers.lisp:160`) makes this call unguarded
+and has both failure modes live: it guards with `(when qroots ...)`, so a
+`false` silently drops whole solution classes, and it special-cases only the
+`[0]` symptom rather than the general non-unit case.
 
-    # write p-1 = q · 2^s, q odd
-    q := p - 1;  s := 0
-    while even(q) : q := q/2;  s := s + 1
+## Result
 
-    z := 2                                          # find a quadratic non-residue z
-    while %legendre(z, p) # -1 : z := z + 1
+`x²−13y² = 15120`: **41 s → 0.039 s**. `x²−2y² = 100800`: **44 s → 0.032 s**.
+`x²−61y² = 3628800`, which did not finish before, solves in 0.33 s. Output is
+byte-identical to the old implementation on every equation both can solve.
 
-    m := s
-    c := power_mod(z, q, p)
-    t := power_mod(a, q, p)
-    r := power_mod(a, (q + 1)/2, p)
-    while t # 1 :
-        # least i in (0, m) with t^(2^i) ≡ 1
-        i := 0;  t2 := t
-        while t2 # 1 : t2 := mod(t2*t2, p);  i := i + 1
-        b := power_mod(c, 2^(m - i - 1), p)
-        m := i
-        c := mod(b*b, p)
-        t := mod(t*c, p)
-        r := mod(r*b, p)
-    return r
-```
+## Tests
 
-`power_mod(base, exp, mod)` is Maxima's built-in modular exponentiation.
-`%legendre` already exists in this file. Expected cost O(log²p) multiplications;
-the `p ≡ 3 (mod 4)` fast path covers the common case in one exponentiation.
+`test_sqrt_mod()` in `test_diophantine_solver.mac`. The old O(n) scan is kept
+there as `%sqrt_mod_scan`, the reference oracle:
 
-**Hensel lift** (odd `p`, simple root; lift a root `x` of `z² ≡ a (mod p^k)` to
-mod `p^{k+1}`):
+- exhaustive equivalence against the scan for every `a`, `n = 2..120`;
+- contract edges (`n ≤ 1`, non-residue, `a` reduced mod `n`);
+- odd prime powers at each valuation parity, and `a ≡ 0`;
+- 2-adic cases: `e = 1..5`, `a ≡ 1 (mod 8)` vs not, even `a`;
+- non-unit composites (`4 mod 12`, `0 mod 12`) — the case the call site actually
+  hits;
+- `n = 12579840`, the largest modulus a real solve reaches: soundness (every
+  root satisfies the congruence), completeness (a root known by construction is
+  present), and a 2 s budget. This is the test that drove the change — it failed
+  at 27.2 s before.
 
-```
-lift_step(x, a, p, k):
-    pk1 := p^(k+1)
-    inv := inv_mod(mod(2*x, pk1), pk1)              # 2x is a unit since p∤a
-    return mod(x - (x*x - a)*inv, pk1)
-```
+## Note for the item 5/6 refactors
 
-Iterate `k = 1 … e-1`. `inv_mod` is `power_mod(·, totient-1)` or the extended
-GCD helper `%extended_gcd` already in this file.
+Two Maxima facts found here, both contradicting `TODO.md` item 6's table:
 
-### 1b. `p | a` (`v ≥ 1`) — valuation reduction
-
-- **`v ≥ e`** (`a ≡ 0 mod p^e`): `z² ≡ 0 (mod p^e)` ⇔ `z ≡ 0 (mod p^⌈e/2⌉)`.
-  Roots are `{ t · p^⌈e/2⌉ : 0 ≤ t < p^⌊e/2⌋ }` — there are `p^⌊e/2⌋` of them.
-- **`v` odd** (and `v < e`): no roots (a square has even valuation) ⇒ `[]`.
-- **`v` even, `0 < v < e`:** write `a = p^v · a'` with `p ∤ a'`, and `z = p^{v/2}·w`.
-  Then `w² ≡ a' (mod p^{e−v})` with `p ∤ a'` — solve by §1a to get roots `w`
-  mod `p^{e−v}`. Each such `w` yields the roots
-  `{ p^{v/2}·w + s · p^{e − v/2} : 0 ≤ s < p^{v/2} }` mod `p^e`.
-
-## §2. Roots modulo `2^e` (the fiddly case)
-
-`2` is not covered by §1 because `f'(z) = 2z ≡ 0 (mod 2)` — roots are not simple,
-so Hensel's unique-lift does not apply and root *counts* differ.
-
-For **odd `a`** (`v = 0`):
-
-- `e = 1`: `z² ≡ a (mod 2)` ⇒ `z ≡ 1`. One root: `{1}`.
-- `e = 2`: solvable iff `a ≡ 1 (mod 4)`; roots `{1, 3}`.
-- `e ≥ 3`: solvable **iff `a ≡ 1 (mod 8)`**, and then there are exactly **four**
-  roots. Find one root `r` (lift from mod 8 by the 2-adic recurrence below); the
-  four roots are `{ r, −r, r + 2^{e−1}, −r + 2^{e−1} } (mod 2^e)`.
-
-  Lifting recurrence to build a root mod `2^e` from a root mod `2^3` (`r₃ = 1`):
-  for `k = 3 … e−1`, keep `r` a root mod `2^k` and correct the next bit —
-  `if mod(r*r − a, 2^{k+1}) ≠ 0 then r := r + 2^{k−1}`. (Validate this bit-by-bit
-  construction against the reference scan; the 2-adic case is where off-by-one
-  errors hide.)
-
-For **even `a`** (`v ≥ 1`): apply the same valuation reduction as §1b with
-`p = 2` (`v ≥ e` ⇒ multiples of `2^⌈e/2⌉`; `v` odd ⇒ none; `v` even ⇒ reduce to
-odd `a'` mod `2^{e−v}` and fan back out).
-
-## §3. CRT recombination
-
-The factors `pᵢ^eᵢ` are pairwise coprime, so a root mod `n` is exactly one choice
-of root at each factor, stitched together:
-
-```
-result := [0] with modulus 1
-for each factor pᵢ^eᵢ with root set Rᵢ:
-    result := [ crt2(x, mod_so_far, r, pᵢ^eᵢ)
-                for x in result, for r in Rᵢ ]
-    mod_so_far := mod_so_far * pᵢ^eᵢ
-```
-
-`crt2(x, m, y, k)` returns the unique `z (mod m·k)` with `z ≡ x (mod m)` and
-`z ≡ y (mod k)`, via `%extended_gcd(m, k)` (guaranteed coprime here). The result
-size multiplies out to `∏ |Rᵢ|` roots — e.g. `2^(#distinct odd primes)` in the
-generic `p ∤ a` case.
-
-## Complexity
-
-Factor `n` (the dominant term for the sizes in scope), then per prime power a
-Tonelli–Shanks (O(log²p)) plus `O(e)` Hensel steps, then a CRT product whose
-size is the number of roots (small). Overall governed by `ifactors(n)` instead of
-`n` — for `n ~ 10⁶` this turns a ~10 s scan into milliseconds.
-
-## Testing
-
-1. **Oracle equivalence:** for every `n` in `2 … ~3000` and every `a` in
-   `0 … n−1`, assert `%sqrt_mod(a, n)` equals the reference residue scan
-   (same set, same ascending order). Keep the old scan as a private
-   `%sqrt_mod_scan` reference in the test file for this.
-2. **Prime-power edges:** odd `p^e` with `p ∤ a`, with `p | a` at each valuation
-   parity, and `a ≡ 0`.
-3. **2-adic edges:** `2^e` for `e = 1 … 8`, odd `a` covering `a ≡ 1,3,5,7 (mod 8)`
-   (only `≡1` solvable for `e ≥ 3`), plus even `a` at each valuation.
-4. **Large modulus (the point):** a highly composite `n ~ 10⁶`–`10⁸`; assert
-   correctness and confirm it returns fast where the scan would not.
-5. **Regression:** the existing hyperbolic suite (currently 258 passing) stays
-   green — `%sqrt_mod` is an internal drop-in, so no public output changes.
-
-## Integration
-
-Keep the name and contract; replace the body. The call site
-(`diophantine_solver.mac:855`, `for z in %sqrt_mod(D, mm)`) is unaffected. Adding
-`ifactors`/`power_mod` usage may require `load("ifactor")$` near the top of the
-file (alongside the existing `load("solve_rec")$`). Once landed, remove the O(n)
-scan and this file's TODO reference.
+- `igcdex` is **not** builtin — it needs `load("gcdex")`. The no-load builtin is
+  `gcdex(a, b)`, which returns the same `[u, v, g]`. `%crt_pair` uses `gcdex`.
+- `return` inside a `for` inside a `block` exits only the **loop**, not the
+  block. `%sqrt_mod` uses a `dead` flag for its early exit because of this. Any
+  conversion that introduces early exits must account for it.

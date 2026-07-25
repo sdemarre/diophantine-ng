@@ -370,6 +370,85 @@ test_parabolic_solver() := block([eqn, result, branch_offsets],
 
   print("")
 )$
+/* Reference oracle for %sqrt_mod: the O(n) residue scan that %sqrt_mod used to
+ * be. Correct by construction but linear in n, which is exactly why the solver
+ * no longer uses it. Kept here so the fast implementation has something
+ * independent to be checked against. */
+%sqrt_mod_scan(a, n) := block([am, z, roots],
+  if n <= 1 then return([0]),
+  am : mod(a, n),
+  roots : [],
+  for z : 0 thru n - 1 do
+    if mod(z*z, n) = am then roots : endcons(z, roots),
+  roots)$
+
+test_sqrt_mod() := block([bad, ex, t0, t1, elapsed, big, roots, sound],
+  print("--- Section I: %sqrt_mod ---"),
+
+  /* Contract edges */
+  check("sqrt_mod n=1 returns [0]", %sqrt_mod(5, 1), [0]),
+  check("sqrt_mod non-residue returns []", %sqrt_mod(3, 7), []),
+  check("sqrt_mod reduces a mod n", %sqrt_mod(23, 7), %sqrt_mod(2, 7)),
+
+  /* Odd prime powers: unit, and each valuation parity */
+  check("sqrt_mod(13,27) unit odd prime power", %sqrt_mod(13, 27), [11, 16]),
+  check("sqrt_mod(5,27) unit non-residue", %sqrt_mod(5, 27), []),
+  check("sqrt_mod(9,27) even valuation", %sqrt_mod(9, 27), [3, 6, 12, 15, 21, 24]),
+  check("sqrt_mod(3,27) odd valuation, none", %sqrt_mod(3, 27), []),
+  check("sqrt_mod(0,27) a=0", %sqrt_mod(0, 27), [0, 9, 18]),
+
+  /* 2-adic: the case with no unique Hensel lift */
+  check("sqrt_mod(1,2)", %sqrt_mod(1, 2), [1]),
+  check("sqrt_mod(1,4)", %sqrt_mod(1, 4), [1, 3]),
+  check("sqrt_mod(3,4) unsolvable", %sqrt_mod(3, 4), []),
+  check("sqrt_mod(1,32) four roots", %sqrt_mod(1, 32), [1, 15, 17, 31]),
+  check("sqrt_mod(5,32) not 1 mod 8", %sqrt_mod(5, 32), []),
+  check("sqrt_mod(4,8) non-unit even a", %sqrt_mod(4, 8), [2, 6]),
+  check("sqrt_mod(0,16) a=0 mod 2^e", %sqrt_mod(0, 16), [0, 4, 8, 12]),
+
+  /* Composite moduli where the non-unit case bites (these are what the LMM
+   * call site actually passes: gcd(D, n) > 1 in practice). */
+  check("sqrt_mod(4,12) non-unit composite", %sqrt_mod(4, 12), [2, 4, 8, 10]),
+  check("sqrt_mod(0,12)", %sqrt_mod(0, 12), [0, 6]),
+
+  /* Exhaustive equivalence against the reference scan. */
+  bad : 0, ex : [],
+  for n : 2 thru 120 do
+    for a : 0 thru n - 1 do
+      if %sqrt_mod(a, n) # %sqrt_mod_scan(a, n) then (
+        bad : bad + 1,
+        if length(ex) < 3 then
+          ex : endcons([a, n, %sqrt_mod(a, n), %sqrt_mod_scan(a, n)], ex)),
+  if bad > 0 then print("    first disagreements [a,n,got,want]: ", ex),
+  check("sqrt_mod matches scan for all a, n=2..120", bad, 0),
+
+  /* Completeness on a large-ish composite modulus taken from a real LMM call
+   * (solving x²−13y²=15120 reaches modulus 196560), at a size the scan can
+   * still reach. a is a square by construction so the root set is non-empty. */
+  check("sqrt_mod(mod(4321²,196560),196560) matches scan",
+    %sqrt_mod(mod(4321^2, 196560), 196560),
+    %sqrt_mod_scan(mod(4321^2, 196560), 196560)),
+
+  /* The point of the exercise: a modulus the scan cannot handle. 12579840 is
+   * the largest modulus reached when solving x²−13y²=15120, where the O(n)
+   * scan costs ~27 s on its own. Correctness is pinned two ways without a
+   * scan: every root returned must satisfy the congruence (soundness), and a
+   * root known by construction must be among them (completeness). */
+  big : 12579840,
+  t0 : elapsed_real_time(),
+  roots : %sqrt_mod(mod(123457^2, big), big),
+  t1 : elapsed_real_time(),
+  elapsed : t1 - t0,
+  sound : true,
+  for z in roots do if mod(z*z, big) # mod(123457^2, big) then sound : false,
+  check_bool("sqrt_mod at n=12579840: every root satisfies the congruence", sound),
+  check_bool("sqrt_mod at n=12579840: finds the known root 123457",
+    member(123457, roots)),
+  if elapsed >= 2.0 then print("    elapsed: ", elapsed, " s"),
+  check_bool("sqrt_mod at n=12579840: completes in under 2 s", elapsed < 2.0),
+
+  true)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1004,6 +1083,7 @@ run_all_tests() := block([],
   test_pell_fundamental(),
   test_elliptic_solver(),
   test_parabolic_solver(),
+  test_sqrt_mod(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

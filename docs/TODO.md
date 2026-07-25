@@ -1,30 +1,14 @@
 # Deferred follow-ups
 
 Open items intentionally deferred during earlier development. None affect the
-documented spec cases; each is a robustness/performance/coverage gap for inputs
-outside those cases. Preserved here after the per-plan SDD progress ledger
-(`.superpowers/sdd/progress.md`) was retired.
+documented spec cases; each is a robustness/performance/coverage/maintainability
+gap for inputs outside those cases. Preserved here after the per-plan SDD
+progress ledger (`.superpowers/sdd/progress.md`) was retired.
 
-## 1. `%sqrt_mod` is an O(n) residue scan (performance)
+## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
-**Where:** `diophantine_solver.mac:753` (`%sqrt_mod(a, n)`), called from the LMM
-representative search at `diophantine_solver.mac:855`.
-
-**Issue:** `%sqrt_mod` finds all `z` in `[0, n-1]` with `z² ≡ a (mod n)` by
-scanning every residue. The LMM step calls it with `n` up to `|M|` (a function
-of the equation's coefficients), so large-coefficient hyperbolic inputs
-(`|M| ~ 1e6` and up) take on the order of ~10 s. Small-coefficient inputs (all
-the documented spec cases) are fast.
-
-**Fix:** replace the scan with Tonelli–Shanks per prime power + Hensel lifting +
-CRT recombination. This bounds the modular-square-root cost by the factorization
-of `n` rather than its magnitude. Full design (contract, per-prime-power cases,
-2-adic edges, CRT, testing plan): [`modular-sqrt-design.md`](modular-sqrt-design.md).
-
-## 2. LMM extra-period branch is a stub (correctness for untested inputs)
-
-**Where:** `diophantine_solver.mac:883` (`/* TODO extra-period branch */`),
-inside the LMM class-representative enumeration (`diophantine_solver.mac:826`).
+**Where:** `diophantine_solver.mac:955` (`/* TODO extra-period branch */`),
+inside the LMM class-representative enumeration (`diophantine_solver.mac:899`).
 
 **Issue:** the branch that would handle solution classes discovered on an extra
 period of the PQA/continued-fraction expansion is unimplemented. If ever
@@ -38,10 +22,24 @@ silent. Full design (doc §7 step 4, two-period PQa, triggering-case
 construction, brute-force oracle):
 [`lmm-extra-period-design.md`](lmm-extra-period-design.md).
 
-## 3. Perfect-square-discriminant hyperbolic: linear terms and `a=0` unsupported
+**The old implementation does *not* help here — it has the identical hole.**
+`~/src/diophantine-old/dio_lisp_helpers.lisp:184` reaches the same fork and
+handles it the same way we do: when `r² − D·s² ≠ m` it multiplies the
+representative by the fundamental solution of `x² − D·y² = −1`
+(`min-pos-pell-values d -1`), which is precisely our `%pell_neg_unit` branch at
+`diophantine_solver.mac:948`. And it wraps that in `(when sols ...)` — so when
+the negative Pell equation has no solution, the old code also silently emits
+nothing. Both implementations stop at the same place; the extra period still has
+to be written from the design doc, not ported.
 
-**Where:** `diophantine_solver.mac:935` (`%hyperbolic_factored`), guards at
-lines 939–944.
+Worth reusing from the old repo regardless: `$dio_brute_force`
+(`dio_lisp_helpers.lisp:103`) is a compiled exhaustive (x,y) search over a box,
+which is the oracle the design doc asks for when constructing a triggering case.
+
+## 2. Perfect-square-discriminant hyperbolic: linear terms and `a=0` unsupported
+
+**Where:** `diophantine_solver.mac:1007` (`%hyperbolic_factored`), guards at
+lines 1012 and 1016.
 
 **Issue:** the perfect-square-discriminant (linearly factorable) hyperbolic
 handler only covers the homogeneous case `d = e = 0`. It raises
@@ -54,7 +52,7 @@ square / shift variables before factoring) and the `a = 0` layout. Full design
 (SFFT identity `(2kU−g)(2kW+g) = 4k²h−g²`, `C=0` degenerate lines, `a=0`
 linear-in-`x` reduction): [`perfect-square-linear-design.md`](perfect-square-linear-design.md).
 
-## 4. Single-variable Diophantine equations unsupported (missing feature)
+## 3. Single-variable Diophantine equations unsupported (missing feature)
 
 **Where:** `%auto_vars` (`diophantine_solver.mac:152`) hard-errors on anything
 but exactly 2 variables.
@@ -69,6 +67,107 @@ single-variable solver (integer root of a linear/quadratic; divisibility and
 perfect-square-discriminant tests; parametric `0 = 0` case). Full design
 (detection/dispatch, solver cases, one-element `[v = r]` output shape, tests):
 [`single-variable-design.md`](single-variable-design.md).
+
+## 4. Hand-rolled coefficient algebra where Maxima substitution would do (maintainability)
+
+**Where:** pervasive, but the clearest instances are
+
+- `%extract_coeffs` (`diophantine_solver.mac:161`) — pulls `d` and `e` out with
+  `ratcoeff(eqn, v1) - b*v2`, i.e. it corrects for a known `ratcoeff` quirk by
+  hand instead of asking Maxima for the coefficient it actually wants.
+- `%solve_elliptic` (`diophantine_solver.mac:453`) — for each candidate `x` it
+  rebuilds `Δ_y = (b·x+e)² − 4c(a·x²+d·x+f)` from the six coefficients and
+  applies the quadratic formula by hand (`y_num1`, `y_num2`, `y_den`), rather
+  than substituting `v1 = x_val` into `eqn` and solving the residual quadratic.
+- `%hyperbolic_factored` (`diophantine_solver.mac:1007`) — inverts the 2×2 split
+  system `2a·x+(b∓k)y = d1,d2` with hand-derived `ynum`/`xnum` numerators and
+  divisibility checks, where `linsolve` on the two factor equations gives the
+  same answer directly.
+- `%parabolic_general` (`diophantine_solver.mac:682`) — hand-normalizes the sign
+  of all six coefficients, then applies Cramer's rule to a 2×2 system as
+  precomputed numerator triples (`qxA..qyC`) over the determinant `A2`.
+- `%hyp_recurrence` (`diophantine_solver.mac:1066`) and `%cf_split`
+  (`diophantine_solver.mac:1633`) — peel affine coefficients back out of an
+  expression with `ratcoeff` + `subst(vars = 0)` after Maxima had just built it.
+
+**Issue:** the six-coefficient vector is the library's spine, and that is fine
+for *classification* (the discriminant genuinely needs `a,b,c`). But several
+solvers keep working in coefficient space long after that: they destructure
+`[a,b,c,d,e,f]`, re-derive an expression that Maxima could have produced by
+substitution, and then invert it with hand-written algebra. Each such site is a
+place where an algebraic slip is invisible (nothing cross-checks the rebuilt
+form against `eqn`), where degenerate denominators must be guarded manually
+(`y_den # 0`, `mod(..., 4*a)`, `A2 # 0`), and where the special-case guards of
+items 2 and 3 above proliferate — the `a = 0` and `d,e ≠ 0` gaps exist precisely
+because the algebra was inlined for one layout.
+
+The codebase already has the target style in places: `%recover_from_UV`
+(`diophantine_solver.mac:1053`) uses `linsolve` to invert the (U,V′) map,
+`%hyp_recurrence` uses `linsolve` to fix the recurrence direction rather than
+deriving it, `%parabolic_branch_check` (`diophantine_solver.mac:741`) verifies by
+substituting into `eqn`, and `diophantine_instantiate_recurrence`
+(Section L) explicitly delegates its arithmetic to `subst`.
+
+**Fix:** survey the file for the pattern and convert case by case — the
+sites above are a starting list, not a complete one. Prefer `subst` into the
+original `eqn` over rebuilding the form, and `linsolve`/`solve` over hand-
+inverted linear systems and quadratic formulas. Where coefficients are still
+needed, extract them once in a way that does not need manual correction. This
+is a behaviour-preserving refactor, so it should be done against the existing
+suite (`test_diophantine_solver.mac`) with no expected-output changes; conversions
+that *do* change output indicate a latent bug in the hand-rolled version and
+should be reported, not absorbed. No design doc yet — the survey is step one.
+
+## 5. Audit the whole file for non-idiomatic Maxima (maintainability)
+
+**Where:** file-wide. Item 4 is one instance of this — the general principle is
+broader: **we are sitting on a full computer algebra system, and should not be
+hand-rolling what it already does.** Hand-written loops, hand-derived formulas
+and hand-inverted algebra should be replaced by the Maxima primitive that does
+the same job, unless there is a documented reason not to.
+
+**Issue:** a first pass turns up these beyond the item-5 sites. Every
+replacement listed was verified present in the installed Maxima (5.49, share
+tree 5.46) — no package load required unless noted:
+
+| Site | Currently | Idiomatic |
+|---|---|---|
+| `_all_divisors:74` | trial-division `while i*i <= absn` loop, then a second loop to build negatives | `listify(divisors(n))` (returns positive divisors of `abs(n)`; the ± pass still needs writing). Compare `square-divisors` in `~/src/diophantine-old/dio_lisp_helpers.lisp:122`, which builds its divisor set from `ifactors` rather than trial division |
+| `%extended_gcd:49` | full Euclid loop with six state variables | `gcdex(a, b)` → `[u, v, g]` with `u·a + v·b = g`. **Use `gcdex`, not `igcdex`** — despite the name, `igcdex` is *not* builtin (it lives in `share/algebra/gcdex.mac` and needs `load("gcdex")`); `gcdex` needs no load and returns the same triple. `%crt_pair:797` already uses it |
+| `%integer_sqrt:46` | `floor(sqrt(n))` — goes through a float for large `n` | `isqrt(n)`, exact integer square root; `inrt(n, k)` for higher roots |
+| `%is_perfect_square:38` | sqrt-and-compare | `isqrt(n)^2 = n` |
+| `%legendre:96` | manual Euler-criterion computation | `jacobi(a, p)` |
+| `%expr_symbols:130` | walks the expression and dedupes by hand | `listofvars(expr)` |
+| `%mat_all_integer:1043` | nested `for r/for c` over a 3×3 | `every(integerp, flatten(args(Mx)))` |
+| `%quadratic_int_roots:563` | quadratic formula by hand (`num`/`den`, divisibility checks) | `solve(...)` + `integerp` filter |
+| `%solve_elliptic:489` | `ceiling(min(float(root1), float(root2))) - 1`, widened by ±1 to absorb float rounding | keep the surds exact and let `ceiling`/`floor` work on the algebraic value — no widening, no rounding guard |
+| `%issquare_mod_n:107` | scans every residue mod `n` | `%sqrt_mod(a, n) # []` — `%sqrt_mod` is now sub-linear (see [`modular-sqrt-design.md`](modular-sqrt-design.md)). Note `zn_nth_root` is **not** a valid replacement here: it is only correct for units, and this is called with non-units |
+| loop at `242` | scans every residue mod `n` | same — route through `%sqrt_mod` rather than `zn_nth_root` |
+
+**Explicitly out of scope: the continued-fraction machinery.** `%pqa:842` and
+`%pell_classes:899` are *not* candidates. Maxima's `cf`/`cfdisrep`/`cfexpand`
+were found inadequate for this library's needs and were deliberately replaced by
+PQa and LMM; that is a settled decision, not an un-idiomatic leftover. Do not
+reintroduce `cf` here. The "use the primitive" rule in this item applies where
+the primitive is actually adequate — this is the documented exception.
+
+Two caveats found while checking:
+
+- `divisors(-60)` returns the *positive* divisors, so `_all_divisors`'s sign
+  handling is still ours to write.
+- **`return` inside a `for` inside a `block` exits only the loop, not the
+  block.** Any conversion that introduces an early exit needs a flag or
+  `catch`/`throw` — `%sqrt_mod:808` uses a `dead` flag for exactly this reason.
+  A `return` that silently falls through to the rest of the block is a quiet
+  wrong-answer bug, not an error.
+
+**Fix:** go over the file case by case and replace hand-computation with the
+Maxima primitive. Same discipline as item 4: behaviour-preserving, run against
+`test_diophantine_solver.mac`, and any conversion that changes output means the
+hand-rolled version had a latent bug — report it rather than silently adopting
+the new answer. `%integer_sqrt` and the `%solve_elliptic` float widening are the
+two where the current code is not just verbose but genuinely less correct than
+the primitive, so they are the natural place to start.
 
 ## Related (already documented separately)
 
