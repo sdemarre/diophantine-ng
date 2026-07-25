@@ -1,0 +1,170 @@
+# Handover: Hyperbolic solver — Legendre/congruence rewrite
+
+> **Created:** 2026-07-25
+> **Status:** **DESIGN APPROVED — NOT IMPLEMENTED.** Brainstorming complete, all
+> four design sections approved by the user, spec written and committed. No
+> production code changed: the only edits to `diophantine_solver.mac` and
+> `test_diophantine_solver.mac` are **comments**. Suite green at **280/280**.
+> **Next:** invoke the `superpowers:writing-plans` skill on the spec to produce an
+> implementation plan, then implement. See [Next steps](#next-steps).
+> **Branch:** all work committed directly to `master` (repo convention — every
+> prior commit did the same; there is no `main`).
+
+---
+
+## What we're working on
+
+Replacing the hyperbolic non-square solution path in Section I of
+`diophantine_solver.mac` — currently `%reduce_to_pell` → LMM → orbit walk — with
+Alpertron's Legendre transform + modular-quadratic class enumeration.
+
+It started as a performance bug (`TODO.md` item 6: one equation not finishing)
+and turned out to be three coupled defects, two of which affect **correctness of
+the emitted output**, not just speed.
+
+## What we found out
+
+Full evidence, with every number computed rather than derived on paper, is in
+**[`docs/hyperbolic-interesting-details.md`](docs/hyperbolic-interesting-details.md)**.
+Read that first — this section is only the index.
+
+### Defect 1 — the timeout (findings §8)
+`5x² − 13xy + y² − 4x − 4y − 15` (`D = 149`) killed at 6.5 min. **Not** the Pell
+machinery: `%pell_classes(149,-154480)` is 0.023 s for 12 classes. The cost is the
+orbit walk carrying full-precision `U,V` through up to `m+2 = 2982` steps per
+class per sign (24 walks), ~10.7 digits added per step (~31,945 digits by the
+end), with `%recover_from_UV` calling `linsolve` at every step.
+
+### Defect 2 — redundant classes from the wrong automorph (findings §3, §4)
+`_pell_fundamental(D)` solves `t²−Du²=1`, but the form automorph is the
+fundamental solution of `r² + b·r·s + a·c·s² = 1`, i.e. **`t²−Du²=4`** via
+`r=(t−bu)/2, s=u`. The `=1` unit is a *power* of it — ×1, ×2 or ×3 depending on
+`D`, **with no simple congruence test** (I initially guessed `D ≡ 1 mod 4` and
+the data refuted it). Compounding this, `%hyp_recurrence` answers a non-integral
+shift by **squaring** instead of first trying `(−r,−s)`.
+
+For the `D=13` anchor the two multiply to **ε⁶** — verified exactly equal to
+`Me^^6` where `Me = [[−4,3],[9,−7]]` — giving **6 classes where 1 exists**.
+
+### Defect 3 — no backward walk (findings §7)
+Orbits are bi-infinite and seeds sit mid-orbit.
+`diophantine_instantiate_recurrence` is forward-only and reaches 7 of the
+anchor's 11 smallest solutions. `diophantine_instantiate_closed_form` *does*
+support `n<0` and reaches all 11, but needs `solve_rec` and returns radicals.
+**Fixing defect 2 narrows the recurrence path to 6 of 11**, because today's
+redundant seeds accidentally buy backward coverage — so this is a prerequisite,
+not a follow-up.
+
+### Also established
+- **Alpertron's "two recurrences" are one recurrence and its inverse.**
+  `A1·A2 = I` and `−A2⁻¹·s2 = s1 = [−1360,−540]` exactly. The earlier project
+  conclusion that there is one recurrence per equation **stands**. (findings §2)
+- **The §6.4 shift formula reproduces Alpertron's published output bit-for-bit**,
+  including which of the four sign combinations are integral. (findings §5)
+- **`%pqa(1,2,D)` reaches the `=4` unit with no new CF code** for all odd `D`;
+  square a norm-`−4` hit (`t'=(t²+Du²)/2, u'=t·u`). (findings §3)
+- **Maxima early-exit semantics**, measured: `go(tag)` cannot cross a loop
+  boundary so it is not an escape hatch; a bare flag does not stop a loop, only
+  suppresses effect (8 iterations vs 3); `while`/`unless` are `do`-clauses that do
+  stop it; `catch`/`throw` is the only true non-local return and is independent of
+  the `error`/`errcatch` channel; `block` locals are dynamically scoped;
+  `prederror` defaults to `false`. (findings §9, `TODO.md` item 5 caveats)
+
+### A documentation error that caused the bug
+`docs/alpertron-methods.md` §8 claimed `C = −D` and concluded the form automorph
+was "exactly the Pell unit" for `A=1, B=0`. **`C = −D/4`**, so `(28)` is the Pell
+unit of `D/4`, not of `D`. The library was built on that mistake. It is corrected
+in place and flagged as the origin rather than silently rewritten.
+
+## Documents
+
+| what | where |
+|---|---|
+| **The spec** (implement from this) | [`docs/superpowers/specs/2026-07-25-hyperbolic-legendre-congruence-design.md`](docs/superpowers/specs/2026-07-25-hyperbolic-legendre-congruence-design.md) |
+| Verified findings + measurements | [`docs/hyperbolic-interesting-details.md`](docs/hyperbolic-interesting-details.md) |
+| Algorithm source (corrected) | [`docs/alpertron-methods.md`](docs/alpertron-methods.md) §6.1, §6.2, §6.4, §8 |
+| Worked trace of the `D=149` case | [`docs/alpertron-example-1.md`](docs/alpertron-example-1.md) |
+| Deferred items, incl. new item 7 | [`docs/TODO.md`](docs/TODO.md) |
+| Implementation plan | **does not exist yet** — next step |
+
+Commits: `85beb08` (item 6 report) → `e6d33dd` (findings) → `1360c16` (spec).
+
+## Decisions already made — do not re-litigate
+
+| decision | choice |
+|---|---|
+| Scope | all three defects together; 3 is a prerequisite of 2 |
+| Structure | new functions **alongside**; dispatcher switches; old path retained as a differential oracle |
+| Degenerate cases | full Alpertron §6.1 including the unimodular `(i,m)` search |
+| Seed choice | canonical orbit-minimal point, independent of CF ordering |
+| Inverse recurrence | **not** emitted in output; internal `%invert_recurrence` + public `diophantine_invert_recurrence` |
+| `fundamental_unit` | **replaced** by `automorph` + `automorph_power`, not kept alongside |
+| Early exit | `catch`/`throw` for function-level exits, `for … unless` for scan-stopping |
+| Retiring old helpers | out of scope — follow-up after the oracle is spent |
+
+Also settled long ago and still settled: **Maxima's `cf`/`cfdisrep` were rejected
+for PQa/LMM deliberately. Do not reintroduce them.** (`TODO.md` item 5)
+
+## Next steps
+
+1. **Invoke `superpowers:writing-plans`** on the spec to produce
+   `docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`.
+2. Implement per plan, TDD, against the existing suite.
+3. The differential oracle is the core safety net: for each corpus equation,
+   assert `points(old_path, box) == points(new_path, box)`, expanding **forward
+   and backward**. With forward-only expansion this test passes while missing
+   defect 3 entirely.
+
+### Expected output changes (measured — these are correct, not regressions)
+- case 2 `x²−3y²−1`: **4 → 2** classes
+- anchor `−3x²+xy+y²+2x−y+1`: **6 → 1** class
+- `method`: `"pell_lmm"` → `"legendre_congruence"`
+- `fundamental_unit` → `automorph` + `automorph_power` (case 1: `[3,1]` → `[3,2]`)
+- cases 1, 8, 10 and C2: **unchanged**
+
+### Ground truth for tests (brute-force verified)
+- anchor: **11** solutions in `|x| ≤ 200000`, **1** orbit, minimal seed `[1,0]`
+- 149-case: **8** solutions in `|x| ≤ 300000`, **2** orbits, seeds `(9,3)`, `(34,13)`
+- Recipe: scan `x`, keep where `Δ_y = (bx+e)² − 4c(ax²+dx+f)` is a perfect square,
+  then `y = (−(bx+e) ± √Δ_y)/(2c)` integral. (The scratchpad scripts that produced
+  these were session-local and are gone; the recipe regenerates them.)
+
+## Traps for the next session
+
+- **Do not assume the fundamental automorph always works.** Spec case 10 (`D=28`)
+  genuinely needs the **second** automorph: its ε-level shift is `13.5` at
+  `(8,3)` and `−16.5` at `(−8,−3)`, both non-integral, and `(r₁,s₁) = (127,48)`
+  regenerates exactly the currently-emitted `[[127,336],[48,127]]`, shift
+  `[237,90]`. The spec pins `k=2` for this case as the ladder's regression guard.
+  It is the single most important assertion in the plan.
+- **Count assertions cannot distinguish correct from consistently wrong.** The
+  anchor's "6 classes" passed for months while the answer was 6× redundant.
+  Replace it with the property it was proxying: every seed satisfies `F=0`, no
+  two seeds share an orbit, seed set is orbit-minimal.
+- **`n` and `s` are overloaded in the source material.** The spec renames: lift
+  divisor is `sc` (not `s`, which is the automorph parameter), and the unimodular
+  substitution coefficients are `i,j,m,q` with `iq−jm=1` (not Alpertron's
+  `i,j,m,n`, since `n` is the homogenized constant).
+- **Bare-symbol `assoc` keys + dynamic scoping** — the hazard in
+  [`docs/bare-symbol-assoc-key-cleanup.md`](docs/bare-symbol-assoc-key-cleanup.md)
+  is live, and `test_anchor_case` already carries a comment about naming a local
+  `classes`. New code passes values, not bare symbols, across boundaries.
+
+## Open questions for the user (asked, not yet answered)
+
+1. **The 30 s wall-clock budget** for the `D=149` performance test is
+   deliberately loose (Alpertron is instant; `%pell_classes` alone is 0.023 s).
+   Should it be tight enough to catch a 10× slowdown instead?
+2. **`kbound` for the automorph ladder.** The spec has it as a parameter that
+   errors loudly on exhaustion but does not pick a value. Case 10 needs `k=2`; no
+   proven upper bound was established, so a default of ~6 plus the loud error is
+   a guess, not theory.
+
+## Outside this repo
+
+`~/src/maxima/skills/maxima/SKILL.md` gained a **Program flow (blocks, loops,
+early exit)** section documenting the five Maxima traps above, with the
+[manual link](https://maxima.sourceforge.io/docs/manual/Program-Flow.html) and
+every snippet verified against Maxima 5.49. Its frontmatter `description` was
+extended to trigger on writing/debugging Maxima code, not only symbolic math.
+**That directory is not a git repository**, so the edit is saved but unversioned.
