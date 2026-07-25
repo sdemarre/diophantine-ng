@@ -1346,6 +1346,43 @@ test_anchor_case() := block([F, r, sdata, cls_list, mats, shifts, cs, sd, cl,
   print("")
 )$
 
+test_invert_recurrence() := block([inv, rec, back, roundtrip],
+  print("--- %invert_recurrence ---"),
+
+  /* Alpertron's A2 → A1, including the shift. details §2 */
+  inv : %invert_recurrence([[121, -305], [1525, -3844]], [-140, -1760]),
+  check("invert A2 matrix", inv[1], [[-3844, 305], [-1525, 121]]),
+  check("invert A2 shift",  inv[2], [-1360, -540]),
+
+  /* and back again */
+  inv : %invert_recurrence([[-3844, 305], [-1525, 121]], [-1360, -540]),
+  check("invert A1 matrix", inv[1], [[121, -305], [1525, -3844]]),
+  check("invert A1 shift",  inv[2], [-140, -1760]),
+
+  /* det ≠ 1 is a loud error */
+  check_bool("invert errors on det≠1",
+             errcatch(%invert_recurrence([[2, 0], [0, 2]], [0, 0])) = []),
+
+  /* public wrapper: round-trip on the equation form */
+  rec : [subvar(x, n+1) = -3844*subvar(x, n) + 305*subvar(y, n) - 1360,
+         subvar(y, n+1) = -1525*subvar(x, n) + 121*subvar(y, n) - 540],
+  back : diophantine_invert_recurrence(rec),
+  check("invert_recurrence public x",
+        ratsimp(rhs(back[1])),
+        ratsimp(121*subvar(x, n) - 305*subvar(y, n) - 140)),
+  check("invert_recurrence public y",
+        ratsimp(rhs(back[2])),
+        ratsimp(1525*subvar(x, n) - 3844*subvar(y, n) - 1760)),
+
+  roundtrip : diophantine_invert_recurrence(back),
+  check("invert_recurrence round-trip x",
+        ratsimp(rhs(roundtrip[1]) - rhs(rec[1])), 0),
+  check("invert_recurrence round-trip y",
+        ratsimp(rhs(roundtrip[2]) - rhs(rec[2])), 0),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1370,6 +1407,7 @@ run_all_tests() := block([],
   test_form_class_roots(),
   test_form_norm1_seeds(),
   test_form_automorph(),
+  test_invert_recurrence(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

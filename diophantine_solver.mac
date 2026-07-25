@@ -1232,6 +1232,26 @@ _pell_fundamental(D) := block(
         "a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " D=", D)
 ))$
 
+/* Affine inverse of T(x,y) = (P·x+Q·y+K, R·x+S·y+L) with Pm=[[P,Q],[R,S]],
+ * sh=[K,L]. The 2×2 block is a unit power so det = 1 and the inverse is
+ * integral: Pm' = [[S,−Q],[−R,P]], sh' = −Pm'·sh.
+ *
+ * Orbits are bi-infinite and seeds sit mid-orbit, so walking backward is not
+ * optional — it is how the canonical seed is found (%canonical_seed) and how
+ * negative indices are instantiated (Section L). A hand-written copy of this
+ * inverse currently sits inline in %same_orbit; this retires one instance of
+ * TODO item 4. Straight-line code. */
+%invert_recurrence(Pm, sh) := block([P, Q, R, S, K, L, det],
+  P : Pm[1][1], Q : Pm[1][2], R : Pm[2][1], S : Pm[2][2],
+  K : sh[1],    L : sh[2],
+  det : P*S - Q*R,
+  if det # 1 then
+    error("%invert_recurrence: the 2×2 block must have determinant 1, got ",
+          det, "; Pm = ", Pm),
+  [ [[S, -Q], [-R, P]],
+    [ -(S*K - Q*L), -(-R*K + P*L) ] ]
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
@@ -2108,4 +2128,39 @@ diophantine_instantiate_closed_form(cf_sol, n, i, j) := block(
     out : endcons(pts, out)
   ),
   out
+)$
+
+/*
+ * diophantine_invert_recurrence(rec) takes the clean recurrence form
+ *   [x[n+1] = P·x[n]+Q·y[n]+K,  y[n+1] = R·x[n]+S·y[n]+L]
+ * and returns the same shape describing the inverse map, so a caller can walk
+ * an orbit backward without inverting anything itself.
+ *
+ * The inverse is NOT emitted in solver output: Alpertron prints one, but it is
+ * the same recurrence, and printing both reads as two independent families when
+ * there is one (details §2). This is a tool, not a result.
+ *
+ * The output is built from the matrix returned by %invert_recurrence rather
+ * than by re-extracting coefficients from freshly constructed expressions —
+ * the ratcoeff + subst(vars=0) pattern TODO item 4 flags at %cf_split.
+ * Extraction on the INPUT is unavoidable, and mirrors %hyp_recurrence.
+ */
+diophantine_invert_recurrence(rec) := block(
+  [xn1, yn1, rx, ry, v1, v2, idx, xn, yn, P, Q, K, R, S, L, inv, Pm2, sh2],
+  if not listp(rec) or length(rec) # 2 then
+    error("diophantine_invert_recurrence: expected a two-element list ",
+          "[x[n+1] = ..., y[n+1] = ...]; got: ", rec),
+  xn1 : lhs(rec[1]),  yn1 : lhs(rec[2]),
+  rx  : rhs(rec[1]),  ry  : rhs(rec[2]),
+  v1  : op(xn1),      v2  : op(yn1),
+  idx : first(args(xn1)) - 1,           /* x[n+1] → n */
+  xn  : subvar(v1, idx),  yn : subvar(v2, idx),
+  P : ratcoeff(rx, xn),  Q : ratcoeff(rx, yn),
+  K : subst([xn = 0, yn = 0], rx),
+  R : ratcoeff(ry, xn),  S : ratcoeff(ry, yn),
+  L : subst([xn = 0, yn = 0], ry),
+  inv : %invert_recurrence([[P, Q], [R, S]], [K, L]),
+  Pm2 : inv[1],  sh2 : inv[2],
+  [ xn1 = Pm2[1][1]*xn + Pm2[1][2]*yn + sh2[1],
+    yn1 = Pm2[2][1]*xn + Pm2[2][2]*yn + sh2[2] ]
 )$
