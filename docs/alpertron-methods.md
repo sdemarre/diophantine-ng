@@ -351,11 +351,25 @@ Alpertron's method.
 - Alpertron's form automorph solves `r² + B·r·s + A·C·s² = 1` `(28)`.
 - Our plan's recurrence uses the Pell **unit** of `x² − D·y² = 1` (`D = Δ`).
 
-They are related but not identical: for `A=1, B=0` (all our spec hyperbolic test cases),
-`(28)` becomes `r² + C·s² = 1` with `C = −D`, i.e. `r² − D·s² = 1` — exactly the Pell unit.
-For general `A,B`, `(28)` corresponds to `t² − Δ·u² = 4` scaled (`r=(t−Bu)/2, s=u`); a full
-`A,B≠0` implementation must use `(28)` directly, which is why our plan currently anchors
-only `A=1, B=0` and defers cross-term forms.
+`(28)` corresponds to `t² − Δ·u² = 4` scaled (`r=(t−Bu)/2, s=u`), and it is the correct
+one. **They are not interchangeable, not even for `A=1, B=0`.** With `A=1, B=0` we have
+`Δ = −4C`, so `C = −Δ/4` and `(28)` reads `r² − (Δ/4)·s² = 1` — the Pell unit of **`Δ/4`,
+not of `Δ`**. The two agree as field elements only when the fundamental unit of `Δ/4` has
+an *even* `√(Δ/4)` coefficient (`Δ/4 = 2`: `3+2√2 = 3+√8` ✓; `Δ/4 = 5`: `9+4√5 = 9+2√20`
+✓) and disagree when it is odd, where the `x²−Δy²=1` unit is its **square** (`Δ/4 = 3`:
+`2+√3` vs `7+4√3`; `Δ/4 = 7`: `8+3√7` vs `127+48√7`). For `Δ ≡ 5 (mod 8)` the gap is a
+**cube**.
+
+> ⚠️ **An earlier revision of this paragraph claimed `C = −D` and concluded `(28)` was
+> "exactly the Pell unit" for `A=1, B=0`. That was wrong, and the library was built on
+> it** — `%solve_hyperbolic` uses `_pell_fundamental(D)` (`t²−Du²=1`) and therefore walks
+> a proper subgroup of the automorphism group, emitting 2×, 3× or 6× more solution
+> classes than exist. Measured overshoot tables, the affected spec cases, and the
+> shift-integrality ladder that must accompany the fix are in
+> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md) §3–§6.
+
+A full `A,B≠0` implementation must use `(28)` directly, which is why our plan currently
+anchors only `A=1, B=0` and defers cross-term forms.
 
 **Design option worth weighing:** Alpertron expands the CF of the **form's own root**
 `(−B±√Δ)/(2A)` and reads convergents of the form directly — it never scales up to a

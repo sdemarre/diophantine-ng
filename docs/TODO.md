@@ -1,9 +1,16 @@
 # Deferred follow-ups
 
-Open items intentionally deferred during earlier development. None affect the
-documented spec cases; each is a robustness/performance/coverage/maintainability
-gap for inputs outside those cases. Preserved here after the per-plan SDD
-progress ledger (`.superpowers/sdd/progress.md`) was retired.
+Open items intentionally deferred during earlier development. Each is a
+robustness/performance/coverage/maintainability gap. Preserved here after the
+per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
+
+> **The "none affect the documented spec cases" caveat that used to open this
+> file is no longer true.** Investigating item 6 turned up a wrong-automorph bug
+> that inflates the emitted solution-class count on spec case 2 (4 classes where
+> 2 exist) and on the regression anchor (6 where 1 exists), plus a forward-only
+> limitation in `diophantine_instantiate_recurrence` that reaches only 7 of the
+> 11 smallest anchor solutions. Findings, with the measurements behind them, are in
+> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
 
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
@@ -218,6 +225,20 @@ lift, and reconstruct full-precision `U, V` only for the seed actually emitted
 and drops `%recover_from_UV` from ~2982 calls per walk to ~1. Memoize
 `%pell_classes` while there.
 
+> **This is the weaker of the two available fixes.** It bounds the arithmetic but
+> keeps the O(m) scan. Alpertron eliminates the scan entirely: the Legendre
+> transform `Dx = X+α, Dy = Y+β` turns the divisibility condition into a modulus,
+> and the classes become the roots of `a·T² + b·T + c ≡ 0 (mod n)` — a congruence
+> solve, which `%sqrt_mod` already does sub-linearly. Integrality is then tested
+> once per candidate seed (8 times for this equation) instead of once per orbit
+> step (24 × 2982). Worked numbers for this equation, and the reason the two
+> fixes are not independent, are in
+> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md) §8.
+>
+> Note also that the large unit quoted above is itself partly self-inflicted:
+> `(25801741449, 2113761020)` is the **cube** of the true form automorph
+> `(3723, 305)/2`, so the measured ~10.7 digits/step should be ~3.6 (§3–§4 there).
+
 Worth checking whether the old solver's fully-symbolic strategy — return
 `(u₁ + v₁√D)^n` unexpanded and let `diophantine_instantiate_recurrence` expand
 on demand — is the better shape overall, since Section L already exists to
@@ -227,8 +248,50 @@ instantiate closed forms.
 hyperbolic to pin that the reduction did not change results. Note the suite has
 no large-fundamental-unit case today, which is why this never showed up.
 
+## 7. Wrong automorph inflates the class count; Section L cannot walk backward
+
+**Where:** `_pell_fundamental` (`diophantine_solver.mac:394`) and the
+integrality k-loop in `%hyp_recurrence` (`diophantine_solver.mac:1066`);
+`diophantine_instantiate_recurrence` (Section L).
+
+**Issue (two bugs, both measured):**
+
+1. The recurrence is built from the Pell unit of `t² − Du² = 1`, but the form
+   automorph is the fundamental solution of `r² + b·r·s + a·c·s² = 1`
+   (⟺ `t² − Du² = 4`). The `=1` unit is a **power** of it — ×2, ×3 or, combined
+   with the k-loop squaring below, ×6 — so the solver walks a proper subgroup and
+   emits that many redundant classes. Spec case 2 reports 4 classes where 2
+   exist; the regression anchor reports 6 where 1 exists.
+2. The k-loop responds to a non-integral affine shift by **squaring** the map.
+   Alpertron's documented ladder is `(r,s)` → `(−r,−s)` → second automorph;
+   negating is free and usually sufficient. Squaring from an already-inflated
+   base is where the anchor's ×6 comes from.
+3. `diophantine_instantiate_recurrence` is forward-only, but seeds sit
+   *mid*-orbit and orbits are bi-infinite, so it reaches only 7 of the anchor's
+   11 smallest solutions. (`diophantine_instantiate_closed_form` does support
+   `n<0` and reaches all 11, but it needs `solve_rec` and returns radicals.)
+   **Collapsing to minimal seeds narrows the recurrence path to 6 of 11**, since
+   today's redundant seeds accidentally buy backward coverage — so negative-index
+   support belongs with fixes 1 and 2, not after them.
+
+Do not assume shift-integrality always permits the fundamental automorph: spec
+case 10 (`D=28`) genuinely requires the second automorph, and that case is the
+proof the ladder cannot be short-circuited.
+
+**Fix:** derive the automorph from `t² − Du² = 4` (reachable via `%pqa(1,2,D)`
+for odd `D`, squaring a norm-`−4` hit; `2×` the `=1` unit otherwise), walk the
+sign/power ladder for shift integrality, emit one canonical minimal seed per
+orbit, and add negative-index support to Section L. Full measurements, the
+overshoot table by `D`, the §6.4 shift formula verified against Alpertron's
+published output, and the affected-spec-case table:
+[`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
+
 ## Related (already documented separately)
 
+- **Verified findings on seeds, recurrences and orbits** — measurements behind
+  items 6 and 7, including why Alpertron's "two recurrences" are one recurrence
+  and its inverse:
+  [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
 - **Bare-symbol `assoc`-key dynamic-scope hazard** in `%solve_hyperbolic` /
   `%solve_diophantine_full` — see
   [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md). The

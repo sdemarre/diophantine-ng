@@ -1022,7 +1022,17 @@ test_instantiation() := block([rec_sol, cf_sol, r, s, ok, orbit],
 
 /* Anchor regression: -3x^2 + xy + y^2 + 2x - y + 1 = 0 (hyperbolic, D=13,
  * infinite). Property under guard: exactly 6 classes ALL sharing ONE
- * recurrence (one matrix, one shift); multiplicity is entirely in the seeds. */
+ * recurrence (one matrix, one shift); multiplicity is entirely in the seeds.
+ *
+ * ⚠️ The "6" pins current behaviour, NOT the true answer. All 11 solutions with
+ * |x| <= 200000 lie on a SINGLE orbit; these 6 seeds are six consecutive points
+ * of it (positions -1..4). The emitted matrix is the 6th power of the true form
+ * automorph [[-4,3],[9,-7]] (shift [1,-1]) — ×3 from using t^2-D*u^2=1 instead
+ * of =4, ×2 from %hyp_recurrence squaring rather than negating. Fixing that
+ * makes this test expect 1 class. Note also that these redundant seeds buy
+ * accidental backward coverage: diophantine_instantiate_recurrence is
+ * forward-only, so it reaches 7 of those 11 from 6 seeds but only 6 from one.
+ * Measurements: docs/hyperbolic-interesting-details.md §1, §4, §7. */
 /* NOTE: the class list is bound to a local named `cls_list`, NOT `classes`.
  * `classes` is an assoc KEY that %solve_hyperbolic reads internally as a bare
  * symbol (assoc(classes, pell)); Maxima's dynamic scoping means a caller-local
