@@ -1473,6 +1473,48 @@ test_canonical_seed() := block([Pm, sh, orbit, cur, i, ok, inv, Pmi, shi],
   print("")
 )$
 
+test_form_unimodular_sub() := block([r, i, j, m, q, a2, b2, c2, lhs_e, rhs_e],
+  print("--- %form_unimodular_sub ---"),
+
+  /* 2X²+6XY+3Y² with n'=6: gcd(a,b,n')=2 and gcd(b,c,n')=3, so both the primary
+     and dual rungs are unavailable — and, crucially, the two obstructions come
+     from DIFFERENT primes, which is what makes the rung solvable at all.
+     D = 36−24 = 20−8 = 12, non-square. */
+  r : %form_unimodular_sub(2, 6, 3, 6),
+  i : r[1], j : r[2], m : r[3], q : r[4],
+  a2 : r[5], b2 : r[6], c2 : r[7],
+  check("unimodular det", i*q - j*m, 1),
+  check_bool("unimodular makes gcd(a',n')=1", gcd(a2, 6) = 1),
+
+  /* the substitution must be an algebraic identity */
+  lhs_e : ratsimp(subst([X = i*XX + j*YY, Y = m*XX + q*YY],
+                        2*X^2 + 6*X*Y + 3*Y^2)),
+  rhs_e : ratsimp(a2*XX^2 + b2*XX*YY + c2*YY^2),
+  check("unimodular substitution is an identity", ratsimp(lhs_e - rhs_e), 0),
+
+  /* the discriminant is a unimodular invariant */
+  check("unimodular preserves discriminant", b2^2 - 4*a2*c2, 6^2 - 4*2*3),
+
+  /* a second case, with a larger modulus */
+  r : %form_unimodular_sub(3, 15, 5, 15),
+  i : r[1], j : r[2], m : r[3], q : r[4],
+  a2 : r[5], b2 : r[6], c2 : r[7],
+  check("unimodular2 det", i*q - j*m, 1),
+  check_bool("unimodular2 makes gcd(a',n')=1", gcd(a2, 15) = 1),
+  lhs_e : ratsimp(subst([X = i*XX + j*YY, Y = m*XX + q*YY],
+                        3*X^2 + 15*X*Y + 5*Y^2)),
+  rhs_e : ratsimp(a2*XX^2 + b2*XX*YY + c2*YY^2),
+  check("unimodular2 substitution is an identity", ratsimp(lhs_e - rhs_e), 0),
+
+  /* the rung has a real precondition: when ONE prime divides all of a, b, c and
+     n', no change of basis can make the leading coefficient coprime to n' —
+     a·i²+b·i·m+c·m² inherits the common factor. Exhaustion must be loud. */
+  check_bool("unimodular errors when no (i,m) can work",
+             errcatch(%form_unimodular_sub(2, 6, 2, 2)) = []),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1499,6 +1541,7 @@ run_all_tests() := block([],
   test_form_automorph(),
   test_invert_recurrence(),
   test_canonical_seed(),
+  test_form_unimodular_sub(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

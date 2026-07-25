@@ -1300,6 +1300,55 @@ _pell_fundamental(D) := block(
   cur
 )$
 
+/* Third rung of the T-reduction ladder: when neither gcd(a,b,n')=1 (primary)
+ * nor gcd(b,c,n')=1 (dual) holds, change basis by a unimodular substitution
+ *   X = i·X' + j·Y',  Y = m·X' + q·Y',   i·q − j·m = 1
+ * chosen so that the new leading coefficient is coprime to n', which restores
+ * the primary rung. docs/alpertron-methods.md §6.1.
+ *
+ * A solution exists only when the primary and dual obstructions come from
+ * DIFFERENT primes: if a single prime p divides all of a, b, c and n', then
+ * a·i² + b·i·m + c·m² ≡ 0 (mod p) for any i, m, and the search exhausts with
+ * an error. That is the intended behaviour — the rung is genuinely applicable
+ * only when the divisibility structures are independent.
+ *
+ * Search order is Alpertron's: 0 ≤ i < |n'|, 0 ≤ m ≤ i+1, first coprime (i,m)
+ * with gcd(a·i²+b·i·m+c·m², n') = 1. j and q come from gcdex: gcdex(i,m)
+ * returns [u,v,g] with u·i+v·m = g, so for g = 1 taking q = u, j = −v gives
+ * i·q − j·m = i·u + v·m = 1.
+ *
+ * SUBSTITUTION COEFFICIENTS ARE i,j,m,q — not Alpertron's i,j,m,n, because n
+ * is already the homogenized constant from stage 1.
+ *
+ * This rung subsumes a case TODO item 2 rejects: with a = 0 the norm-1 form
+ * collapses (R = a·n' = 0) so the primary rung is invalid, but the dual rung
+ * covers it whenever c ≠ 0, and a = c = 0 means Δ = b² is a perfect square and
+ * never reaches here. a = 0 stops being a special case.
+ *
+ * Uses catch/throw: the first usable (i,m) is the answer and the enclosing
+ * double loop must be abandoned entirely — a flag would not stop either loop. */
+%form_unimodular_sub(a, b, c, np) := catch(block([i, m, u, v, g, jj, qq, a2],
+  if np = 0 then
+    error("%form_unimodular_sub: n' must be nonzero"),
+  for i : 0 thru abs(np) - 1 do
+    for m : 0 thru i + 1 do
+      if gcd(i, m) = 1 then (
+        a2 : a*i^2 + b*i*m + c*m^2,
+        if gcd(a2, np) = 1 then (
+          g  : gcdex(i, m),
+          u  : g[1],  v : g[2],
+          qq : u,  jj : -v,
+          throw([ i, jj, m, qq,
+                  a2,
+                  2*a*i*jj + b*(i*qq + jj*m) + 2*c*m*qq,
+                  a*jj^2 + b*jj*qq + c*qq^2 ])
+        )
+      ),
+  error("%form_unimodular_sub: no unimodular (i,m) with 0 ≤ i < ", abs(np),
+        " makes the leading coefficient coprime to n' = ", np,
+        "; a=", a, " b=", b, " c=", c)
+))$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
