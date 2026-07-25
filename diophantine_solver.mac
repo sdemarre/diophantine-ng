@@ -1370,8 +1370,11 @@ _pell_fundamental(D) := block(
  * that line relies on; a `return` inside any of the `for` loops below would
  * exit only the loop, so none is used there. Every loop must run to completion
  * anyway (all scales, all roots, all seeds contribute), so there is nothing to
- * cut short. The only other early exits are inside the helpers, where they are
- * catch/throw.
+ * cut short. Every other early exit is inside a helper, and which mechanism it
+ * uses varies by helper: %form_automorph and %form_unimodular_sub use
+ * catch/throw (each must abandon a loop, or a nested pair of them), while
+ * %form_square_scales and %form_class_roots use a plain top-level `return` for
+ * their degenerate inputs.
  *
  * NAMING: the lift divisor is `sc`, not `s`, because `s` is the automorph
  * parameter and both appear here. The class accumulator is `classes_out` and
