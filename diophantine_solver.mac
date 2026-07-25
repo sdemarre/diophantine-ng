@@ -1025,6 +1025,19 @@ _pell_fundamental(D) := block(
          D ]
 )$
 
+/* All g > 0 with g² | n, ascending. Used for the non-primitive pass: for each
+ * such g, n/g² is solved primitively and the seeds scaled back by g.
+ * g² ≤ |n| bounds the loop. n = 0 has no meaningful scale, so [1].
+ * Straight accumulation, no early exit. */
+%form_square_scales(n) := block([an, g, out],
+  if n = 0 then return([1]),
+  an : abs(n),
+  out : [],
+  for g : 1 thru %integer_sqrt(an) do
+    if mod(an, g^2) = 0 then out : endcons(g, out),
+  out
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],

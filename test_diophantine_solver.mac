@@ -557,6 +557,21 @@ test_legendre_homogenize() := block([r, X, Y, lhs_expr, rhs_expr],
   print("")
 )$
 
+test_form_square_scales() := block([],
+  print("--- %form_square_scales ---"),
+
+  /* 287719 = 149·1931 is squarefree, which is why Alpertron's worked example
+     never exercises this pass */
+  check("square_scales(287719)", %form_square_scales(287719), [1]),
+  check("square_scales(36)",     %form_square_scales(36),     [1, 2, 3, 6]),
+  check("square_scales(1)",      %form_square_scales(1),      [1]),
+  check("square_scales(-8)",     %form_square_scales(-8),     [1, 2]),
+  check("square_scales(-144)",   %form_square_scales(-144),   [1, 2, 3, 4, 6, 12]),
+  check("square_scales(0)",      %form_square_scales(0),      [1]),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1205,6 +1220,7 @@ run_all_tests() := block([],
   test_pqa_periods(),
   test_pell_unit_4(),
   test_legendre_homogenize(),
+  test_form_square_scales(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),
