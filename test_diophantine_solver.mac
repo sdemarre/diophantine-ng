@@ -572,6 +572,54 @@ test_form_square_scales() := block([],
   print("")
 )$
 
+test_form_class_roots() := block([rts, ok, t],
+  print("--- %form_class_roots ---"),
+
+  /* 149-case: 5T²−13T+1 ≡ 0. 287719 = 149·1931; D = 149 ≡ 0 mod 149 gives a
+     double root there, and two roots mod 1931. details §5 */
+  check("class_roots mod 149",  %form_class_roots(5, -13, 1, 149),  [46]),
+  check("class_roots mod 1931", %form_class_roots(5, -13, 1, 1931), [1235, 1471]),
+  rts : %form_class_roots(5, -13, 1, 287719),
+  check("class_roots mod 287719 count", length(rts), 2),
+  check_bool("class_roots mod 287719 contains 28505", member(28505, rts)),
+
+  /* every returned root must actually be a root, in range */
+  ok : true,
+  for t in rts do (
+    if mod(5*t^2 - 13*t + 1, 287719) # 0 then ok : false,
+    if t < 0 or t >= 287719 then ok : false
+  ),
+  check_bool("class_roots mod 287719 all valid and in range", ok),
+
+  /* exhaustive cross-check against brute force on small moduli, including
+     p | 2a cases where the (2a)⁻¹ completion of the square is unavailable */
+  ok : true,
+  for m : 2 thru 40 do
+    block([brute, got, tt],
+      brute : [],
+      for tt : 0 thru m - 1 do
+        if mod(2*tt^2 + 6*tt + 4, m) = 0 then brute : endcons(tt, brute),
+      got : %form_class_roots(2, 6, 4, m),
+      if got # brute then ok : false),
+  check_bool("class_roots(2,6,4,m) matches brute force, m=2..40", ok),
+
+  ok : true,
+  for m : 2 thru 40 do
+    block([brute, got, tt],
+      brute : [],
+      for tt : 0 thru m - 1 do
+        if mod(3*tt^2 + tt + 5, m) = 0 then brute : endcons(tt, brute),
+      got : %form_class_roots(3, 1, 5, m),
+      if got # brute then ok : false),
+  check_bool("class_roots(3,1,5,m) matches brute force, m=2..40", ok),
+
+  /* no roots is an empty list, not an error */
+  check("class_roots with no solutions", %form_class_roots(1, 0, 1, 4), []),
+  check("class_roots mod 1", %form_class_roots(5, -13, 1, 1), [0]),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1221,6 +1269,7 @@ run_all_tests() := block([],
   test_pell_unit_4(),
   test_legendre_homogenize(),
   test_form_square_scales(),
+  test_form_class_roots(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

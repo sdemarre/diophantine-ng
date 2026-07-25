@@ -1039,6 +1039,62 @@ _pell_fundamental(D) := block(
   out
 )$
 
+/* All z in [0, p^k) with a·z² + b·z + c ≡ 0 (mod p^k).
+ *
+ * p ∤ 2a: complete the square. 4a(aT²+bT+c) = (2aT+b)² − D with D = b²−4ac, so
+ *   (2aT+b)² ≡ D and T ≡ (w−b)·(2a)⁻¹ for each square root w. Delegates to
+ *   %sqrt_mod, which is prime-power + CRT and therefore sub-linear in p^k.
+ * p | 2a: the inverse does not exist, so resolve directly over p^k. Bounded
+ *   because p^k divides the caller's modulus.
+ * Top-level if/else with no early exit; the two branches just build and
+ * return their own `out`. */
+%form_class_roots_pp(a, b, c, p, k) := block([pe, D, ws, out, w, t, inv2a],
+  pe : p^k,
+  if gcd(2*a, pe) = 1 then (
+    D : b^2 - 4*a*c,
+    ws : %sqrt_mod(D, pe),
+    inv2a : inv_mod(2*a, pe),
+    out : [],
+    for w in ws do out : endcons(mod((w - b)*inv2a, pe), out),
+    sort(listify(setify(out)))
+  ) else (
+    out : [],
+    for t : 0 thru pe - 1 do
+      if mod(a*t^2 + b*t + c, pe) = 0 then out : endcons(t, out),
+    out
+  )
+)$
+
+/* All T in [0, |m|) with a·T² + b·T + c ≡ 0 (mod |m|), ascending.
+ * Solved per prime power and recombined by CRT, mirroring %sqrt_mod: the cost
+ * follows the factorization of m rather than its magnitude, which matters
+ * because the Legendre transform hands us moduli far larger than the equation's
+ * visible coefficients. Empty list = no roots, which is NOT an error.
+ * Accumulates across primes with a `dead` flag; the flag only suppresses
+ * further effect on later iterations, it does not stop the `for` loop —
+ * every remaining prime power is still visited, just as a no-op once dead. */
+%form_class_roots(a, b, c, m) := block(
+  [am, fs, res, modsofar, pe, roots, nxt, dead, x, r, fp],
+  am : abs(m),
+  if am <= 1 then return([0]),
+  fs : ifactors(am),
+  res : [0],  modsofar : 1,  dead : false,
+  for fp in fs do
+    if not dead then (
+      pe : fp[1]^fp[2],
+      roots : %form_class_roots_pp(a, b, c, fp[1], fp[2]),
+      if roots = [] then dead : true
+      else (
+        nxt : [],
+        for x in res do
+          for r in roots do nxt : endcons(%crt_pair(x, modsofar, r, pe), nxt),
+        res : nxt,
+        modsofar : modsofar * pe
+      )
+    ),
+  if dead then [] else sort(res)
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
