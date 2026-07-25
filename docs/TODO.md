@@ -163,10 +163,29 @@ Two caveats found while checking:
 - `divisors(-60)` returns the *positive* divisors, so `_all_divisors`'s sign
   handling is still ours to write.
 - **`return` inside a `for` inside a `block` exits only the loop, not the
-  block.** Any conversion that introduces an early exit needs a flag or
-  `catch`/`throw` — `%sqrt_mod:808` uses a `dead` flag for exactly this reason.
-  A `return` that silently falls through to the rest of the block is a quiet
-  wrong-answer bug, not an error.
+  block.** A `return` that silently falls through to the rest of the block is a
+  quiet wrong-answer bug, not an error. All four alternatives were tested against
+  the installed Maxima (5.49); results:
+
+  | mechanism | escapes `for`/`while`? | notes |
+  |---|---|---|
+  | `return(v)` | **no** | value becomes the loop's value, block continues |
+  | `go(tag)` | **no** | errors with `do loop: 'go' not within 'block'`. Usable only for a jump with no loop in between, or *as* a loop (backward jump) — **not** an escape hatch |
+  | `for … unless flag` / `for … while flag` | **yes**, that loop | `while`/`unless` are `do`-clauses combinable with `for …  in` and `for … thru`; needs one clause per nesting level |
+  | `catch` / `throw` | **yes**, any depth | crosses function boundaries; independent of `error`/`errcatch` (a `catch` does *not* intercept `error`); a bare `throw` is a loud error |
+
+  **A bare flag does not stop the loop — it only suppresses further effect.**
+  Measured on a first-hit search over 8 elements hitting at the 3rd: plain flag
+  runs **8** iterations, `unless flag` runs **3**. That makes the `%issquare_mod_n`
+  row above worse than stated — it scans every residue even after the answer is
+  known. `%issquare_mod_n:107`, `%local_test_p:230` and `%pell_classes:940` are
+  each fixed by adding `unless found` to the loop header: **one line per site, no
+  restructuring.** `%sqrt_mod:816`'s `dead` flag is the same pattern but harmless
+  (few prime powers).
+
+- **`prederror` defaults to `false`**, so a non-boolean predicate proceeds
+  silently instead of erroring. Keep guards on `integerp`/`is()` rather than bare
+  comparisons that could go symbolic.
 
 **Fix:** go over the file case by case and replace hand-computation with the
 Maxima primitive. Same discipline as item 4: behaviour-preserving, run against

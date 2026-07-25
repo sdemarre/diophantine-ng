@@ -289,6 +289,52 @@ equation, versus 24 × 2982.
 (solve `n/g²` primitively, then scale by `g`), and this example has none. Its
 short output is therefore *not* representative of the general case.
 
+## 9. Maxima early-exit mechanisms — measured
+
+Not specific to the hyperbolic solver, but established while designing its
+first-hit searches (class roots, convergent scan, automorph ladder, unimodular
+`(i,m)` search), all of which want "stop at the first hit and abandon the rest".
+Tested against the installed Maxima 5.49; the full table and the per-site
+one-line fixes it implies live in [`TODO.md`](TODO.md) item 5's caveats.
+
+The headline is that **the flag idiom used throughout `diophantine_solver.mac`
+does not stop the loop — it only suppresses further effect.** First-hit search
+over 8 elements, hitting at the 3rd:
+
+| pattern | iterations run |
+|---|---|
+| `for v in L do (… if v > 2 and hit = false then hit : v)` | **8** |
+| `for v in L unless hit # false do (…)` | **3** |
+| `for v in L while hit = false do (…)` | **3** |
+| `for i : 1 thru 100 unless hit # false do (…)` | **4** (of 100) |
+
+`while` and `unless` are clauses of `do`, combinable with both `for … in` and
+`for … thru`, and they nest — a doubly-nested search with a clause at each level
+stopped at 3 iterations with the correct answer. Miss a clause at one level and
+the full-scan behaviour silently returns.
+
+Two mechanisms were evaluated and rejected as escape hatches:
+
+- **`return`** exits only the innermost loop; the enclosing `block` continues to
+  its next statement. This is the hazard already documented at
+  `diophantine_solver.mac:391`.
+- **`go(tag)`** is a genuine Lisp-style tagbody jump, but **cannot cross a loop
+  boundary** — `do loop: 'go' not within 'block': <tag>`, for `while` as well as
+  `for`. It works only for a jump with no loop in between, or *as* a loop via
+  backward jump (the idiom in Maxima's own documentation).
+
+**`catch`/`throw`** is the only true non-local return: it escapes arbitrary
+nesting depth, crosses function boundaries, nests correctly (innermost `catch`
+wins), and is **independent of the error channel** — a `catch` does not intercept
+`error()`, so using `throw` for control flow can neither swallow a genuine error
+nor be swallowed by one. A `throw` with no enclosing `catch` is a loud error, not
+a silent no-op. There is no `catch`/`throw` anywhere in `diophantine_solver.mac`
+today; every early exit is a flag.
+
+Unrelated but found on the same manual page: **`prederror` defaults to `false`**,
+so a non-boolean predicate proceeds silently rather than erroring. Guards should
+use `integerp`/`is()` rather than bare comparisons that could go symbolic.
+
 ---
 
 ## Related documents
