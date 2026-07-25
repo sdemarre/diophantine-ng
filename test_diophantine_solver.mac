@@ -483,6 +483,46 @@ test_pqa_periods() := block([r1, r2, rows, ok, row],
   print("")
 )$
 
+test_pell_unit_4() := block([r, D, ok],
+  print("--- %pell_unit_4 ---"),
+
+  /* odd D: via %pqa(1,2,D) */
+  check("pell_unit_4(13)",  %pell_unit_4(13),  [11, 3]),
+  check("pell_unit_4(5)",   %pell_unit_4(5),   [3, 1]),
+  /* odd D reached through the norm-−4 square of (61,5) */
+  check("pell_unit_4(149)", %pell_unit_4(149), [3723, 305]),
+
+  /* D ≡ 2 mod 4: 2×_pell_fundamental(D) */
+  check("pell_unit_4(6)",  %pell_unit_4(6),  [10, 4]),
+  check("pell_unit_4(2)",  %pell_unit_4(2),  [6, 4]),
+
+  /* D ≡ 0 mod 4: the Pell unit of D/4 lifted as [2T,U].
+     These are the assertions that catch the superseded 2×_pell_fundamental(D)
+     rule — it would give (14,4), (254,48), (34,6). details §10 */
+  check("pell_unit_4(8)",  %pell_unit_4(8),  [6, 2]),
+  check("pell_unit_4(12)", %pell_unit_4(12), [4, 1]),
+  check("pell_unit_4(20)", %pell_unit_4(20), [18, 4]),
+  check("pell_unit_4(28)", %pell_unit_4(28), [16, 3]),
+  check("pell_unit_4(32)", %pell_unit_4(32), [6, 1]),
+
+  /* the defining identity, and minimality of u, across a range */
+  ok : true,
+  for D : 2 thru 60 do
+    if not %is_perfect_square(D) then block([e4, u],
+      e4 : %pell_unit_4(D),
+      if e4[1]^2 - D*e4[2]^2 # 4 then ok : false,
+      if e4[2] <= 0 then ok : false,
+      for u : 1 thru e4[2] - 1 do
+        if %is_perfect_square(D*u^2 + 4) then ok : false
+    ),
+  check_bool("pell_unit_4 satisfies t²−Du²=4 and u minimal, D=2..60", ok),
+
+  check_bool("pell_unit_4 rejects square D", errcatch(%pell_unit_4(9)) = []),
+  check_bool("pell_unit_4 rejects D=0", errcatch(%pell_unit_4(0)) = []),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1129,6 +1169,7 @@ run_all_tests() := block([],
   test_parabolic_solver(),
   test_sqrt_mod(),
   test_pqa_periods(),
+  test_pell_unit_4(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

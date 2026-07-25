@@ -960,6 +960,47 @@ _pell_fundamental(D) := block(
   res
 )$
 
+/* Fundamental solution of t² − D·u² = 4, u > 0 minimal. This is the form
+ * automorph's unit, NOT _pell_fundamental's t²−Du²=1 unit; the latter is a
+ * power of it (×1, ×2 or ×3) and using it inflates the class count.
+ * docs/alpertron-methods.md §8, details §3, §10.
+ *
+ * THREE cases, not two. Writing t = 2r in the even branch:
+ *   D ≡ 2 (mod 4): 4r² − Du² = 4 forces u even ⇒ eps4 = 2·eps1(D).
+ *   D ≡ 0 (mod 4): r² − (D/4)u² = 1, with NO parity constraint on u ⇒ eps4 is
+ *                  the Pell unit of D/4, lifted as [2T, U]. Using 2·eps1(D)
+ *                  here overshoots by a factor — it is the same D-versus-D/4
+ *                  slip as the alpertron-methods.md §8 documentation error.
+ *                  D/4 is non-square whenever D is (D = 4m² ⇒ D = (2m)²).
+ * Odd D: %pqa(1,2,D) reaches it with no new CF code; on a norm-−4 hit, square
+ * it via (t,u) → ((t²+Du²)/2, t·u).
+ *
+ * Uses catch/throw: the first ±4 row is the answer and nothing after it
+ * matters, and `return` inside the `for` would only exit the loop. */
+%pell_unit_4(D) := block([e1],
+  if D <= 0 or %is_perfect_square(D) then
+    error("%pell_unit_4: D must be a positive non-square, got ", D),
+
+  if mod(D, 4) = 0 then (
+    e1 : _pell_fundamental(D/4),
+    [2*e1[1], e1[2]]
+  ) elseif evenp(D) then (
+    e1 : _pell_fundamental(D),
+    [2*e1[1], 2*e1[2]]
+  ) else catch(block([rows, row, g, b, nrm],
+    rows : %pqa(1, 2, D),
+    for row in rows do (
+      g : row[5],  b : row[6],
+      if b > 0 then (
+        nrm : g^2 - D*b^2,
+        if nrm =  4 then throw([g, b]),
+        if nrm = -4 then throw([(g^2 + D*b^2)/2, g*b])
+      )
+    ),
+    error("%pell_unit_4: no ±4 hit in one period of %pqa(1,2,", D, ")")
+  ))
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
