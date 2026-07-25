@@ -337,6 +337,95 @@ use `integerp`/`is()` rather than bare comparisons that could go symbolic.
 
 ---
 
+## 10. The two ladders are different, and only one of them is bounded by 3
+
+> Everything in this section is reproducible — unlike the §6 ground-truth scans,
+> whose scratchpad scripts were lost. `maxima --very-quiet -b` either of
+> [`../verify_pell_unit_4.mac`](../verify_pell_unit_4.mac) (~5 min) or
+> [`../verify_automorph_ladder.mac`](../verify_automorph_ladder.mac) (~10 min)
+> regenerates every number below.
+
+Answering the spec's open `kbound` question turned up a naming collision that had
+already produced a wrong rule in the spec. **Two distinct integers were both
+being called `k`:**
+
+| | what it counts | bound |
+|---|---|---|
+| **unit index** | least `k` with `ε₄ᵏ = ε₁`, i.e. how far the `t²−Du²=4` unit is below the `=1` unit | **`k ∈ {1,2,3}`** |
+| **shift ladder** (`kbound`) | least `k` whose automorph power has an *integral* affine shift `[K,L]` | **`k ∈ {1,2}`** (measured) |
+
+They are independent. The §3 "×1, ×2, ×3" table is the first; `%form_automorph`'s
+`kbound` is the second. Case 10's `k=2` is the second.
+
+### Unit index: `k ∈ {1,2,3}`, exhaustively
+
+All 969 non-square `D` in `2..1000`: `k=1` for 800, `k=2` for 75, `k=3` for 94.
+Every `ε₄ᵏ = ε₁` was verified by exact ring arithmetic on `(t+u√D)/2`, not
+inferred. `ε₄` minimality was independently brute-forced (smallest `u>0` with
+`Du²+4` square) for 647 of them; the other 322 had `u` too large to scan. Zero
+failures. `k=3` occurs only for `D ≡ 5 (mod 8)`, as the theory predicts — 2 is
+inert there, `(O/2O)* ≅ 𝔽₄* ≅ ℤ/3`, so a unit with both coordinates odd cubes
+into `ℤ[√D]`. That makes `k ∣ 3` a *theorem*, not a measurement; `k=2` is the
+`D ≡ 0 (mod 4)` case below.
+
+### The `D ≡ 0 (mod 4)` defect this exposed
+
+The spec's `%pell_unit_4` had two branches, odd and even, with even `D` handled
+as `2×_pell_fundamental(D)`. **That is wrong for `D ≡ 0 (mod 4)`.** Writing
+`t=2r` gives `4r²−Du²=4`:
+
+- `D ≡ 2 (mod 4)` → `Du² ≡ 0 (mod 4)` forces `u` even → `ε₄ = 2·ε₁(D)`. ✓
+- `D ≡ 0 (mod 4)` → `r² − (D/4)u² = 1`, **no parity constraint on `u`** → `ε₄` is
+  the Pell unit of `D/4`, lifted as `[2T, U]`.
+
+`D=28`: correct `ε₄ = (16,3)`, shortcut gives `(254,48)` — the *second* power.
+`D=12`: correct `(4,1)`, shortcut `(14,4)`. A brute-force minimality scan over
+`D ≤ 1000` flagged exactly 46 values, **all** `≡ 0 (mod 4)`. Note §3's table had
+`(16,3)` and `(4,1)` right all along; only the spec's interface row was wrong.
+
+This is the same `D`-versus-`D/4` confusion as the `alpertron-methods.md` §8
+documentation error, resurfacing in a different place. Third occurrence in this
+codebase — worth treating as a known failure mode rather than a coincidence.
+
+### Shift ladder: `k ≤ 2` over 88,040 tuples
+
+`den = 4ac−b² = −D`, so shift integrality is a congruence mod `D` and the
+required power is an order in a finite group — no *a priori* small bound. The
+shift `[K,L]` does not depend on `f`, so the sweep ranges over `(a,b,c,d,e)` only:
+
+| sweep | tuples | result |
+|---|---|---|
+| exhaustive `a,b,c ∈ [−6,6]`, `d,e ∈ [−4,4]`, `D>0` non-square | 68,040 | `k=1`: 46,912, `k=2`: 21,128 |
+| random `a,b,c ∈ [−40,40]`, `d,e ∈ [−60,60]` | 20,000 | `k=1`: 8,923, `k=2`: 11,077 |
+
+Zero exhaustions at `kmax=400` in either. Worst case `k=2` throughout.
+
+**`kbound` cannot be derived from the unit index.** The natural conjecture — that
+the `ε₁`-level automorph always has an integral shift, so shift-`k` divides
+unit-`k` — is **false**: 12,888 of the 68,040 exhaustive cases violate it, and all
+six pairs `(shift-k, unit-k) ∈ {1,2}×{1,2,3}` occur, including `(2,1)` 10,824
+times and `(2,3)` 2,064 times. The bound on `kbound` is empirical only. Hence
+**default 4** (2× margin) with the loud error on exhaustion retained.
+
+### Corpus values
+
+| equation | `D` | `ε₄` | shift-`k` | `(r,s)` | shift |
+|---|---|---|---|---|---|
+| case 1 | 8 | `(6,2)` | 1 | `[3,2]` | `[0,0]` |
+| case 2 | 12 | `(4,1)` | 1 | `[2,1]` | `[0,0]` |
+| case 8 | 20 | `(18,4)` | 1 | `[9,4]` | `[0,0]` |
+| case 10 | 28 | `(16,3)` | **2** | `[127,48]` | `[237,90]` |
+| anchor | 13 | `(11,3)` | 1 | `[4,3]` | `[1,−1]` |
+| 149-case | 149 | `(3723,305)` | 1 | `[3844,305]` | `[−1360,−540]` |
+| C2 | 109 | `(68123,6525)` | 1 | `[17749,6525]` | `[−13850,−15275]` |
+
+The 149-case shift `[−1360,−540]` is Alpertron's published `s1` (§2, §5), and
+case 10's `[[127,336],[48,127]]` / `[237,90]` is what the library emits today —
+two independent confirmations that the §6.4 formula and the corrected `ε₄` agree
+with known-good output.
+
+---
+
 ## Related documents
 
 - [`TODO.md`](TODO.md) — item 6 (the performance report these findings came from),

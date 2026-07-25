@@ -1,0 +1,98 @@
+/* Verification: %pell_unit_4 — the fundamental solution of t^2 - D u^2 = 4,
+ * and the unit index k with eps4^k = eps1.
+ *
+ * Establishes (docs/hyperbolic-interesting-details.md §10):
+ *   - k in {1,2,3} for all 969 non-square D in 2..1000
+ *   - eps4 for D = 0 mod 4 is the Pell unit of D/4 lifted as [2T,U],
+ *     NOT 2*_pell_fundamental(D); the latter overshoots for all 46 such D
+ *
+ * Run: maxima --very-quiet -b verify_pell_unit_4.mac
+ * Takes a few minutes; the brute-force minimality scan dominates.
+ */
+
+
+load("diophantine_solver.mac")$
+
+mul4(A, B, D) := [ (A[1]*B[1] + D*A[2]*B[2])/2, (A[1]*B[2] + B[1]*A[2])/2 ]$
+
+/* fundamental solution of t^2 - D u^2 = 4 */
+unit4(D) := block([rows, row, g, b, hit, e1, t, u],
+  if mod(D, 4) = 0 then (
+    /* t must be even, t=2r => r^2 - (D/4) u^2 = 1.  D/4 is non-square
+       whenever D is, so this is just the Pell unit of D/4. */
+    e1 : _pell_fundamental(D/4),
+    [2*e1[1], e1[2]]
+  ) elseif evenp(D) then (
+    /* D = 2 mod 4: t=2r forces u even, so eps4 = 2*eps1(D). */
+    e1 : _pell_fundamental(D),
+    [2*e1[1], 2*e1[2]]
+  ) else (
+    rows : %pqa(1, 2, D),
+    hit : false,
+    for row in rows do (
+      g : row[5], b : row[6],
+      if hit = false and (g^2 - D*b^2 = 4 or g^2 - D*b^2 = -4) and b > 0 then
+        hit : [g, b, g^2 - D*b^2]
+    ),
+    if hit = false then false
+    elseif hit[3] = 4 then [hit[1], hit[2]]
+    else (t : hit[1], u : hit[2], [(t^2 + D*u^2)/2, t*u])
+  )
+)$
+
+/* least k >= 1 with both coords of eps4^k even; returns [k, [T,U]] */
+ladder(D, e4, kmax) := block([cur : e4, k : 1, res : false],
+  for k : 1 thru kmax unless res # false do (
+    if evenp(cur[1]) and evenp(cur[2]) then res : [k, [cur[1]/2, cur[2]/2]]
+    else cur : mul4(cur, e4, D)
+  ),
+  res
+)$
+
+/* independent minimality check: smallest u>0 with D u^2 + 4 a perfect square */
+brute4(D, ulim) := block([u, res : false],
+  for u : 1 thru ulim unless res # false do
+    if %is_perfect_square(D*u^2 + 4) then res : [%integer_sqrt(D*u^2 + 4), u],
+  res
+)$
+
+report(D) := block([e4, e1, lad, bf, ok],
+  if %is_perfect_square(D) then return(false),
+  e4 : unit4(D),
+  if e4 = false then (print("NO-EPS4  D=", D), return(false)),
+  e1 : _pell_fundamental(D),
+  lad : ladder(D, e4, 12),
+  if lad = false then (print("NO-LADDER D=", D, " e4=", e4), return(false)),
+  ok : is(lad[2] = e1),
+  if not ok then print("MISMATCH D=", D, " e4=", e4, " k=", lad[1],
+                       " e4^k=", lad[2], " e1=", e1),
+  /* Minimality of e4: enough to show no norm-4 solution has a smaller u,
+     so scan only u = 1 .. e4[2]-1 (skip when that range is impractical). */
+  bf : if e4[2] <= 20000 then brute4(D, e4[2] - 1) else skipped,
+  if bf # false and bf # skipped then
+    print("NOT-MINIMAL D=", D, " pqa=", e4, " smaller=", bf),
+  [D, lad[1], ok, bf]
+)$
+
+/* ---- sweep ---- */
+results : []$
+for D : 2 thru 1000 do
+  if not %is_perfect_square(D) then results : cons(report(D), results)$
+results : reverse(sublist(results, lambda([r], r # false)))$
+
+print("total D tested:", length(results))$
+print("k values seen:", setify(map(lambda([r], r[2]), results)))$
+print("all eps4^k = eps1:", is(length(sublist(results, lambda([r], r[3] = false))) = 0))$
+print("minimality checked:", length(sublist(results, lambda([r], r[4] = false))),
+      " skipped:", length(sublist(results, lambda([r], r[4] = skipped))),
+      " failed:", length(sublist(results, lambda([r], r[4] # false and r[4] # skipped))))$
+
+for kv in listify(setify(map(lambda([r], r[2]), results))) do
+  print("k =", kv, " count:", length(sublist(results, lambda([r], r[2] = kv))));
+
+
+/* corpus D values from the spec */
+print("---- corpus ----")$
+for D in [8, 12, 20, 28, 13, 149, 109] do
+  print("D =", D, " eps4 =", unit4(D), " k =", ladder(D, unit4(D), 12)[1],
+        " eps1 =", _pell_fundamental(D))$

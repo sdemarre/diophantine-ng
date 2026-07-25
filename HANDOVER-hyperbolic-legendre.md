@@ -85,6 +85,7 @@ in place and flagged as the origin rather than silently rewritten.
 | Algorithm source (corrected) | [`docs/alpertron-methods.md`](docs/alpertron-methods.md) §6.1, §6.2, §6.4, §8 |
 | Worked trace of the `D=149` case | [`docs/alpertron-example-1.md`](docs/alpertron-example-1.md) |
 | Deferred items, incl. new item 7 | [`docs/TODO.md`](docs/TODO.md) |
+| Reproduce the §10 measurements | [`verify_pell_unit_4.mac`](verify_pell_unit_4.mac), [`verify_automorph_ladder.mac`](verify_automorph_ladder.mac) |
 | Implementation plan | **does not exist yet** — next step |
 
 Commits: `85beb08` (item 6 report) → `e6d33dd` (findings) → `1360c16` (spec).
@@ -137,6 +138,20 @@ for PQa/LMM deliberately. Do not reintroduce them.** (`TODO.md` item 5)
   regenerates exactly the currently-emitted `[[127,336],[48,127]]`, shift
   `[237,90]`. The spec pins `k=2` for this case as the ladder's regression guard.
   It is the single most important assertion in the plan.
+- **`%pell_unit_4` had a wrong even-`D` rule; it is now fixed in the spec.**
+  `2×_pell_fundamental(D)` is right only for `D ≡ 2 (mod 4)`. For `D ≡ 0 (mod 4)`
+  the answer is the Pell unit of **`D/4`** lifted as `[2T,U]` — `D=28` is
+  `(16,3)`, not `(254,48)`. This is the *same* `D`-versus-`D/4` slip as the
+  `alpertron-methods.md` §8 documentation error, in a new place: third occurrence
+  in this codebase, so treat it as a known failure mode. What makes it dangerous
+  is that the wrong rule still emits the **correct matrix and correct shift** for
+  case 10 — only `automorph_power` differs (1 instead of 2). The `k=2` assertion
+  is the sole thing that catches it, which is why the spec calls it the most
+  important one. (findings §10)
+- **Two different integers are called `k`.** The unit index (`ε₄ᵏ = ε₁`, bounded
+  by 3, provably) and the shift-integrality ladder (`kbound`, measured ≤ 2) are
+  independent — shift-`k` does **not** divide unit-`k` (12,888 counterexamples).
+  Do not conflate them; the "×1, ×2 or ×3" in defect 2 above is the *first* one.
 - **Count assertions cannot distinguish correct from consistently wrong.** The
   anchor's "6 classes" passed for months while the answer was 6× redundant.
   Replace it with the property it was proxying: every seed satisfies `F=0`, no
@@ -150,15 +165,17 @@ for PQa/LMM deliberately. Do not reintroduce them.** (`TODO.md` item 5)
   is live, and `test_anchor_case` already carries a comment about naming a local
   `classes`. New code passes values, not bare symbols, across boundaries.
 
-## Open questions for the user (asked, not yet answered)
+## Open questions — both answered 2026-07-25
 
-1. **The 30 s wall-clock budget** for the `D=149` performance test is
-   deliberately loose (Alpertron is instant; `%pell_classes` alone is 0.023 s).
-   Should it be tight enough to catch a 10× slowdown instead?
-2. **`kbound` for the automorph ladder.** The spec has it as a parameter that
-   errors loudly on exhaustion but does not pick a value. Case 10 needs `k=2`; no
-   proven upper bound was established, so a default of ~6 plus the loud error is
-   a guess, not theory.
+1. **Perf budget: 30 s → 2 s.** ~100× headroom over the measured cost, still
+   catches a 10× regression. Raise to 5 s if it proves flaky on a loaded machine;
+   do not go back to 30 s. Spec updated.
+2. **`kbound` default: 4.** Measured, not guessed — max is `k=2` over 88,040
+   coefficient tuples (68,040 exhaustive + 20,000 random), zero exhaustions at
+   `kmax=400`. 4 is a 2× margin; the loud error stays because the bound is
+   empirical. See findings §10.
+
+**Measuring it turned up a defect in the spec** — see the third trap below.
 
 ## Outside this repo
 

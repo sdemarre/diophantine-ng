@@ -98,8 +98,8 @@ equation — instead of once per orbit step (24 × 2982).
 | `%form_class_roots(a,b,c,m)` | `[T₁,…]` in `[0,m)` | roots of `aT²+bT+c ≡ 0 (mod m)`, per prime power then `%crt_pair`. `p ∤ 2a`: `%sqrt_mod(D, pᵏ)` then `T ≡ (w−b)·(2a)⁻¹`. `p ∣ 2a`: the inverse does not exist — resolve directly over `pᵏ`, bounded since `pᵏ ∣ m`. |
 | `%pqa_periods(P0,Q0,D,nper)` | PQa rows over `nper` periods | extends `%pqa`, which self-terminates at one period. Also required by `TODO.md` item 1; [`../../lmm-extra-period-design.md`](../../lmm-extra-period-design.md) already specifies a two-period PQa, so this is shared work. |
 | `%form_norm1_seeds(a,b,c,n',T,D)` | `[[X,Y],…]` | `P=(aT²+bT+c)/n'`, `Q=−(2aT+b)`, `R=a·n'`. Asserts `Q²−4PR = D`. Expands `%pqa_periods(Q,2R,D,·)` and `(−Q,−2R,·)`; precondition `Q²≡D (mod 2R)` holds automatically since `Q²−D = 4PR`. Tests each convergent against `PY²+QYk+Rk²=1`; returns `X = T·Y − n'·k`. |
-| `%pell_unit_4(D)` | `[t,u]`, `t²−Du²=4` | odd `D`: first `%pqa(1,2,D)` row with `G²−DB² = ±4`; on `−4` square it (`t'=(t²+Du²)/2`, `u'=t·u`). Even `D`: `2×_pell_fundamental(D)`. Precondition `P₀²≡D (mod Q₀)` reduces to `1 ≡ D (mod 2)`, satisfied for all odd `D`. |
-| `%form_automorph(a,b,c,d,e,D,kbound)` | `[[[P,Q],[R,S]], [K,L], k]` | `r=(t−bu)/2`, `s=u`; `P=r, Q=−cs, R=as, S=r+bs`. Shift per Alpertron §6.4 (below). Ladder: for `k=1,2,…` try `(rₖ,sₖ)` **and** `(−rₖ,−sₖ)`; first integral `[K,L]` wins. Returns `k`. |
+| `%pell_unit_4(D)` | `[t,u]`, `t²−Du²=4` | Three cases, **not two** (details §10). Odd `D`: first `%pqa(1,2,D)` row with `G²−DB² = ±4`; on `−4` square it (`t'=(t²+Du²)/2`, `u'=t·u`). `D ≡ 2 (mod 4)`: `2×_pell_fundamental(D)` — `t=2r` forces `u` even. **`D ≡ 0 (mod 4)`: `[2T, U]` from `_pell_fundamental(D/4)`** — `t=2r` gives `r²−(D/4)u²=1` with *no* parity constraint on `u`, so `2×_pell_fundamental(D)` overshoots by a factor (46 of the 969 `D ≤ 1000` — every `D ≡ 0 mod 4`). `D/4` is non-square whenever `D` is. Precondition `P₀²≡D (mod Q₀)` reduces to `1 ≡ D (mod 2)`, satisfied for all odd `D`. |
+| `%form_automorph(a,b,c,d,e,D,kbound)` | `[[[P,Q],[R,S]], [K,L], k]` | `r=(t−bu)/2`, `s=u`; `P=r, Q=−cs, R=as, S=r+bs`. Shift per Alpertron §6.4 (below). Ladder: for `k=1,2,…` try `(rₖ,sₖ)` **and** `(−rₖ,−sₖ)`; first integral `[K,L]` wins. Returns `k`. **`kbound` defaults to 4**: measured max is `k=2` over 88,040 coefficient tuples (details §10), and 4 is a 2× margin on a step that costs one 2×2 multiply plus a divisibility test. The loud error on exhaustion stays — the bound is empirical, not proved. |
 | `%invert_recurrence(Pm,sh)` | `[Pm', sh']` | `Pm' = [[S,−Q],[−R,P]]`, `sh' = [−(S·K−Q·L), −(−R·K+P·L)]`. Asserts `det = 1`. |
 | `%canonical_seed(pt,Pm,sh)` | orbit-minimal `[x,y]` | descend while a neighbour is smaller under `(|x|+|y|, x, y)`. Terminating on a local minimum is safe: `|trace| > 2`, so points grow geometrically in both directions away from one. |
 | `diophantine_invert_recurrence(rec)` | same shape in/out | **public.** Thin wrapper over `%invert_recurrence` on the clean `[x[n+1] = …, y[n+1] = …]` equation form. Builds the equation form from the matrix rather than re-extracting coefficients with `ratcoeff` + `subst(vars=0)` — the pattern `TODO.md` item 4 flags at `%cf_split`. |
@@ -251,10 +251,12 @@ Known ground truth: anchor **11** solutions in `|x| ≤ 200000`, **1** orbit;
 
 ### Performance test
 
-The `D=149` equation with a **30 s** wall-clock budget (against *did not finish
-at 6.5 min* today). Deliberately generous: the point is catching a regression to
-exponential behaviour, not benchmarking. Paired with a small-unit case asserted
-unchanged, so a pass cannot come from having broken the general path.
+The `D=149` equation with a **2 s** wall-clock budget (against *did not finish at
+6.5 min* today). The new path is congruence-bounded — `%pell_classes(149,−154480)`
+alone is 0.023 s — so 2 s leaves ~100× headroom while still catching a 10×
+regression, which a 30 s ceiling would not. If it proves flaky on a loaded
+machine, raise it to 5 s rather than back to 30 s. Paired with a small-unit case
+asserted unchanged, so a pass cannot come from having broken the general path.
 
 ### Unit tests
 
@@ -264,7 +266,7 @@ rather than self-generated:
 | function | pinned expectation |
 |---|---|
 | `%legendre_homogenize` | 149-case → `n=287719, α=−60, β=−92`; `d=e=0` → `s=1` |
-| `%pell_unit_4` | `D=13 → (11,3)`; `D=149 → (3723,305)` via the norm-`−4` square of `(61,5)`; `D=8 → (6,2)` |
+| `%pell_unit_4` | `D=13 → (11,3)`; `D=149 → (3723,305)` via the norm-`−4` square of `(61,5)`; `D=8 → (6,2)`. **Plus one case per residue class**, since the three above are all `D ≢ 0 (mod 4)` and none would catch the superseded even-`D` rule: `D=12 → (4,1)` (not `(14,4)`) and `D=28 → (16,3)` (not `(254,48)`). |
 | `%form_class_roots` | `5T²−13T+1 ≡ 0 (mod 287719)` → `46 (mod 149)`, `1235, 1471 (mod 1931)` |
 | `%form_norm1_seeds` | `T=28505 → P=14119, Q=−285037, R=1438595`, `Q²−4PR = 149` |
 | `%form_automorph` | 149-case → `[[121,−305],[1525,−3844]]`, `[−140,−1760]`; anchor → `[[−4,3],[9,−7]]`, `[1,−1]`; **case 10 → `k=2`** |
@@ -277,6 +279,13 @@ ways — so the second automorph `(127,48)` is genuinely required, regenerating
 exactly the currently-emitted `[[127,336],[48,127]]`, shift `[237,90]`. It is the
 regression guard against someone reading §3 and concluding the fundamental
 automorph always suffices.
+
+It has since earned that billing twice over. `D=28 ≡ 0 (mod 4)`, so an
+implementation using the **superseded** `%pell_unit_4` even-`D` rule
+(`2×_pell_fundamental(D)` = `(254,48)` instead of the correct `(16,3)`) starts
+the ladder one rung too high and reports `k=1` — while still emitting the right
+matrix and the right shift. Every other assertion in this table passes. `k=2` is
+the only one that fails. (details §10)
 
 ### Assertion updates
 

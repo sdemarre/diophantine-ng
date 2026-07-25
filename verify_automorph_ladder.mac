@@ -1,0 +1,184 @@
+/* Verification: the %form_automorph shift ladder — least k whose automorph
+ * power has an integral affine shift [K,L].  This is the `kbound` parameter.
+ *
+ * NOT the same k as verify_pell_unit_4.mac's unit index: this one is a
+ * congruence mod D (den = 4ac - b^2 = -D), that one is mod 2.  They are
+ * independent — shift-k does not divide unit-k (12888 counterexamples below).
+ *
+ * Establishes (docs/hyperbolic-interesting-details.md §10):
+ *   - corpus values, incl. case 10 needing k=2 with shift [237,90]
+ *   - k <= 2 over 88040 tuples, zero exhaustions at kmax=400  => kbound = 4
+ *   - shift-k does not divide unit-k
+ *
+ * [K,L] does not depend on f, so the sweeps range over (a,b,c,d,e) only.
+ * Run: maxima --very-quiet -b verify_automorph_ladder.mac   (~10 min)
+ */
+
+
+load("diophantine_solver.mac")$
+
+mul4(A, B, D) := [ (A[1]*B[1] + D*A[2]*B[2])/2, (A[1]*B[2] + B[1]*A[2])/2 ]$
+
+unit4(D) := block([rows, row, g, b, hit, e1, t, u],
+  if mod(D, 4) = 0 then (
+    /* t must be even, t=2r => r^2 - (D/4) u^2 = 1.  D/4 is non-square
+       whenever D is, so this is just the Pell unit of D/4. */
+    e1 : _pell_fundamental(D/4),
+    [2*e1[1], e1[2]]
+  ) elseif evenp(D) then (
+    /* D = 2 mod 4: t=2r forces u even, so eps4 = 2*eps1(D). */
+    e1 : _pell_fundamental(D),
+    [2*e1[1], 2*e1[2]]
+  ) else (
+    rows : %pqa(1, 2, D),
+    hit : false,
+    for row in rows do (
+      g : row[5], b : row[6],
+      if hit = false and (g^2 - D*b^2 = 4 or g^2 - D*b^2 = -4) and b > 0 then
+        hit : [g, b, g^2 - D*b^2]
+    ),
+    if hit = false then false
+    elseif hit[3] = 4 then [hit[1], hit[2]]
+    else (t : hit[1], u : hit[2], [(t^2 + D*u^2)/2, t*u])
+  )
+)$
+
+/* shift for automorph parameters (r,s); returns [K,L] or false if non-integral */
+shift(a, b, c, d, e, r, s) := block([den, P, S, tr2, w, K, L],
+  den : 4*a*c - b^2,
+  P : r,  S : r + b*s,
+  tr2 : P + S - 2,
+  w : b - b*r - 2*a*c*s,
+  K : (c*d*tr2 + e*w) / den,
+  L : (d*w + a*e*tr2) / den + d*s,
+  if integerp(K) and integerp(L) then [K, L] else false
+)$
+
+/* least k with an integral shift, trying (r_k,s_k) then (-r_k,-s_k) */
+shift_ladder(a, b, c, d, e, kmax) := block(
+  [D, e4, cur, r, s, sh, res, k],
+  D : b^2 - 4*a*c,
+  e4 : unit4(D),
+  if e4 = false then return(false),
+  cur : e4,
+  res : false,
+  for k : 1 thru kmax unless res # false do (
+    r : (cur[1] - b*cur[2])/2,  s : cur[2],
+    sh : shift(a, b, c, d, e, r, s),
+    if sh = false then sh : shift(a, b, c, d, e, -r, -s),
+    if sh # false then res : [k, sh, [r, s]]
+    else cur : mul4(cur, e4, D)
+  ),
+  res
+)$
+
+kmax : 400$
+
+print("======== corpus equations ========")$
+corpus : [ ["case 1  x^2-2y^2-1",      1, 0, -2, 0,  0],
+           ["case 2  x^2-3y^2-1",      1, 0, -3, 0,  0],
+           ["case 8  x^2-5y^2-4",      1, 0, -5, 0,  0],
+           ["case 10 x^2-7y^2+3x-2y-5",1, 0, -7, 3, -2],
+           ["anchor  -3x^2+xy+y^2+2x-y+1", -3, 1, 1, 2, -1],
+           ["149     5x^2-13xy+y^2-4x-4y-15", 5, -13, 1, -4, -4],
+           ["C2      3x^2+5xy-7y^2+2x-3y-11", 3, 5, -7, 2, -3] ]$
+for q in corpus do block([r],
+  r : shift_ladder(q[2], q[3], q[4], q[5], q[6], kmax),
+  print(q[1], "  D=", q[3]^2 - 4*q[2]*q[4], "  k=", if r = false then FAIL else r[1],
+        "  shift=", if r = false then FAIL else r[2],
+        "  (r,s)=", if r = false then FAIL else r[3]))$
+
+print("")$
+print("======== sweep: all a,b,c in [-6,6], d,e in [-4,4], D>0 non-square ========")$
+counts : []$
+worst : [0, false]$
+tot : 0$
+fails : 0$
+for a : -6 thru 6 do
+ for b : -6 thru 6 do
+  for c : -6 thru 6 do
+   block([D],
+     D : b^2 - 4*a*c,
+     if D > 0 and not %is_perfect_square(D) then
+       for d : -4 thru 4 do
+        for e : -4 thru 4 do
+         block([r, k],
+           r : shift_ladder(a, b, c, d, e, kmax),
+           tot : tot + 1,
+           if r = false then (fails : fails + 1,
+                              print("EXHAUSTED at kmax:", [a,b,c,d,e], " D=", D))
+           else (
+             k : r[1],
+             counts : cons(k, counts),
+             if k > worst[1] then (worst : [k, [a,b,c,d,e,D]],
+                                   print("new worst k=", k, " coeffs=", [a,b,c,d,e], " D=", D))
+           )))$
+
+print("cases:", tot, "  exhausted:", fails)$
+print("distinct k:", listify(setify(counts)))$
+for kv in listify(setify(counts)) do
+  print("  k =", kv, " count:", length(sublist(counts, lambda([z], z = kv))))$
+print("worst:", worst)$
+
+/* ---- wide randomized sweep ---- */
+set_random_state(make_random_state(20260725))$
+kmax : 400$
+counts : []$  worst : [0, false]$  tot : 0$  fails : 0$
+
+for tries : 1 thru 60000 unless tot >= 20000 do
+  block([a, b, c, d, e, D, r, k],
+    a : random(81) - 40,  b : random(81) - 40,  c : random(81) - 40,
+    d : random(121) - 60, e : random(121) - 60,
+    D : b^2 - 4*a*c,
+    if a # 0 and c # 0 and D > 0 and not %is_perfect_square(D) then (
+      r : shift_ladder(a, b, c, d, e, kmax),
+      tot : tot + 1,
+      if r = false then (fails : fails + 1,
+                         print("EXHAUSTED at kmax:", [a,b,c,d,e], " D=", D))
+      else (
+        k : r[1],
+        counts : cons(k, counts),
+        if k > worst[1] then (worst : [k, [a,b,c,d,e,D]],
+                              print("new worst k=", k, " coeffs=", [a,b,c,d,e], " D=", D)))))$
+
+print("wide cases:", tot, "  exhausted:", fails)$
+print("wide distinct k:", listify(setify(counts)))$
+for kv in listify(setify(counts)) do
+  print("  wide k =", kv, " count:", length(sublist(counts, lambda([z], z = kv))))$
+print("wide worst:", worst)$
+
+/* least k with eps4^k = eps1 (the unit index, 1|2|3) */
+unit_index(D) := block([e4, cur, res, k],
+  e4 : unit4(D), cur : e4, res : false,
+  for k : 1 thru 12 unless res # false do (
+    if evenp(cur[1]) and evenp(cur[2]) then res : k else cur : mul4(cur, e4, D)
+  ),
+  res
+)$
+
+kmax : 400$
+pairs : []$  bad : 0$  tot : 0$
+for a : -6 thru 6 do
+ for b : -6 thru 6 do
+  for c : -6 thru 6 do
+   block([D, ui],
+     D : b^2 - 4*a*c,
+     if D > 0 and not %is_perfect_square(D) then (
+       ui : unit_index(D),
+       for d : -4 thru 4 do
+        for e : -4 thru 4 do
+         block([r, sk],
+           r : shift_ladder(a, b, c, d, e, kmax),
+           tot : tot + 1,
+           if r # false then (
+             sk : r[1],
+             pairs : cons([sk, ui], pairs),
+             if mod(ui, sk) # 0 then (
+               bad : bad + 1,
+               print("SHIFT-K DOES NOT DIVIDE UNIT-K:", [a,b,c,d,e],
+                     " D=", D, " shift_k=", sk, " unit_k=", ui))))))$
+
+print("tot:", tot, "  divisibility violations:", bad)$
+print("distinct (shift_k, unit_k) pairs:", listify(setify(pairs)))$
+for p in listify(setify(pairs)) do
+  print("  ", p, " count:", length(sublist(pairs, lambda([z], z = p))))$
