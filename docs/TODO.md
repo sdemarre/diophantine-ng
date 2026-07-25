@@ -169,6 +169,64 @@ the new answer. `%integer_sqrt` and the `%solve_elliptic` float widening are the
 two where the current code is not just verbose but genuinely less correct than
 the primitive, so they are the natural place to start.
 
+## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance)
+
+**Where:** the orbit walk in `%solve_hyperbolic` (`diophantine_solver.mac:1157`,
+the `while done = false and g <= m + 2` loop), and `%recover_from_UV`
+(`diophantine_solver.mac:1053`) called once per step.
+
+**Reported case:** `y² − 13xy − 4y + 5x² − 4x − 15`.
+
+| | time |
+|---|---|
+| this solver | **did not finish** (killed at 6.5 min) |
+| `~/src/diophantine-old` (`diophantine_solve`) | **0.29 s** |
+
+The old solver returns a parametric closed form in `%n`, leaving the unit power
+`(25801741449 + 2113761020·√149)^(2n)` **unexpanded**. That is the whole
+difference: it never evaluates the orbit numerically.
+
+**Issue — it is not the Pell machinery.** Coefficients are
+`[a,b,c,d,e,f] = [5,−13,1,−4,−4,−15]`, `D = 149`, and the reduced Pell equation
+is `U² − 149·V² = −154480`. A single `%pell_classes(149, -154480)` call takes
+**0.023 s** and returns 12 classes, so class enumeration is fine. The cost is
+downstream, and it is a bignum blowup:
+
+- `D = 149` has a large fundamental unit, `(u₁, v₁) = (25801741449, 2113761020)`.
+- `m = |2D·4a| / gcd(2D, 4a) = 2980`, so the walk runs up to **2982 steps** per
+  class per sign — 12 classes × 2 signs = **24 walks**.
+- Each step does `U := u₁U + D·v₁V`, multiplying magnitude by ~5·10¹⁰, i.e.
+  **~10.7 decimal digits per step**. Measured: `U` has 2143 digits after 200
+  steps; extrapolated to step 2982 it has **~31,945 digits**.
+- `%recover_from_UV` — which calls `linsolve` — runs on those numbers at *every*
+  step of *every* walk.
+
+So the work is ~24 × 2982 symbolic solves on integers averaging tens of
+thousands of digits. The loop bound itself is correct (the comment's periodicity
+argument holds); what is wrong is carrying full-precision `U, V` through it.
+
+**Also: `%pell_classes` is recomputed.** Tracing shows `%pell_classes(149,
+-154480)` called at least 6 times with identical arguments during one solve.
+Cheap here (0.023 s) but pure waste, and it suggests the caller re-enters a
+phase it should have cached.
+
+**Fix (direction, not yet designed):** integrality of the lift depends only on
+`(U, V) mod m` — that is the loop's own stated invariant. So walk the *reduced*
+state `[mod(U,m), mod(V,m)]` to find which step indices `g` yield an integral
+lift, and reconstruct full-precision `U, V` only for the seed actually emitted
+(one per class, not one per step). That keeps every intermediate bounded by `m`
+and drops `%recover_from_UV` from ~2982 calls per walk to ~1. Memoize
+`%pell_classes` while there.
+
+Worth checking whether the old solver's fully-symbolic strategy — return
+`(u₁ + v₁√D)^n` unexpanded and let `diophantine_instantiate_recurrence` expand
+on demand — is the better shape overall, since Section L already exists to
+instantiate closed forms.
+
+**Test to add:** this equation with a wall-clock budget, plus a small-unit
+hyperbolic to pin that the reduction did not change results. Note the suite has
+no large-fundamental-unit case today, which is why this never showed up.
+
 ## Related (already documented separately)
 
 - **Bare-symbol `assoc`-key dynamic-scope hazard** in `%solve_hyperbolic` /
