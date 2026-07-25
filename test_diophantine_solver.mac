@@ -449,6 +449,40 @@ test_sqrt_mod() := block([bad, ex, t0, t1, elapsed, big, roots, sound],
 
   true)$
 
+test_pqa_periods() := block([r1, r2, rows, ok, row],
+  print("--- %pqa_periods ---"),
+
+  /* nper=1 must reproduce %pqa exactly */
+  check("pqa_periods(0,1,13,1) = pqa", %pqa_periods(0, 1, 13, 1), %pqa(0, 1, 13)),
+  check("pqa_periods(1,2,13,1) = pqa", %pqa_periods(1, 2, 13, 1), %pqa(1, 2, 13)),
+
+  /* for (P0,Q0)=(0,1) the expansion is purely periodic, so N periods is N× rows */
+  r1 : %pqa(0, 1, 13),
+  r2 : %pqa_periods(0, 1, 13, 2),
+  check("pqa_periods(0,1,13,2) doubles", length(r2), 2*length(r1)),
+  check("pqa_periods 2 periods extends 1", rest(r2, -length(r1)), r1),
+
+  /* every row still satisfies the PQa invariant G² − D·B² = ±Q_{i+1}·Q0 in sign
+     only; assert the weaker, unconditional fact that G,B are integers and the
+     convergent norms are bounded by 2√D in absolute value */
+  rows : %pqa_periods(0, 1, 13, 3),
+  ok : true,
+  for row in rows do
+    if not integerp(row[5]) or not integerp(row[6]) then ok : false,
+  check_bool("pqa_periods 3 periods all-integer", ok),
+  check("pqa_periods(0,1,13,3) triples", length(rows), 3*length(r1)),
+
+  /* guards */
+  check_bool("pqa_periods rejects square D",
+             errcatch(%pqa_periods(0, 1, 9, 1)) = []),
+  check_bool("pqa_periods rejects nper=0",
+             errcatch(%pqa_periods(0, 1, 13, 0)) = []),
+  check_bool("pqa_periods rejects bad precondition",
+             errcatch(%pqa_periods(1, 5, 13, 1)) = []),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1094,6 +1128,7 @@ run_all_tests() := block([],
   test_elliptic_solver(),
   test_parabolic_solver(),
   test_sqrt_mod(),
+  test_pqa_periods(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

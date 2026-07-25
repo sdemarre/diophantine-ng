@@ -881,6 +881,62 @@ _pell_fundamental(D) := block(
   res
 )$
 
+/* PQa expansion of (P0+√D)/Q0 over `nper` full periods.
+ * Returns rows [i, a_i, P_i, Q_i, G_i, B_i], the same shape as %pqa.
+ * nper=1 reproduces %pqa exactly.
+ *
+ * %pqa stops at the first repeated (P,Q) state at index i. For nper periods,
+ * we generate rows 0..nper*i-1. The loop processes all rows up to (but not
+ * including) index nper*i. See docs/pell-algorithms-jetir2202033.md §6. */
+%pqa_periods(P0, Q0, D, nper) := block(
+  [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, hits, period_index, target],
+  if D <= 0 or %is_perfect_square(D) then
+    error("%pqa_periods: D must be a positive non-square, got ", D),
+  if Q0 = 0 then error("%pqa_periods: Q0 must be nonzero"),
+  if mod(D - P0^2, Q0) # 0 then
+    error("%pqa_periods: require P0^2 ≡ D (mod Q0); P0=", P0, " Q0=", Q0, " D=", D),
+  if not integerp(nper) or nper < 1 then
+    error("%pqa_periods: nper must be a positive integer, got ", nper),
+
+  a0 : %integer_sqrt(D),
+  P : P0,  Q : Q0,
+  G2 : -P0, G1 : Q0,        /* G_{-2}, G_{-1} */
+  B2 : 1,   B1 : 0,         /* B_{-2}, B_{-1} */
+  rows : [],  seen : [],  i : 0,
+  period_index : false,  target : false,
+
+  while target = false or i < target do (
+    /* Detect if (P,Q) repeats; if so, compute target */
+    hits : sublist_indices(seen, lambda([z], is(z = [P, Q]))),
+    if hits # [] then (
+      if period_index = false then (
+        /* First repeat at index i */
+        period_index : i,
+        target : nper*i
+      )
+    ) else (
+      /* Not a repeat; add to seen */
+      seen : endcons([P, Q], seen)
+    ),
+
+    /* Check loop condition at start: exit if we've reached target */
+    if target # false and i >= target then return(rows),
+
+    /* Process the row */
+    a : %pqa_a(P, Q, a0),
+    G : a*G1 + G2,
+    B : a*B1 + B2,
+    rows : endcons([i, a, P, Q, G, B], rows),
+    block([Pn], Pn : a*Q - P,
+      P : Pn,
+      Q : (D - Pn^2) / Q),
+    G2 : G1, G1 : G,
+    B2 : B1, B1 : B,
+    i : i + 1
+  ),
+  rows
+)$
+
 /* Minimal solution of t² − D·u² = −1, or false if none exists.
  * Exists iff the period of √D is odd; the seed is the last convergent of the
  * first period (Q_i = 1 with value −1). We scan one period via %pqa. */
