@@ -523,6 +523,40 @@ test_pell_unit_4() := block([r, D, ok],
   print("")
 )$
 
+test_legendre_homogenize() := block([r, X, Y, lhs_expr, rhs_expr],
+  print("--- %legendre_homogenize ---"),
+
+  /* 149-case: 5x²−13xy+y²−4x−4y−15, D=149. details §5 */
+  r : %legendre_homogenize([5, -13, 1, -4, -4, -15]),
+  check("homogenize 149 n",     r[1], 287719),
+  check("homogenize 149 alpha", r[2], -60),
+  check("homogenize 149 beta",  r[3], -92),
+  check("homogenize 149 sc",    r[4], 149),
+
+  /* d=e=0 shortcut: pure scaling, so do NOT inflate n by D² */
+  check("homogenize case1 (d=e=0)", %legendre_homogenize([1, 0, -2, 0, 0, -1]),
+        [1, 0, 0, 1]),
+  check("homogenize case8 (d=e=0)", %legendre_homogenize([1, 0, -5, 0, 0, -4]),
+        [4, 0, 0, 1]),
+
+  /* the transform is an identity: substituting x=(X+α)/sc, y=(Y+β)/sc into
+     the original equation must give (aX²+bXY+cY²−n)/sc² up to sign */
+  r : %legendre_homogenize([5, -13, 1, -4, -4, -15]),
+  lhs_expr : ratsimp(subst([x = (X + r[2])/r[4], y = (Y + r[3])/r[4]],
+                           5*x^2 - 13*x*y + y^2 - 4*x - 4*y - 15)),
+  rhs_expr : ratsimp((5*X^2 - 13*X*Y + Y^2 - r[1]) / r[4]^2),
+  check("homogenize 149 is an identity", ratsimp(lhs_expr - rhs_expr), 0),
+
+  /* anchor: −3x²+xy+y²+2x−y+1, D=13 */
+  r : %legendre_homogenize([-3, 1, 1, 2, -1, 1]),
+  lhs_expr : ratsimp(subst([x = (X + r[2])/r[4], y = (Y + r[3])/r[4]],
+                           -3*x^2 + x*y + y^2 + 2*x - y + 1)),
+  rhs_expr : ratsimp((-3*X^2 + X*Y + Y^2 - r[1]) / r[4]^2),
+  check("homogenize anchor is an identity", ratsimp(lhs_expr - rhs_expr), 0),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1170,6 +1204,7 @@ run_all_tests() := block([],
   test_sqrt_mod(),
   test_pqa_periods(),
   test_pell_unit_4(),
+  test_legendre_homogenize(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

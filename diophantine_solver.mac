@@ -1001,6 +1001,30 @@ _pell_fundamental(D) := block(
   ))
 )$
 
+/* Legendre transform: D·x = X + α, D·y = Y + β turns the affine equation
+ * a x² + b x y + c y² + d x + e y + f = 0 into the homogeneous
+ * a X² + b X Y + c Y² = n. Returns [n, α, β, sc]; lift back with
+ * x = (X + α)/sc, y = (Y + β)/sc.
+ *
+ * This is the load-bearing change of the rewrite: divisibility-by-D becomes the
+ * modulus, so integrality is decided by ONE congruence per candidate seed
+ * instead of once per orbit step. docs/alpertron-methods.md §6.1.
+ *
+ * When d = e = 0 the transform is pure scaling and would inflate n by D², so
+ * shortcut to [−f, 0, 0, 1]. n = 0 is degenerate-FINITE, not an error: with Δ
+ * non-square, aX²+bXY+cY² = 0 forces X = Y = 0. Straight-line code, no early
+ * exit needed. */
+%legendre_homogenize(coeffs) := block([a, b, c, d, e, f, D],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  D : b^2 - 4*a*c,
+  if d = 0 and e = 0 then [-f, 0, 0, 1]
+  else [ -D*(a*e^2 - b*e*d + c*d^2 + f*D),
+         2*c*d - b*e,
+         2*a*e - b*d,
+         D ]
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
