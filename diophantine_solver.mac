@@ -1349,6 +1349,123 @@ _pell_fundamental(D) := block(
         "; a=", a, " b=", b, " c=", c)
 ))$
 
+/* The Legendre/congruence hyperbolic solver: Δ > 0 and non-square.
+ *
+ * Five stages (spec §1):
+ *   1. %legendre_homogenize   D·x = X+α, D·y = Y+β  ⇒  aX²+bXY+cY² = n
+ *   2. %form_square_scales    per g with g²|n, solve n/g² primitively
+ *   3. %form_class_roots      roots of a·T²+b·T+c ≡ 0 (mod |n'|)
+ *   4. %form_norm1_seeds      X = T·Y − n'·k  ⇒  P·Y²+Q·Yk+R·k² = 1
+ *   5. %form_automorph        the (t,u) of t²−Du²=4 → matrix + shift
+ *
+ * The load-bearing change: integrality of the lift is decided by a CONGRUENCE,
+ * once per candidate seed — 8 times for the 149-case — rather than once per
+ * orbit step (24 walks × 2982 steps in the old path, details §8).
+ *
+ * Canonicalising each surviving point before dedup makes orbit-equal points
+ * literally equal, so dedup is `member`, not a bounded bidirectional walk.
+ *
+ * EARLY EXIT: exactly one — the top-level `return` for the no-solution case.
+ * A `return` at the top level of a `block` does exit the block, which is what
+ * that line relies on; a `return` inside any of the `for` loops below would
+ * exit only the loop, so none is used there. Every loop must run to completion
+ * anyway (all scales, all roots, all seeds contribute), so there is nothing to
+ * cut short. The only other early exits are inside the helpers, where they are
+ * catch/throw.
+ *
+ * NAMING: the lift divisor is `sc`, not `s`, because `s` is the automorph
+ * parameter and both appear here. The class accumulator is `classes_out` and
+ * the automorph parts are `Pm`/`sh`: `classes`, `seed`, `shift`,
+ * `recurrence_matrix` and `method` are assoc keys read as bare symbols, and
+ * block locals are dynamically scoped, so a local of the same name would
+ * poison every caller's lookup. */
+%solve_hyperbolic_legendre(coeffs, vars) := block(
+  [a, b, c, d, e, f, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
+   raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  D : b^2 - 4*a*c,
+
+  /* stage 5 first: the automorph does not depend on the seeds, and its ladder
+     is the most likely thing to fail loudly */
+  aut  : %form_automorph(a, b, c, d, e, D, %automorph_kbound),
+  Pm   : aut[1],  sh : aut[2],  kpow : aut[3],
+  r    : Pm[1][1],
+  s    : if a # 0 then Pm[2][1]/a else -Pm[1][2]/c,
+
+  hom : %legendre_homogenize(coeffs),
+  n : hom[1],  al : hom[2],  be : hom[3],  sc : hom[4],
+
+  raw : [],
+
+  if n = 0 then (
+    /* degenerate-FINITE, not broken: with Δ non-square, aX²+bXY+cY²=0 forces
+       X=Y=0, so there is exactly one candidate. */
+    xv : al/sc,  yv : be/sc,
+    if integerp(xv) and integerp(yv) then raw : [[xv, yv]]
+  ) else (
+    scales : %form_square_scales(n),
+    for g in scales do block([npr, rts, tt, p],
+      npr : n/g^2,
+      /* T-reduction ladder (spec §3). The unimodular rung changes basis, so its
+         seeds are mapped back through the substitution before lifting. */
+      if gcd(gcd(a, b), npr) = 1 then (
+        rts : %form_class_roots(a, b, c, abs(npr)),
+        for tt in rts do
+          for p in %form_norm1_seeds(a, b, c, npr, tt, D) do
+            raw : endcons([g*p[1], g*p[2]], raw)
+      ) elseif gcd(gcd(b, c), npr) = 1 then (
+        /* dual rung: solve with (c,b,a) and swap the coordinates back */
+        rts : %form_class_roots(c, b, a, abs(npr)),
+        for tt in rts do
+          for p in %form_norm1_seeds(c, b, a, npr, tt, D) do
+            raw : endcons([g*p[2], g*p[1]], raw)
+      ) else block([sub, i2, j2, m2, q2, a2, b2, c2],
+        sub : %form_unimodular_sub(a, b, c, npr),
+        i2 : sub[1], j2 : sub[2], m2 : sub[3], q2 : sub[4],
+        a2 : sub[5], b2 : sub[6], c2 : sub[7],
+        rts : %form_class_roots(a2, b2, c2, abs(npr)),
+        for tt in rts do
+          for p in %form_norm1_seeds(a2, b2, c2, npr, tt, D) do
+            raw : endcons([g*(i2*p[1] + j2*p[2]),
+                           g*(m2*p[1] + q2*p[2])], raw)
+      )
+    ),
+    /* THE integrality gate — one congruence test per candidate seed */
+    block([lifted, p],
+      lifted : [],
+      for p in raw do (
+        xv : (p[1] + al)/sc,
+        yv : (p[2] + be)/sc,
+        if integerp(xv) and integerp(yv) then lifted : endcons([xv, yv], lifted)
+      ),
+      raw : lifted)
+  ),
+
+  /* canonicalise, then dedupe by exact equality */
+  uniq : [],
+  for pt in raw do block([cn],
+    cn : %canonical_seed(pt, Pm, sh),
+    if not member(cn, uniq) then uniq : endcons(cn, uniq)),
+  reps : uniq,
+
+  if reps = [] then
+    return([ infinite_p = false, solutions = [], method = "legendre_congruence" ]),
+
+  classes_out : [],
+  for cc in reps do
+    classes_out : endcons([ seed = cc,
+                            recurrence_matrix = Pm,
+                            shift = sh ],
+                          classes_out),
+
+  [ infinite_p = true,
+    automorph = [r, s],
+    automorph_power = kpow,
+    classes = classes_out,
+    method = "legendre_congruence" ]
+)$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],

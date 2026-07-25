@@ -1515,6 +1515,73 @@ test_form_unimodular_sub() := block([r, i, j, m, q, a2, b2, c2, lhs_e, rhs_e],
   print("")
 )$
 
+test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
+  print("--- %solve_hyperbolic_legendre ---"),
+
+  /* case 1: x²−2y²−1 */
+  res : %solve_hyperbolic_legendre([1, 0, -2, 0, 0, -1], [x, y]),
+  check("legendre case1 infinite", assoc(infinite_p, res), true),
+  check("legendre case1 method", assoc(method, res), "legendre_congruence"),
+  check("legendre case1 automorph", assoc(automorph, res), [3, 2]),
+  check("legendre case1 automorph_power", assoc(automorph_power, res), 1),
+  cls : assoc(classes, res),
+  ok : true,
+  for cc in cls do (
+    sd : assoc(seed, cc),
+    if sd[1]^2 - 2*sd[2]^2 - 1 # 0 then ok : false),
+  check_bool("legendre case1 seeds satisfy F=0", ok),
+
+  /* case 2: 4 → 2 classes (details §6) */
+  res : %solve_hyperbolic_legendre([1, 0, -3, 0, 0, -1], [x, y]),
+  check("legendre case2 classes", length(assoc(classes, res)), 2),
+  ok : true,
+  for cc in assoc(classes, res) do (
+    sd : assoc(seed, cc),
+    if sd[1]^2 - 3*sd[2]^2 - 1 # 0 then ok : false),
+  check_bool("legendre case2 seeds satisfy F=0", ok),
+
+  /* anchor: 6 → 1 class, seed [1,0] (details §1, §6) */
+  res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
+  check("legendre anchor classes", length(assoc(classes, res)), 1),
+  check("legendre anchor seed", assoc(seed, assoc(classes, res)[1]), [1, 0]),
+  check("legendre anchor matrix",
+        assoc(recurrence_matrix, assoc(classes, res)[1]), [[-4, 3], [9, -7]]),
+  check("legendre anchor shift",
+        assoc(shift, assoc(classes, res)[1]), [1, -1]),
+
+  /* 149-case: 2 orbits, seeds (9,3) and (34,13) (details §2) */
+  res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
+  check("legendre 149 classes", length(assoc(classes, res)), 2),
+  ok : true,
+  for cc in assoc(classes, res) do (
+    sd : assoc(seed, cc),
+    if 5*sd[1]^2 - 13*sd[1]*sd[2] + sd[2]^2 - 4*sd[1] - 4*sd[2] - 15 # 0 then
+      ok : false),
+  check_bool("legendre 149 seeds satisfy F=0", ok),
+
+  /* case 8 and case 10 unchanged in count */
+  res : %solve_hyperbolic_legendre([1, 0, -5, 0, 0, -4], [x, y]),
+  check("legendre case8 classes", length(assoc(classes, res)), 6),
+  res : %solve_hyperbolic_legendre([1, 0, -7, 3, -2, -5], [x, y]),
+  check("legendre case10 classes", length(assoc(classes, res)), 2),
+  check("legendre case10 automorph_power", assoc(automorph_power, res), 2),
+
+  /* C2: insoluble stays insoluble, and must NOT claim infinitude */
+  res : %solve_hyperbolic_legendre([3, 5, -7, 2, -3, -11], [x, y]),
+  check("legendre C2 infinite_p false", assoc(infinite_p, res), false),
+  check("legendre C2 no solutions", assoc(solutions, res), []),
+  check("legendre C2 method", assoc(method, res), "legendre_congruence"),
+
+  /* no two classes share an orbit — the property the old count assertion was
+     proxying for */
+  res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
+  cls : assoc(classes, res),
+  check_bool("legendre anchor seeds are orbit-distinct",
+             length(setify(makelist(assoc(seed, cc), cc, cls))) = length(cls)),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1542,6 +1609,7 @@ run_all_tests() := block([],
   test_invert_recurrence(),
   test_canonical_seed(),
   test_form_unimodular_sub(),
+  test_solve_hyperbolic_legendre(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),
