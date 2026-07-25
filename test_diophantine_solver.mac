@@ -657,6 +657,67 @@ test_form_norm1_seeds() := block([prm, sds, ok, sd],
   print("")
 )$
 
+test_form_automorph() := block([r, ok, D, e4],
+  print("--- %form_automorph ---"),
+
+  /* 149-case → Alpertron's PRIMARY recurrence, i.e. the (−r,−s) branch.
+     NOT [[121,−305],[1525,−3844]]/[−140,−1760]: that is Alpertron's "and also"
+     line, built from (121,305), which comes from t<0 and is unreachable by a
+     ladder trying only ±(r,s) from t>0. Both are correct — they are mutual
+     inverses (details §2, §10) — but only one is what this algorithm produces. */
+  r : %form_automorph(5, -13, 1, -4, -4, 149, 4),
+  check("automorph 149 matrix", r[1], [[-3844, 305], [-1525, 121]]),
+  check("automorph 149 shift",  r[2], [-1360, -540]),
+  check("automorph 149 k",      r[3], 1),
+
+  /* anchor, also the negated branch */
+  r : %form_automorph(-3, 1, 1, 2, -1, 13, 4),
+  check("automorph anchor matrix", r[1], [[-4, 3], [9, -7]]),
+  check("automorph anchor shift",  r[2], [1, -1]),
+  check("automorph anchor k",      r[3], 1),
+
+  /* CASE 10 — the regression guard. D=28 ≡ 0 mod 4, so a wrong %pell_unit_4
+     starts the ladder one rung too high and reports k=1 while still emitting
+     the right matrix and shift. details §10 */
+  r : %form_automorph(1, 0, -7, 3, -2, 28, 4),
+  check("automorph case10 matrix", r[1], [[127, 336], [48, 127]]),
+  check("automorph case10 shift",  r[2], [237, 90]),
+  check("automorph case10 k=2 (THE regression guard)", r[3], 2),
+
+  /* zero-shift cases */
+  r : %form_automorph(1, 0, -2, 0, 0, 8, 4),
+  check("automorph case1 matrix", r[1], [[3, 4], [2, 3]]),
+  check("automorph case1 shift",  r[2], [0, 0]),
+  r : %form_automorph(1, 0, -3, 0, 0, 12, 4),
+  check("automorph case2 matrix", r[1], [[2, 3], [1, 2]]),
+  check("automorph case2 shift",  r[2], [0, 0]),
+
+  /* the returned matrix must have determinant 1, and (r,s) must satisfy the
+     automorph identity r² + b·r·s + a·c·s² = 1, across the whole corpus */
+  ok : true,
+  for cf in [[1, 0, -2, 0, 0], [1, 0, -3, 0, 0], [1, 0, -5, 0, 0],
+             [1, 0, -7, 3, -2], [-3, 1, 1, 2, -1], [5, -13, 1, -4, -4],
+             [3, 5, -7, 2, -3]] do
+    block([aa, bb, cc2, m, P, Q, R, S, rr, ss],
+      aa : cf[1], bb : cf[2], cc2 : cf[3],
+      m : %form_automorph(aa, bb, cc2, cf[4], cf[5], bb^2 - 4*aa*cc2, 4)[1],
+      P : m[1][1], Q : m[1][2], R : m[2][1], S : m[2][2],
+      if P*S - Q*R # 1 then ok : false,
+      rr : P,
+      ss : if aa # 0 then R/aa else -Q/cc2,
+      if rr^2 + bb*rr*ss + aa*cc2*ss^2 # 1 then ok : false),
+  check_bool("automorph: det 1 and r²+brs+acs²=1 across the corpus", ok),
+
+  /* ladder exhaustion is a loud error, and case 10 needs more than one rung */
+  check_bool("automorph errors when kbound too small",
+             errcatch(%form_automorph(1, 0, -7, 3, -2, 28, 1)) = []),
+
+  /* the documented default */
+  check("automorph kbound default", %automorph_kbound, 4),
+
+  print("")
+)$
+
 test_hyperbolic_solver() := block([r],
   print("--- Section I: Hyperbolic Solver ---"),
 
@@ -1308,6 +1369,7 @@ run_all_tests() := block([],
   test_form_square_scales(),
   test_form_class_roots(),
   test_form_norm1_seeds(),
+  test_form_automorph(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

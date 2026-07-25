@@ -1165,6 +1165,73 @@ _pell_fundamental(D) := block(
     uniq)
 )$
 
+/* Default ladder bound for %form_automorph. The measured maximum is k = 2 over
+ * 88,040 coefficient tuples (68,040 exhaustive + 20,000 random, zero
+ * exhaustions at kmax=400), so 4 is a 2× margin on a rung that costs one 2×2
+ * multiply plus a divisibility test. The bound is EMPIRICAL, not proved — which
+ * is why exhausting it is a loud error rather than a silent fallback.
+ * Reproduce with verify_automorph_ladder.mac. details §10 */
+%automorph_kbound : 4$
+
+/* Product of two solutions of t² − D·u² = 4, as elements (t+u√D)/2 of norm 1:
+ *   (t1+u1√D)/2 · (t2+u2√D)/2 = ((t1t2+D·u1u2)/2 + (t1u2+t2u1)/2·√D)/2 */
+%automorph_mul(A, B, D) := [ (A[1]*B[1] + D*A[2]*B[2])/2,
+                             (A[1]*B[2] + B[1]*A[2])/2 ]$
+
+/* The affine shift [K,L] for automorph parameters (r,s), or false when it is
+ * not integral. docs/alpertron-methods.md §6.4; verified to reproduce
+ * Alpertron's published output bit-for-bit, including WHICH of the four sign
+ * combinations are integral (details §5).
+ *   den = 4ac − b² = −D, so it is never zero on this path. */
+%form_shift(a, b, c, d, e, r, s) := block([den, P, S, tr2, w, K, L],
+  den : 4*a*c - b^2,
+  P : r,  S : r + b*s,
+  tr2 : P + S - 2,
+  w : b - b*r - 2*a*c*s,
+  K : (c*d*tr2 + e*w) / den,
+  L : (d*w + a*e*tr2) / den + d*s,
+  if integerp(K) and integerp(L) then [K, L] else false
+)$
+
+/* The form automorph as an affine map: 2×2 matrix [[P,Q],[R,S]] plus shift
+ * [K,L], together with the ladder index k that produced it.
+ *
+ * (r,s) comes from the t²−Du²=4 unit via r=(t−bu)/2, s=u, which satisfies
+ * r² + b·r·s + a·c·s² = 1; the matrix is P=r, Q=−c·s, R=a·s, S=r+b·s.
+ *
+ * Ladder: for k = 1,2,… try (rₖ,sₖ) and then (−rₖ,−sₖ); the first integral
+ * shift wins. The negated branch is load-bearing — 3 of the 7 corpus equations
+ * need it (details §10). Note r²+brs+acs²=1 has FOUR solutions per unit (two
+ * roots in r, times ±u); trying only ±(r,s) from t>0 reaches two of them and
+ * deterministically selects Alpertron's primary recurrence over its inverse.
+ * Both are correct. Do not "fix" this by widening the search.
+ *
+ * Uses catch/throw: the first integral rung is the answer and nothing after it
+ * matters, and `return` inside the `for` would exit only the loop. */
+%form_automorph(a, b, c, d, e, D, kbound) := catch(block(
+  [e4, cur, k, r, s, sh],
+  if D <= 0 or %is_perfect_square(D) then
+    error("%form_automorph: D must be a positive non-square, got ", D),
+  if not integerp(kbound) or kbound < 1 then
+    error("%form_automorph: kbound must be a positive integer, got ", kbound),
+  e4 : %pell_unit_4(D),
+  cur : e4,
+  for k : 1 thru kbound do (
+    r : (cur[1] - b*cur[2])/2,  s : cur[2],
+    sh : %form_shift(a, b, c, d, e, r, s),
+    if sh = false then (
+      sh : %form_shift(a, b, c, d, e, -r, -s),
+      if sh # false then (r : -r,  s : -s)
+    ),
+    if sh # false then
+      throw([ [[r, -c*s], [a*s, r + b*s]], sh, k ]),
+    cur : %automorph_mul(cur, e4, D)
+  ),
+  error("%form_automorph: no integral affine shift within kbound = ", kbound,
+        " automorph powers; the shift-integrality ladder is exhausted. ",
+        "a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " D=", D)
+))$
+
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
  * (x1+y1√D)(x2−y2√D) = N·(P+Q√D) with P²−D·Q²=1. */
 %same_class(D, N, x1, y1, x2, y2) := block([P, Q],
