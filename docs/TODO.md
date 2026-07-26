@@ -1118,7 +1118,7 @@ were kept and their comment corrected.
 below is unchanged and remains open. It is now **tracked as item 17**, which
 supersedes that note: the direction is not the `not boundp` patch suggested
 below but allocating the symbol outright with `to_poly_solve`'s
-`new_variable(integer)`, which cannot collide by construction and carries the
+`new_variable('integer)`, which cannot collide by construction and carries the
 integrality declaration the emitted `t`/`n` currently lack.
 
 Also unchanged: the `assoc` reads in `test_diophantine_solver.mac` itself are
@@ -1379,7 +1379,7 @@ Three pieces:
 
    ```maxima
    %param_sym(slot) := block(
-     if not boundp(...cached slot...) then ...cached slot... : new_variable(integer),
+     if not boundp(...cached slot...) then ...cached slot... : new_variable('integer),
      ...cached slot...)$
    ```
 
@@ -1390,6 +1390,23 @@ Three pieces:
 3. **Retire `%free_param`** and its five call sites. An allocated `%z` symbol
    cannot collide with a user's unknown, so the `avoid` membership test becomes
    redundant rather than merely insufficient.
+
+> ⚠️ **Quote the type argument: `new_variable('integer)`, never
+> `new_variable(integer)`.** The Maxima manual makes this explicit ("Generally,
+> the argument to `new_variable` should be quoted"), and it is **item 16's
+> defect, exactly** — a bare symbol used as data in a dynamically scoped
+> language. Measured with `integer : 12` bound in the session:
+>
+> | call | returns | `featurep(·, 'integer)` |
+> |---|---|---|
+> | `new_variable(integer)` | `%g381` | **false** |
+> | `new_variable('integer)` | `%z382` | true |
+>
+> The unquoted form does not error. It silently falls back to type `general`,
+> so the emitted parameter quietly loses the integrality declaration that is
+> half the reason for adopting `new_variable` in the first place. The HOUSE
+> RULE already in `diophantine_solver.mac`'s header covers this — it is the
+> same rule, applied to a Maxima API rather than to our own `assoc` keys.
 
 **How many slots: three, not two.** The obvious reading is one for `t` and one
 for `n`, but the degenerate branches emit **two parameters at once** —
@@ -1442,6 +1459,33 @@ and should be what the docs recommend for that shape. Worth considering a small
 public helper that does the right thing for both shapes, since the asymmetry is
 not something a caller should have to discover.
 
+**That limitation is measured, not documented.** The manual says only that
+`nicedummies` "re-indexes the variables in an expression that were introduced by
+`new_variable`", starting from zero; it says nothing about subscripts. So the
+table above is an observation about the current implementation, not a contract —
+which matters because of the next point.
+
+### Both functions are flagged experimental upstream
+
+The manual carries the same status note on each:
+
+> The function `new_variable` \[resp. `nicedummies`\] is **experimental**; its
+> specifications might change and its functionality might be merged into other
+> Maxima functions.
+
+This is not a reason to avoid them — they are the right tools and there is no
+stable equivalent — but it argues for keeping the blast radius small:
+
+- Call `new_variable` from **one place only**, the memoized accessor. That is
+  already the design above; note it is also the hedge, since a signature change
+  then touches a single function.
+- Do not depend on `nicedummies` internally. It is advice we give the *caller*,
+  so if its behaviour shifts the library is unaffected.
+- Pin the properties actually relied on — freshness, unboundness, and
+  `featurep(sym, 'integer)` — as assertions in our own suite, so an upstream
+  change surfaces as a test failure here rather than as a silently
+  differently-typed parameter in a user's answer.
+
 ### Tests
 
 - A global `n : 7` and `t : 3` bound before a hyperbolic and a linear solve:
@@ -1458,3 +1502,10 @@ not something a caller should have to discover.
   after this it emits an allocated symbol regardless of the unknowns' names.
   Update that expectation rather than preserving it — the guard it tested is
   being retired on purpose.
+- The upstream contract we depend on, asserted directly against
+  `new_variable('integer)` so an experimental-API change fails here first:
+  successive calls differ, the result is unbound, and
+  `featurep(sym, 'integer)` is true. Include the quoting hazard as its own
+  assertion — bind `integer : 12`, then check the accessor still yields a `%z`
+  symbol with the integer feature — since that is the failure the manual warns
+  about and it is silent.
