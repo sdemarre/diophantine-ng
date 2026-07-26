@@ -29,6 +29,32 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > known-wrong answers. **Do not read a green suite as "the hyperbolic solver is
 > correct".**
 
+> **Items 10–15 come from an ad-hoc test-case sweep** (originally collected in
+> `testcases.md`) and were each re-measured against the library before being
+> written here — every reproducer, timing and hot-spot attribution below is
+> observed, not inferred. Two of them are silent wrong answers on the *public*
+> API, so read them alongside item 9: **item 10** (`solve_diophantine` returns
+> `[]` for equations with infinitely many solutions, because the clean-form
+> converter drops a solution shape the solver did produce) and **item 14**
+> (`infinite_p = true` plus a recurrence for an equation whose entire solution
+> set is one point). Items 11–13 are the performance findings; item 11 is the
+> dominant cost in most of the multi-second solves measured, and item 15 is the
+> cheap file-wide idiom fix that several of those same hot loops want.
+
+> **Item 16 is the third silent-wrong-answer item, and the one a caller can
+> trigger by accident.** The library uses bare symbols — `assoc` keys, and the
+> user's own variable names — in a language whose block locals are *dynamically
+> scoped*, so those symbols mean whatever the caller last bound them to. A
+> caller whose parameter happens to be named `e`, solving an equation in
+> `(d, e)`, gets a corrupted recurrence back; the same caller gets `[]` from
+> `diophantine_instantiate_recurrence`. Nothing in the 458-test suite solves an
+> equation whose unknowns are named after the library's internals, which is why
+> this is green. One half of item 16 has a **verified, suite-clean fix already
+> measured** (`subvar` → `arraymake`, 7 sites); the other half is the
+> 37 unquoted `assoc` keys that
+> [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md) asked
+> for and that are, on re-measurement, still every one of them bare.
+
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
 **Where:** `diophantine_solver.mac:955` (`/* TODO extra-period branch */`),
@@ -88,6 +114,30 @@ square / shift variables before factoring) and the `a = 0` layout. Full design
 (SFFT identity `(2kU−g)(2kW+g) = 4k²h−g²`, `C=0` degenerate lines, `a=0`
 linear-in-`x` reduction): [`perfect-square-linear-design.md`](perfect-square-linear-design.md).
 
+**Reproducers** (each confirmed to raise the stated error, all in well under
+0.03 s — these are the *loud* half of the perfect-square gap; the silent half is
+item 10):
+
+| equation | `D` | error raised |
+|---|---|---|
+| `4x²−y²−x+y+1` | 16 | linear terms not yet supported |
+| `x²+10xy−11y²−12x−y−1` | 144 | linear terms not yet supported |
+| `3x²+xy−x` | 1 | linear terms not yet supported |
+| `−2y²−xy−4y+2x−2` | 1 | linear terms not yet supported |
+| `−x²+a·x−2` | 1 | `a=0` not yet supported |
+
+The last row needs its intent stated, because it is easy to misread. `−x²+a·x−2`
+is **not** a one-variable equation with a symbolic parameter: it is a genuine
+two-unknown equation in `(a, x)`, written that way **deliberately, to attack the
+solver's symbol hygiene** — `a` is the name the library uses everywhere for the
+leading coefficient, so an equation whose *unknown* is called `a` will break any
+place the code uses that symbol bare instead of quoting it. It belongs in this
+item because `%auto_vars` orders the variables alphabetically, making `a` the
+first unknown and the `x²` coefficient zero, which is exactly the `a = 0` layout
+this item does not implement. But its *purpose* is **item 16**, and the family it
+comes from (`d²−2e²−1`, `d·e−6`, `seed²+classes²−25`, …) is the adversarial set
+that belongs there. Item 16 records what that family actually found.
+
 ## 3. Single-variable Diophantine equations unsupported (missing feature)
 
 **Where:** `%auto_vars` (`diophantine_solver.mac:152`) hard-errors on anything
@@ -103,6 +153,23 @@ single-variable solver (integer root of a linear/quadratic; divisibility and
 perfect-square-discriminant tests; parametric `0 = 0` case). Full design
 (detection/dispatch, solver cases, one-element `[v = r]` output shape, tests):
 [`single-variable-design.md`](single-variable-design.md).
+
+**Reproducers**, all confirmed to fail with `equation must have exactly 2
+variables` — from both `solve_diophantine` *and* `classify_form`, so there is
+currently no way to even ask the library what shape they are. They are a useful
+acceptance set for the design doc because they cover every case it enumerates:
+
+| equation | shape | expected answer |
+|---|---|---|
+| `2y+12` | linear, one variable | `[y = −6]` |
+| `3p−12` | linear, one variable | `[p = 4]` |
+| `19r−32` | linear, no integer root | `[]` |
+| `(q−3)(q+5)` | quadratic, given factored | `[q = 3], [q = −5]` |
+| `7x²−4x−3` | quadratic, non-square-free roots | `[x = 1]` (the other root, `−3/7`, is not an integer) |
+
+Note the variable is not always `x`/`y`: `%auto_vars` already discovers the
+symbol, so the single-variable path must carry the discovered name through to
+the output rather than assume one.
 
 ## 4. Hand-rolled coefficient algebra where Maxima substitution would do (maintainability)
 
@@ -390,9 +457,14 @@ published output, and the affected-spec-case table:
   [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
 - **Bare-symbol `assoc`-key dynamic-scope hazard** in `%solve_hyperbolic` /
   `%solve_diophantine_full` — see
-  [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md). The
-  newer Section L instantiation functions were checked against this pattern and
-  are safe.
+  [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md).
+  **Now tracked as vector A of item 16**, which re-measures it (38 bare keys, 0
+  quoted, 37 unshadowed) and adds a second, worse vector the doc does not cover.
+  The claim in this bullet that "the newer Section L instantiation functions were
+  checked against this pattern and are safe" **is false as written**: they are
+  safe against *this* pattern, but `diophantine_instantiate_recurrence` returns
+  `[]` under a caller-name collision on the equation's own variables — see item
+  16 vector B.
 
 ## 8. Non-primitive forms get a power of the automorph, inflating the class count — RESOLVED
 
@@ -568,12 +640,33 @@ equations lose a brute-force point, all non-primitive and all with `k > 1`:
 The last two are the worst shape of this defect: a soluble equation reported
 insoluble.
 
+**Fifth reproducer, found later and much larger than the grid ones:**
+
+```
+26x² − 91xy − 26y² − 58x − 59y − 71 = 0     cg = 13,  D = 10985,  D/cg² = 65,  k = 13
+```
+
+It emits **1 class** (seed `[−2,−1]`) where **2** exist. The missing class
+contains `[4611818748, 1224735049]` and
+`[−487959346597421219678, 1837442362285426324051]` — both verified to satisfy
+the equation exactly, and neither reachable from `[−2,−1]` in either direction
+along the emitted recurrence. This one matters more than the grid four for three
+reasons: its content `cg = 13` and ladder power `k = 13` are far outside anything
+the sweep grid can generate; the lost points are astronomically large, so **no
+brute-force oracle will ever find them** and the defect is invisible to every
+box-search test in the suite; and it is a natural-looking equation with small
+coefficients, which is a warning about how ordinary the triggering shape is.
+
 ### Diagnosis, confirmed experimentally
 
 Changing the single literal `2` to `8` in `%form_norm1_seeds`'s
-`%pqa_periods(expansion[1], expansion[2], D, 2)` makes **all four** emit the
-right class count and lose nothing. That is the proof that the defect is seed
-*enumeration depth*, not the automorph, the content reduction, or the lift.
+`%pqa_periods(expansion[1], expansion[2], D, 2)`
+(`diophantine_solver.mac:1216`) makes **all four** grid reproducers emit the
+right class count and lose nothing. Re-run on the fifth reproducer above, the
+same one-character change makes it emit both classes, with
+`[4611818748, 1224735049]` as the second seed. That is the proof that the defect
+is seed *enumeration depth*, not the automorph, the content reduction, or the
+lift — and the fifth reproducer extends the proof from `k ∈ {4,6}` to `k = 13`.
 
 ### Why the suite does not catch it
 
@@ -610,7 +703,7 @@ power), so every sub-orbit of the congruence-invariant subgroup gets a candidate
 That is `k−1` extra 2×2 multiplies per representative and bounded by
 construction, unlike a period count.
 
-**Tests added:** the four equations above are pinned as a characterization test,
+**Tests added:** the four grid equations above are pinned as a characterization test,
 `test_known_class_loss_item9` (`test_diophantine_solver.mac`) — it asserts the
 *current, known-wrong* class count / `infinite_p` / lost-point values, with a
 comment stating what the correct values must become once this item is fixed.
@@ -627,4 +720,523 @@ them regardless of how the cap is written. A grid widened to
 six triples), at the cost of a larger sweep on every future run. The four
 literal reproducers pinned above cover all four for free, so that is the
 better instrument for this specific defect; grid widening is not recommended
-as a substitute.
+as a substitute. The fifth reproducer should be pinned the same way — as a
+class-*count* assertion, since its lost points are far outside any box a
+brute-force oracle can search.
+
+## 10. xy-only degenerate factorization: infinitely many solutions reported as `[]`
+
+**Status: open. Correctness, and the worst kind — a silent wrong answer on the
+default public API, with no error and no warning.**
+
+**Where:** the `M = 0` branch of `_solve_xy_only` (`diophantine_solver.mac:348`)
+and the finite-points filter in `solution_set` (`diophantine_solver.mac:2325`).
+
+**Issue.** `_solve_xy_only` factors `b·xy + d·x + e·y + f = 0` as
+`(b·x+e)(b·y+d) = d·e − b·f = M` and enumerates divisors of `M`. When `M = 0`
+the product vanishes, so the solution set is one or two *lines*
+(`x = −e/b` with `y` free, and/or `y = −d/b` with `x` free) rather than a finite
+point set. The branch handles this correctly and returns
+
+```
+[[fixed_v1 = -3, "v2 is any integer"]]
+```
+
+— but `solution_set`, which is what `solve_diophantine(eqn)` returns by default,
+keeps only entries that are two-element lists of *integers*
+(`diophantine_solver.mac:2325`). The parametric entries match neither test, so
+they are dropped and the caller receives `[]`: **"no solutions" for an equation
+with infinitely many.** The detailed form `solve_diophantine(eqn, true)` does
+carry them, which is how the loss was localised.
+
+### Reproducers
+
+| equation | factors as | correct answer | `solve_diophantine` returns |
+|---|---|---|---|
+| `3xy+9y+4x+12` | `(x+3)(3y+4)` | `[x = −3, y = t]` | `[]` |
+| `7xy+12y+7x+12` | `(y+1)(7x+12)` | `[x = t, y = −1]` | `[]` |
+| `xy+x+y+1` | `(x+1)(y+1)` | `[x = −1, y = t]` **and** `[x = t, y = −1]` | `[]` |
+
+All three are classified `["xy-only", 0]` and return in ~1 ms, so this is purely
+an output-shape defect, not a solver gap. The third is the useful one to test
+with: it is the only one of the three where *both* lines survive the `mod(e,b)`
+/ `mod(d,b)` divisibility guards, so it exercises the two-element case.
+
+### Fix direction
+
+The machinery already exists and is one branch away. `solution_set`'s **linear**
+clause (`diophantine_solver.mac:2338–2341`) already translates exactly these two
+tags into the clean shape:
+
+```maxima
+else if form[1] = fixed_v1 then res : [[v1 = form[2], v2 = tt]]
+else if form[1] = fixed_v2 then res : [[v1 = tt, v2 = form[2]]]
+```
+
+So the fix is to stop routing xy-only unconditionally through the finite-points
+clause, and instead detect the parametric entries and emit `[v1 = k, v2 = t]` /
+`[v1 = t, v2 = k]` with a fresh `%free_param`. Two details to get right: the
+xy-only branch can return **two** lines at once (the `xy+x+y+1` case), each
+needing its own free parameter; and the two lines intersect at
+`(−e/b, −d/b)`, which is then reported twice — decide deliberately whether that
+duplicate is acceptable in the output contract or should be folded.
+
+**While there:** the ad-hoc `[fixed_v1 = k, "v2 is any integer"]` shape, with an
+English sentence as a list element, is the reason this slipped through. The
+linear path's `solution_form` tags carry the same information without the prose.
+Making `_solve_xy_only` emit the linear path's shape would remove the second
+representation entirely, and is probably a smaller change than teaching
+`solution_set` to understand a second one.
+
+**Also check `infinite_p`.** The detailed struct for these equations reports the
+xy-only type with a `solutions` list; whatever field consumers use to decide
+"finite or infinite" must say *infinite* here. Item 14 is the mirror-image bug
+(infinite claimed for a one-point set), and the two should be fixed with one
+consistent rule about what `infinite_p` means.
+
+## 11. `%form_square_scales` is an O(√n) trial loop — the largest single cost in the slow hyperbolic solves
+
+**Status: open. Performance, but severe: measured at up to 110 s in a single
+call, and it is the dominant cost in four of the six slow hyperbolic equations
+profiled. (Of the other two, one is 35% `%form_square_scales` and the other is
+item 12's hot spot instead.)**
+
+**Where:** `%form_square_scales` (`diophantine_solver.mac:1041`).
+
+**Issue.** The function enumerates every `g` with `g² | n` by *trial*:
+
+```maxima
+for g : 1 thru %integer_sqrt(an) do
+  if mod(an, g^2) = 0 then out : endcons(g, out)
+```
+
+That is `√|n|` iterations of a bignum `mod`. The trouble is what `n` is: it is
+not an input coefficient but the **Legendre-transformed constant**
+(`%legendre_homogenize`), which scales roughly like `|f|·D²`. Equations with
+entirely ordinary two-digit coefficients therefore produce `n` in the 10¹¹–10¹²
+range, and the loop runs hundreds of thousands of times to return a list of
+length 1 or 2.
+
+### Measurements
+
+Each row is a real reported case; `scales` is the time inside
+`%form_square_scales` alone, `solve` the whole `solve_diophantine` call:
+
+| equation | `n` | `isqrt(abs(n))` | scales | solve | result |
+|---|---|---|---|---|---|
+| `14y²+90xy−82y+3x²−25x−26` | 2,869,876,920 | 53,571 | **2.6 s** | 2.7 s | no solutions |
+| `−55y²−29xy−60y+24x²−54x+85` | −3,306,962,065 | 57,506 | **2.5 s** | 2.7 s | no solutions |
+| `−48y²−13xy+16y+44x²−28x+20` | −1,207,655,316 | 34,751 | **1.7 s** | 4.9 s | solutions found |
+| `−113y²+15xy−75y+141x²+22x+78` | −367,869,727,353 | 606,522 | **61 s** | ≫ 61 s | returns `[1]` |
+| `150y²−47xy−107y−196x²−18x+78` | −867,443,517,980 | 931,366 | **110 s** | ≫ 110 s | returns 2 scales |
+| `−359y²+135xy−197y+298x²+152x+328` | −68,552,019,679,610 | 8,279,614 | **not measured — did not return** | — | — |
+
+The fourth row is the clearest statement of the problem: **61 seconds of work to
+discover that `n` has no square divisor above 1.** Per-iteration cost is not flat
+either — it grows with the bignum width of `n`, so the lower rows are worse than
+the iteration counts alone predict.
+
+The last row is the reported "very slow (10s of seconds, probably more, only
+test with timeout)" case, and it is the argument for treating this as a
+correctness-adjacent defect rather than a tuning matter: **8.3 million bignum
+`mod`s**, which at the ~10 k/s rate the 110 s row implies is on the order of
+15 minutes *inside a single helper call*, before the solve proper begins. Its
+coefficients are two- and three-digit. Nothing about the input suggests the
+answer should take that long, and `ifactors(68552019679610)` is instant.
+
+### Fix direction
+
+Square divisors follow the factorization, exactly like item 5's `_all_divisors`
+row: factor `n` once with `ifactors`, halve each exponent, and take the
+divisors of the resulting radical-free part. For `n ≈ 10¹²` that is a
+sub-millisecond factorization plus a handful of multiplications, against
+10⁶ bignum `mod`s. This is the same "we are sitting on a full CAS and should not
+be hand-rolling what it already does" principle as items 4 and 5, but unlike
+those it is not a maintainability nicety — it is worth two orders of magnitude
+on real inputs.
+
+Guard the factorization cost honestly: `n` is bounded by the input coefficients,
+so `ifactors` is fine here, but the function should not silently become the
+bottleneck for a pathological semiprime `n`. Worth measuring before assuming.
+
+**Test to add:** the 61 s and 110 s equations above with a wall-clock budget.
+The suite currently has no hyperbolic case whose transformed `n` exceeds 10⁹, so
+nothing today would notice this regressing back.
+
+**On oracles for these equations:** their seeds run to tens and hundreds of
+digits, so a brute-force box search cannot verify the answers — the usual
+differential/coverage instrument does not apply. Alpertron's solver output is the
+practical oracle for this group, and expected values should be captured from it
+and pinned as literals rather than recomputed. The same constraint governs item
+9's fifth reproducer.
+
+## 12. `%form_norm1_seeds` is called once per class root, and the root count is unbounded
+
+**Status: open. Performance. The second hot spot, distinct from item 11 and not
+fixed by it.**
+
+**Where:** `%form_norm1_seeds` (`diophantine_solver.mac:1200`), called from the
+per-root loops in `%solve_hyperbolic_legendre` (`diophantine_solver.mac:1642`,
+`1648`, `1656` — one per T-reduction rung).
+
+**Issue.** The Legendre path's cost is `#scales × #roots` calls to
+`%form_norm1_seeds`, each of which runs **two** two-period PQa expansions. Item
+11 attacks `#scales`; this item is about the product being large even when `n`
+is small and `%form_square_scales` is instant.
+
+### Measurement
+
+`x² − 1621y² − 900900` — the reported "10 seconds to solve, can we improve
+this?" case. Here `n = 900900` is small, so item 11 does not apply:
+
+| stage | count | time |
+|---|---|---|
+| `%form_square_scales` | 8 scales | 0.047 s |
+| `%form_class_roots` | 216 roots | 0.027 s |
+| `%form_norm1_seeds` | 216 calls → 896 seeds | **11.4 s** |
+| whole solve | | 13.6 s |
+
+So 84% of the solve is in `%form_norm1_seeds`, at ~53 ms per call, and the call
+count is driven by the number of congruence roots — which is multiplicative over
+the prime factorization of `n` and so grows fast with the number of distinct
+primes. `900900 = 2²·3²·5²·7·11·13` is a deliberately smooth number, which is
+precisely why it produces 216 roots.
+
+**The other multiplier is the scale count.** `9y²+42y−425x²+5100x−15226` gives
+`n = −5,852,250,000 = −(2⁴·3⁴·5⁶·17²)` — square-rich rather than merely smooth —
+and `%form_square_scales` returns **72** scales, each of which then drives its own
+root enumeration and its own batch of `%form_norm1_seeds` calls. Total solve
+1.8 s, of which 0.5 s is item 11's scan and the rest is this product. It is the
+cleanest demonstration that the two items multiply: fixing item 11 makes the
+scale *list* cheap to compute but does not make it shorter, and 72 scales is a
+72× multiplier on everything downstream.
+
+### Fix direction
+
+Three angles, in increasing order of ambition:
+
+1. **Cheap pre-filter.** Most of the 896 emitted seeds are discarded by the lift
+   gate (`diophantine_solver.mac:1664`). If the `X ≡ α, Y ≡ β (mod sc)`
+   congruence can be pushed *into* the root loop — testing `T` against `sc`
+   before running PQa — most calls never happen. Check whether the condition is
+   expressible on `T` alone; if it is, this is the whole fix.
+2. **Share the PQa expansion.** All 216 calls for a given scale run PQa on
+   `(Q, 2R)` and `(−Q, −2R)` derived from the *same* `D`. The expansion of `√D`
+   is shared; only `Q0`/`P0` differ. Whether the per-row work can be hoisted out
+   of the loop needs checking against `%pqa_periods`' interface.
+3. **Reconsider the two-period depth.** Item 9's fix will likely *raise* the work
+   per call (its structural fix pushes `k−1` extra representatives per class), so
+   these two items interact: **do item 9's fix and this measurement together**,
+   or item 9 will land as a performance regression on exactly these inputs.
+
+Note the interaction with item 9 is the important part of this entry. Deepening
+the PQa scan from 2 periods to 8 — item 9's rejected symptom fix — would
+multiply the 11.4 s above by roughly 4, which is an independent reason not to
+ship that as the answer.
+
+## 13. Elliptic solver scans every integer `x` in range, so cost grows with `√|f|`
+
+**Status: open. Performance, and arguably by design — recorded so the cost is a
+known quantity rather than a surprise.**
+
+**Where:** the `for x_val : x_min thru x_max` loop in `%solve_elliptic`
+(`diophantine_solver.mac:509`).
+
+**Issue.** The elliptic path derives exact bounds on `x` from the discriminant
+parabola and then tests every integer in between. The bound is correct and tight,
+but its *width* is `Θ(√(|f|/|Δ|))`, so a large constant term costs proportionally,
+regardless of how few solutions there are.
+
+**Measured:** `11y² + 18xy + 73x² − 4512273113 = 0` scans `x ∈ [−8292, 8292]` —
+about 16,600 iterations — and takes **2.5 s** to return its two solutions
+`[±7299, ∓15580]`. By contrast `−27y²−98xy+73y−89x²−65x+96` (a dense elliptic
+with many solutions but a small constant term) solves in **0.12 s**: the cost
+tracks `|f|`, not the answer size.
+
+**Both belong in the suite regardless of whether this item is ever fixed** — the
+elliptic path has no large-`|f|` case today, and `−27y²−98xy+73y−89x²−65x+96` is
+a good positive test in its own right: many solutions, dense coefficients,
+solved correctly and fast. Pin the first with a wall-clock budget and the second
+on its solution list.
+
+**Fix direction.** This is the algorithm Alpertron uses too, so the scan is not
+wrong — but Alpertron runs it compiled, and we run it in interpreted Maxima at
+roughly 7,000 candidates/second. Two options, and they are not exclusive:
+
+- **Cheapen the inner test.** Each iteration rebuilds `Δ_y` from the six
+  coefficients and applies the quadratic formula by hand — this is one of item
+  4's listed sites. A cheaper rejection (e.g. a modular pre-test on `Δ_y` being
+  a square mod a small fixed modulus, before the exact `%is_perfect_square`)
+  would skip most candidates in a fraction of the work. This is the pragmatic
+  fix and it composes with item 4's cleanup rather than fighting it.
+- **Replace the scan.** For `Δ < 0` the equation is a representation problem for
+  a positive/negative definite binary quadratic form, which is solvable by
+  factoring `f` and descending through form-class representatives (Cornacchia)
+  — cost following the factorization of `f` rather than its square root. That is
+  a real project, not a tweak, and should not be started without a design doc.
+
+Also note `%solve_elliptic`'s float-widened bounds (`diophantine_solver.mac:505`)
+are item 5's other flagged correctness-adjacent site; if this loop is touched,
+fix the bounds to exact arithmetic at the same time.
+
+## 14. A one-point solution set is reported as infinite, with a meaningless recurrence
+
+**Status: open. Correctness of the `infinite_p` classification, plus an output
+-shape defect. Low severity — the emitted set is not *wrong*, just mislabelled —
+but it is the mirror image of item 10 and the two want one consistent rule.**
+
+**Where:** the `n = 0` branch of `%solve_hyperbolic_legendre`
+(`diophantine_solver.mac:1624`), which produces the single candidate `[0,0]` and
+then falls through to the unconditional `infinite_p = true` return at
+`diophantine_solver.mac:1689`.
+
+**Issue.** `x² − 1621y² = 0` has exactly one integer solution, `(0, 0)`: 1621 is
+a non-square, so `x = ±y√1621` forces `y = 0`. The solver returns
+
+```
+infinite_p = true
+classes = [[seed = [0,0], recurrence_matrix = [[6298101812…, 2535719348…], …],
+            shift = [0,0]]]
+```
+
+The recurrence is a genuine automorph of the form, and iterating it from `[0,0]`
+with a zero shift returns `[0,0]` forever — so the *generated set* is correct. But
+`infinite_p = true` is a false statement about the equation, and the emitted
+78-digit matrix is pure noise: it describes an orbit with one element. A caller
+that trusts `infinite_p` to decide "enumerate or parametrise" is misled, and a
+caller that pretty-prints the result gets two screens of digits describing the
+point `(0,0)`.
+
+The general condition is exactly the branch's own precondition: `n = 0` means the
+homogeneous form is anisotropic over `ℚ`, so `X = Y = 0` is forced and the lift
+admits at most the one point. That is a **finite** answer by construction.
+
+**Fix.** In the `n = 0` branch, return the finite shape directly — `infinite_p =
+false` with `solutions = [[xv, yv]]` (or `[]` when the lift is non-integral)
+— rather than falling through to the class/recurrence machinery. The branch
+already computes `xv`, `yv` and already tests their integrality, so this is a
+matter of returning at the right place, not new logic.
+
+Two things to decide while there, because they are the same question item 10
+raises from the other side:
+
+- **What does `infinite_p` mean?** Today it is set by which code path produced
+  the answer, not by a property of the answer. A shift of `[0,0]` with a seed
+  fixed by the automorph is detectably finite; so is item 10's parametric line,
+  which is detectably infinite. One predicate over the emitted solution
+  description would settle both.
+- **Should a degenerate recurrence ever be emitted?** Even outside `n = 0`, a
+  class whose seed is a fixed point of `(Pm, sh)` contributes one point and
+  should probably be reported as such. Worth a guard.
+
+## 15. Repeated `endcons` is quadratic — build with `cons` and reverse
+
+**Status: open. Performance and idiom, file-wide. Cheap to fix, and interacts
+with items 11–13: several of the hot loops profiled above accumulate this way.**
+
+**Where:** 60 call sites in `diophantine_solver.mac` against 4 uses of `cons`,
+plus 13 in `test_diophantine_solver.mac`.
+
+**Issue.** `endcons(x, l)` appends to the end of a list, which in Lisp means
+copying the whole spine: it is `O(length(l))` per call, so accumulating `k`
+elements one `endcons` at a time is `O(k²)` and allocates `O(k²)` cons cells.
+The idiomatic Lisp construction is to `cons` onto the front — `O(1)` — and
+`reverse` once at the end, which is `O(k)` total. Maxima's `endcons` is the same
+operation with the same cost.
+
+The library uses `endcons` as its default accumulator essentially everywhere,
+including inside the loops that items 11–13 identify as hot:
+`%form_square_scales` (`:1046`), the raw-seed accumulation and the lift gate in
+`%solve_hyperbolic_legendre` (`:1643`, `:1649`, `:1657`, `:1667`), the CRT
+recombination in `%form_class_roots` (`:1147`), the root lift in
+`%form_class_roots_pp` (`:1098`, `:1114`), and the class/dedup loops at
+`:1676`/`:1684`.
+
+**Magnitude, honestly stated.** For lists of a few dozen elements this is
+irrelevant, and most sites here are exactly that. It matters where `k` gets
+large, and the profiling above shows those places exist: `%form_class_roots`
+recombines to **216** roots on `x²−1621y²−900900` and `%form_norm1_seeds` feeds
+**896** raw seeds into the lift gate — both quadratic in the current shape. This
+item is therefore worth doing as a *sweep* (the pattern is mechanical and
+uniform), with the loops named above done first because they are the ones on the
+measured hot path.
+
+**Fix.** Mechanical: `acc : endcons(x, acc)` → `acc : cons(x, acc)` in the loop,
+then `reverse(acc)` at the point of return. Two cautions:
+
+- **Order is observable.** Several of these lists feed `sort(...)` or a
+  `member`-based dedup and so are order-insensitive, but not all — the class list
+  at `:1684` and the seed list at `:1667` reach the user in emitted order. Add
+  the `reverse`; do not assume the order does not matter.
+- **Behaviour-preserving refactor**, same discipline as items 4 and 5: run
+  against `test_diophantine_solver.mac` and expect zero output changes. A
+  conversion that changes output means an order dependency the code did not
+  document — report it rather than absorbing it.
+
+A `%push`/`%collect` helper pair, or simply a comment in the file header
+establishing `cons`+`reverse` as the house style, would stop the pattern
+reappearing; 60 existing sites suggest it was never a deliberate choice.
+
+## 16. Symbol hygiene: the library is not robust against the caller's names
+
+**Status: open. Correctness, silent. Two distinct vectors, one of them newly
+found and verified with a working fix; supersedes and absorbs
+[`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md), which
+covers only the first vector.**
+
+**The root cause is one fact about Maxima**, and it is worth quoting `? block`
+directly because it is also the fix:
+
+> If these variables are already bound `block` saves the current values of the
+> variables … upon entry to the block, then **unbinds the variables so that they
+> evaluate to themselves**; … If a variable is non-local in a block, its value is
+> the value most recently assigned by an enclosing block, if any, otherwise, it
+> is the value of the variable in the global environment. This policy may
+> coincide with the usual understanding of **"dynamic scope"**.
+
+So a symbol this library uses *bare* — an `assoc` key, an emitted variable name,
+a tag — does not mean itself. It means whatever the caller, or any function up
+the stack, or the global environment last bound it to. Declaring the symbol in
+the enclosing `block([...])` list makes it self-evaluating and immune; that is
+the "simple way" and it costs one identifier per site.
+
+### Vector A — bare `assoc` keys (already documented, still entirely undone)
+
+Fully described in
+[`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md),
+including a crash reproducer. **Re-measured now: the file has 38 `assoc` reads
+with a bare key and 0 with a quoted key — the recommended fix has not been
+applied anywhere.** Of the 38, exactly one is shadowed by a declaration in its
+enclosing `block([...])` list; the other **37** are exposed, spread across
+`%solve_hyperbolic` (`:1985`, `:1986`), `%solve_diophantine_full` (`:2238`–
+`:2268`), `solution_set` (`:2314`–`:2457`) and `print_solutions` /
+the instantiation helpers (`:2511`–`:2570`).
+
+Re-locate with the grep from that doc; the line numbers above will drift.
+
+### Vector B — the caller's binding leaks into the *emitted* recurrence (NEW)
+
+This one is not in the old doc and is worse, because it corrupts the answer
+rather than crashing.
+
+`solution_set`'s hyperbolic branch builds the subscripted names with `subvar`:
+
+```maxima
+xn  : subvar(v1, idx),   yn  : subvar(v2, idx),        /* :2383 */
+xn1 : subvar(v1, idx+1), yn1 : subvar(v2, idx+1),      /* :2384 */
+```
+
+`v1`/`v2` hold the *user's* variable symbols. **`subvar` evaluates that symbol's
+value**, so if the caller has anything bound to a name the user's equation uses,
+that value is spliced into the emitted recurrence.
+
+**Reproducer.** A caller whose own parameter happens to be named `e` — no
+globals, no unusual setup:
+
+```maxima
+bad(label, e) := print(label, solve_diophantine(e))$
+bad("", d^2 - 2*e^2 - 1)$
+```
+
+returns
+
+```
+recurrence = [d[n+1] = 4*(-(2*e^2)+d^2-1)[n] + 3*d[n],
+              (-(2*e^2)+d^2-1)[n+1] = 3*(-(2*e^2)+d^2-1)[n] + 2*d[n]],
+seeds      = [[d = -1, e = 0], [d = 1, e = 0]]
+```
+
+— the whole equation substituted where the variable `e` belongs. Note the
+**seeds are still correct**: they are built as a list literal
+(`[v1 = sd[1], v2 = sd[2]]`, `:2390`), which does not re-evaluate. So the result
+is *partially* corrupted, which is the hardest kind to notice.
+
+`diophantine_instantiate_recurrence` fails the same way and worse — under the
+same caller it returns **`[]`**, silently, for a solution set it had just
+produced correctly.
+
+**Scope of the vector.** Measured per solver path, with a caller binding on `e`
+and the equation written in `(d, e)`:
+
+| path | equation | under caller-bound `e` |
+|---|---|---|
+| linear | `3d+5e−1` | correct |
+| xy-only | `d·e−6` | correct |
+| elliptic | `d²+e²−25` | correct |
+| parabolic | `d²+2de+e²+d−e−2` | correct |
+| hyperbolic (infinite) | `d²−2e²−1` | **corrupted recurrence** |
+| hyperbolic (finite seeds) | `d²−2e²−7` | **corrupted recurrence** |
+| `diophantine_instantiate_recurrence` | — | **returns `[]`** |
+
+The four correct rows are correct for the same reason the seeds are: they emit
+list literals only. Every failure traces to a `subvar` call. There are **7**:
+`:2383`, `:2384`, `:2520`, `:2587`, `:2608`, `:2610`, `:2672`.
+
+**Verified fix.** `arraymake(v, [idx])` builds the same subscripted expression
+**without** re-evaluating the symbol. Measured side by side with `e` bound to an
+expression:
+
+| construction | `e` unbound | `e` bound to an expression |
+|---|---|---|
+| `subvar(v2, idx)` | `e[n]` | `(-(2*e0^2)+d^2-1)[n]` ← capture |
+| `arraymake(v2, [idx])` | `e[n]` | `e[n]` |
+| `funmake(v2, [idx])` | `e(n)` | `e(n)` (safe, but wrong shape) |
+| `[v2 = 1]` literal | `[e = 1]` | `[e = 1]` |
+
+Replacing all 7 `subvar(v, i)` with `arraymake(v, [i])` fixes every row of the
+table above — the corrupted recurrences come out right and
+`diophantine_instantiate_recurrence` returns its four points — and the suite is
+unchanged at **458 passed, 0 failed**, identical to the unpatched baseline. This
+is a mechanical, behaviour-preserving substitution and is the natural first
+thing to land from this item.
+
+### Related weakness: `%free_param` checks names, not bindings
+
+`%free_param(avoid, want)` (`diophantine_solver.mac`, just above `solution_set`)
+picks the first of `want, want1, want2` that is not in `avoid`, then falls back
+to `gensym()`. `avoid` is the variable list, so it correctly renames the index
+when the user's own unknown is called `n` or `t` — verified: `n²−2t²−1` emits
+`n[n1+1] = 4·t[n1] + 3·n[n1]`, and `3t+5n−1` parametrises in `t1`. That guard
+works and should be kept.
+
+What it does **not** check is whether the chosen symbol is *bound*. With a global
+`n : 7` in the session, `%free_param` still returns `n`, and the user receives a
+recurrence in an index symbol that their own session will evaluate to 7 the
+moment they touch it. No corruption was observed inside the solver for this case,
+so it is a lower-severity hazard than vector B — but the predicate wants a
+`not boundp`-style test alongside the `member` test.
+
+### Fix direction
+
+Three pieces, in the order they are worth doing:
+
+1. **`subvar` → `arraymake` at the 7 sites.** Verified above; do this first, it
+   is the one that silently corrupts answers.
+2. **Declare or quote the 37 bare `assoc` keys.** Either mechanism works —
+   `block([classes, seed, ...])` per the `? block` semantics quoted above, or
+   `assoc('classes, …)`. Quoting is more local and does not lengthen local lists
+   that are already long; block-declaration is what `solution_set`'s hyperbolic
+   branch already does and is the better model where the same key is read several
+   times in one function. Pick one and apply it uniformly rather than mixing.
+3. **Establish the convention in the file header**, so this does not regrow: any
+   symbol used as data (assoc key, emitted name, tag) is quoted or declared, and
+   any expression built from a user symbol uses a non-evaluating constructor.
+   Vector B existed because `subvar` looks like a constructor and is not.
+
+### Tests to add
+
+The adversarial equations are the test. Currently **nothing** in the suite solves
+an equation whose unknowns are named after the library's own internals — which is
+why 458 tests pass over a defect that a two-line caller exposes. Add:
+
+- The solver's whole classification spectrum written in `(d, e)` and in
+  `(a, b)`, asserted equal to the `(x, y)` answers modulo variable renaming.
+  These already all pass with a clean caller, so they pin vector B's fix rather
+  than finding new bugs.
+- The `bad(label, e)` caller above, which fails today on the two hyperbolic rows
+  and on `diophantine_instantiate_recurrence`.
+- A global-binding variant: `classes : [1,2,3]$` before a hyperbolic solve, per
+  the reproducer in the old doc, which pins vector A.
+- `−x²+a·x−2` and `seed²+classes²−25` as the "unknown named after an internal"
+  cases. The first currently errors for an unrelated reason (item 2's `a=0` gap),
+  so it can only be pinned once that lands — note it there.
