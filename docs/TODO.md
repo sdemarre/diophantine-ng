@@ -357,3 +357,71 @@ published output, and the affected-spec-case table:
   [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md). The
   newer Section L instantiation functions were checked against this pattern and
   are safe.
+
+## 8. Non-primitive forms get a power of the automorph, inflating the class count
+
+**Status: open. Verified, with a reproducer. Not a regression — these inputs used
+to error out entirely (item 7's C3), so this is incomplete new coverage rather
+than a step back.**
+
+`%solve_hyperbolic_legendre` divides the homogenized form through by its content
+`cg = gcd(a,b,c)` (added to fix the `%form_unimodular_sub` exhaustion error), but
+still takes the automorph from `%pell_unit_4(D)` rather than
+`%pell_unit_4(D/cg²)`.
+
+Scaling a form does not change its automorphism group, but it does change the
+group's *parametrisation*: the matrix built from `(t,u)` with `t²−Du²=4` equals
+the one built from `(t, cg·u)` with `t²−(D/cg²)u'²=4`. So anchoring on the
+original `D` reaches only the elements whose `u'` is divisible by `cg`. Whenever
+the fundamental solution of `t²−(D/cg²)u²=4` has `cg ∤ u`, the emitted recurrence
+is a proper **power** of the form's fundamental automorph.
+
+That is exactly item 7's defect — walking a proper subgroup and emitting
+redundant classes — recurring for non-primitive forms. It is also the **fourth**
+occurrence in this codebase of the same `D`-versus-scaled-`D` slip (after
+`alpertron-methods.md` §8's `C = −D/4`, `%pell_unit_4`'s `D ≡ 0 mod 4` branch,
+and the `t²−Du²=1`-vs-`=4` unit itself). Treat it as this project's signature
+failure mode.
+
+### Reproducer
+
+`−2x² − 2xy + 2y² + 2 = 0` (`cg = 2`, `D = 20`, `D/cg² = 5`) emits **6 classes**
+where 2 suffice:
+
+```
+%pell_unit_4(20) = [18,4]   ->  emitted Pm = [[5,-3],[-3,2]]
+%pell_unit_4(5)  = [3,1]    ->  M' = [[2,-1],[-1,1]],  M'^2 = Pm
+```
+
+`M'` is an integral automorph of the form, and it collapses four of the six
+emitted seeds: `[1,1]→[1,0]`, `[-1,-1]→[-1,0]`, `[1,0]→[2,-1]`, `[-1,0]→[-2,1]`.
+`−4x² − 4xy + 2y² − 2 = 0` emits 4 classes where 2 suffice, the same way.
+
+Measured over the 576-equation sweep grid: of the 48 non-primitive equations,
+**24** admit a strictly smaller integral affine automorph and **4** demonstrably
+emit orbit-duplicate classes.
+
+### Why no test catches it
+
+No solutions are lost — a subgroup over-classes, it never under-covers — so
+`test_hyperbolic_sweep` (which asserts brute-force coverage) stays green. The
+`legendre classes are pairwise orbit-distinct` check tests each class against its
+*own* emitted `Pm`, which is precisely the too-large matrix, and all five of its
+equations are primitive anyway.
+
+This is the same blind spot item 7 records: **a count assertion cannot tell
+correct from consistently wrong.**
+
+### Fix direction
+
+Base the ladder on `%pell_unit_4(D/cg²)` with the primitive form's matrix
+parametrisation, keeping `%form_shift` on the original `a,b,c,d,e` (the shift
+derivation `t = A⁻¹(M⁻ᵀ−I)L` genuinely needs the original `A`). Decide what the
+emitted `automorph = [r,s]` should report: the true generator has `s = u'/cg`,
+half-integral in the original coordinates, so it should report the primitive
+form's `(r',s')` — the *matrix* stays integral either way.
+
+Add a regression test asserting pairwise orbit-distinctness for a non-primitive
+equation such as `[-2,-2,2,0,0,2]`. Until this lands, `alpertron-methods.md` §8's
+"This is FIXED" and `_pell_fundamental`'s header are true only for primitive
+forms.
