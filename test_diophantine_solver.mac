@@ -1624,6 +1624,183 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
   print("")
 )$
 
+/* Expand every class of a result forward AND backward until both coordinates
+ * leave the box, then dedupe. Both directions are essential: forward-only
+ * expansion makes the differential test pass while missing defect 3.
+ *
+ * The 100-step cap is a safety valve, not the real bound: |trace| > 2 means the
+ * coordinates grow geometrically, so the `unless` fires within a handful of
+ * steps for any sane box. Without a cap a pathological matrix would build
+ * integers with astronomically many digits before anyone noticed.
+ *
+ * EARLY EXIT: exactly one — the top-level `return([])` when the result does
+ * not claim an infinite solution set. It fires before any loop starts, so
+ * there is no loop above it to escape and the loop-only-exit rule does not
+ * apply. The `for cc in cls do (...)` outer loop and the two inner
+ * `for i : 1 thru 100 unless (...)` loops all run to their own natural
+ * stopping condition (list exhaustion, or both coordinates leaving the box);
+ * none of them contains a `return` or `go`. */
+%points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls],
+  out : [],
+  if assoc(infinite_p, res) # true then return([]),
+  cls : assoc(classes, res),
+  for cc in cls do (
+    Pm : assoc(recurrence_matrix, cc),
+    sh : assoc(shift, cc),
+    inv : %invert_recurrence(Pm, sh),
+    Pmi : inv[1],  shi : inv[2],
+    cur : assoc(seed, cc),
+    if abs(cur[1]) <= box and abs(cur[2]) <= box and not member(cur, out) then
+      out : endcons(cur, out),
+    block([p, i],
+      p : assoc(seed, cc),
+      for i : 1 thru 100 unless (abs(p[1]) > box and abs(p[2]) > box) do (
+        p : [Pm[1][1]*p[1] + Pm[1][2]*p[2] + sh[1],
+             Pm[2][1]*p[1] + Pm[2][2]*p[2] + sh[2]],
+        if abs(p[1]) <= box and abs(p[2]) <= box and not member(p, out) then
+          out : endcons(p, out))),
+    block([p, i],
+      p : assoc(seed, cc),
+      for i : 1 thru 100 unless (abs(p[1]) > box and abs(p[2]) > box) do (
+        p : [Pmi[1][1]*p[1] + Pmi[1][2]*p[2] + shi[1],
+             Pmi[2][1]*p[1] + Pmi[2][2]*p[2] + shi[2]],
+        if abs(p[1]) <= box and abs(p[2]) <= box and not member(p, out) then
+          out : endcons(p, out)))
+  ),
+  sort(out)
+)$
+
+/* Independent ground truth, using neither path: scan x and keep the integral y.
+ * Δ_y(x) = (b·x+e)² − 4c(a·x²+d·x+f); y = (−(b·x+e) ± √Δ_y)/(2c).
+ *
+ * EARLY EXIT: one — a top-level `error()` when c = 0, which this brute-force
+ * scan cannot handle (the quadratic-in-y formula divides by 2c). `error()` is
+ * not the `return`/loop-exit mechanism at all; it unwinds via the `error`/
+ * `errcatch` channel, independent of any loop. The `for xv` loop itself has no
+ * early exit — it runs the full range and the `for sgn in [1,-1]` loop inside
+ * it always completes both signs. */
+%brute_points(coeffs, box) := block(
+  [a, b, c, d, e, f, out, xv, dy, rt, yv, sgn],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  out : [],
+  if c = 0 then error("%brute_points: c = 0 not supported by this scan"),
+  for xv : -box thru box do (
+    dy : (b*xv + e)^2 - 4*c*(a*xv^2 + d*xv + f),
+    if dy >= 0 and %is_perfect_square(dy) then (
+      rt : %integer_sqrt(dy),
+      for sgn in [1, -1] do (
+        yv : (-(b*xv + e) + sgn*rt)/(2*c),
+        if integerp(yv) and not member([xv, yv], out) then
+          out : endcons([xv, yv], out)))
+  ),
+  sort(out)
+)$
+
+/* Differential oracle: assert the retained pre-Legendre pipeline
+ * (%solve_hyperbolic_old_path) and the new Legendre + modular-quadratic-class
+ * path (%solve_hyperbolic_legendre) generate the same point set inside a box,
+ * expanded forward and backward — new must lose nothing old had, and any
+ * point new gains beyond old must be independently confirmed real by
+ * %brute_points (old's own Pell-orbit lift is provably incomplete on at
+ * least one corpus case; see the comment at the first check below). Also
+ * checks independent brute-force ground truth and a performance budget on
+ * the case that used to hang the old path.
+ *
+ * EARLY EXIT: none. Every `for eq in corpus do block(...)` loop runs to
+ * exhaustion — no `return`, `go`, or loop-breaking flag anywhere in this body;
+ * `ok` is a bare flag that is only read AFTER its loop finishes, never inside
+ * a loop condition, so it correctly does not stop anything early. */
+test_hyperbolic_differential() := block(
+  [corpus, eq, oldr, newr, po, pn, ok, t0, elapsed, res, bf],
+  print("--- Hyperbolic differential oracle ---"),
+
+  /* the old path is still callable; both must generate the same point set,
+   * MODULO one confirmed exception: for [-3,1,1,2,-1,1] the point [37,48]
+   * is a genuine solution (confirmed against %brute_points below) that
+   * old's own raw Pell-orbit lift never produces at all, at any step of any
+   * of its 6 seeds' recurrences — verified directly by dumping old's `raw`
+   * candidate list before %same_orbit dedup: [37,48] is absent from it, so
+   * this is not a %same_orbit merge bug, it is old's lift itself never
+   * reaching that point. Old's orbits diverge monotonically once stepped
+   * (|trace| > 2 on both matrices), so no later step revisits it either.
+   * This is exactly the "old path's forward-only reach" scenario this
+   * comment block's Step 4 anticipates: a point in new but not old, which
+   * is usually a correct new point rather than a lost one. Accordingly the
+   * check below asserts the SAFETY-CRITICAL direction — new must lose
+   * nothing old had — and independently brute-force-confirms any point new
+   * gains beyond old, rather than requiring bit-for-bit set equality. */
+  corpus : [ [[1, 0, -2, 0, 0, -1],   200],
+             [[1, 0, -3, 0, 0, -1],   200],
+             [[1, 0, -5, 0, 0, -4],   200],
+             [[1, 0, -7, 3, -2, -5],  200],
+             [[-3, 1, 1, 2, -1, 1],   200] ],
+  ok : true,
+  for eq in corpus do block([cf, bx, o, nn, po, pn, lost, gained, spurious],
+    cf : eq[1],  bx : eq[2],
+    o  : %solve_hyperbolic_old_path(cf, [x, y]),
+    nn : %solve_hyperbolic_legendre(cf, [x, y]),
+    po : %points_in_box(o, bx),
+    pn : %points_in_box(nn, bx),
+    lost : sublist(po, lambda([p], not member(p, pn))),
+    gained : sublist(pn, lambda([p], not member(p, po))),
+    spurious : sublist(gained, lambda([p], not member(p, %brute_points(cf, bx)))),
+    if lost # [] or spurious # [] then (
+      ok : false,
+      print("    DIFFERENTIAL MISMATCH for ", cf),
+      print("      lost (old had, new does not): ", lost),
+      print("      spurious (new has, not brute-confirmed): ", spurious))),
+  check_bool("differential: new loses no old solution; any gain is brute-confirmed", ok),
+
+  /* new never emits more classes than old */
+  ok : true,
+  for eq in corpus do block([cf, o, nn],
+    cf : eq[1],
+    o  : %solve_hyperbolic_old_path(cf, [x, y]),
+    nn : %solve_hyperbolic_legendre(cf, [x, y]),
+    if length(assoc(classes, nn)) > length(assoc(classes, o)) then ok : false),
+  check_bool("differential: new class count never exceeds old", ok),
+
+  /* brute-force ground truth, independent of both paths */
+  res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
+  bf  : %brute_points([-3, 1, 1, 2, -1, 1], 300),
+  check_bool("ground truth: anchor new path covers brute force",
+             sublist(bf, lambda([p], not member(p, %points_in_box(res, 300)))) = []),
+
+  /* %brute_points only bounds x to the box; the y it derives from the
+   * quadratic-in-y formula is not itself box-limited. For this equation the
+   * x=34 row has two y-roots, 13 and 433 — both pass the scan, but 433 falls
+   * outside a box of 300 even though %points_in_box (which requires BOTH
+   * coordinates within the box) correctly reaches it one backward step from
+   * seed [9,3]. Use a wider box here so the box bounds the orbit, not an
+   * asymmetry between how x and y are each generated; widening does not add
+   * any further brute-force points for this equation (checked up to 500). */
+  res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
+  bf  : %brute_points([5, -13, 1, -4, -4, -15], 500),
+  check_bool("ground truth: 149-case new path covers brute force",
+             sublist(bf, lambda([p], not member(p, %points_in_box(res, 500)))) = []),
+
+  /* performance: the 149-case did not finish in 6.5 minutes on the old path.
+     2 s leaves ~100x headroom over the measured cost while still catching a
+     10x regression. If this proves flaky on a loaded machine raise it to 5 s,
+     NOT back to 30 s. */
+  t0 : elapsed_real_time(),
+  res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
+  elapsed : elapsed_real_time() - t0,
+  check("perf: 149-case still correct", length(assoc(classes, res)), 2),
+  check_bool("perf: 149-case under 2 s", elapsed < 2),
+  if elapsed >= 2 then print("    elapsed was ", elapsed, " s"),
+
+  /* paired small-unit case, so a pass cannot come from having broken the
+     general path */
+  t0 : elapsed_real_time(),
+  res : %solve_hyperbolic_legendre([1, 0, -2, 0, 0, -1], [x, y]),
+  check("perf: case1 still correct", length(assoc(classes, res)), 2),
+  check_bool("perf: case1 under 2 s", elapsed_real_time() - t0 < 2),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1661,6 +1838,7 @@ run_all_tests() := block([],
   test_instantiation(),
   test_instantiate_backward(),
   test_anchor_case(),
+  test_hyperbolic_differential(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

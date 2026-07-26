@@ -1697,6 +1697,118 @@ _pell_fundamental(D) := block(
   res
 )$
 
+/* THE DIFFERENTIAL ORACLE — the pre-Legendre pipeline, kept callable.
+ *
+ * This is the superseded U²−D·V'²=M + LMM + orbit-walk path, preserved verbatim
+ * apart from its name and the removal of the perfect-square-Δ branch. It exists
+ * so test_hyperbolic_differential can assert that the new path generates the
+ * SAME POINT SET from FEWER SEEDS, rather than asking anyone to trust the
+ * subgroup-index argument.
+ *
+ * It is not reachable from %solve_hyperbolic and must not become so. Retiring it
+ * — along with %reduce_to_pell, %recover_from_UV, %same_orbit, %pell_solve and
+ * %pell_classes — is a follow-up, once the oracle is spent.
+ *
+ * NOTE: it is slow by construction on large fundamental units (the 149-case did
+ * not finish in 6.5 minutes, details §8), so the differential corpus above
+ * deliberately excludes it.
+ *
+ * EARLY EXIT: exactly one — the top-level `return` for "no class lifted"
+ * (classes_out = []). It fires after every `for`/`while` loop in the body has
+ * already run to completion, so it is a return from the block itself, not from
+ * inside a loop; the loop-only-exit rule does not apply to it. The old
+ * top-level `return` for the perfect-square branch was deleted along with that
+ * branch (the caller, %solve_hyperbolic, now handles Δ a perfect square before
+ * ever calling this). The `while done = false and g <= m + 2` loops stop via a
+ * genuine boolean loop condition, not a bare flag — `done` is read by the
+ * `while` test itself, so setting it does stop the loop, unlike a flag checked
+ * only after the loop ends. */
+%solve_hyperbolic_old_path(coeffs, vars) := block(
+  [a, b, c, d, e, f, D, x, y, red, M, Ue, Ve, unit, u1, v1,
+   Aff, Prec, Qrec, Krec, Rrec, Srec, Lrec, umat, pell, classes_out,
+   cl, m, raw, uniq, reps, order_bound],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  x : vars[1],  y : vars[2],
+  D : b^2 - 4*a*c,
+
+  red : %reduce_to_pell(coeffs, vars),
+  M : red[2], Ue : red[3], Ve : red[4],
+  unit : _pell_fundamental(D),  u1 : unit[1], v1 : unit[2],
+  /* integrality of the lift is a congruence condition modulo lcm(2D, 4a);
+   * the unit step is invertible mod that lcm, so its orbit is purely periodic
+   * and a walk of this many steps is exhaustive, not a search.
+   * (lcm computed via gcd: Maxima's lcm() needs load(functs).) */
+  order_bound : abs(2*D * 4*a) / gcd(2*D, 4*a) + 2,
+
+  /* (1) recurrence in (x,y), as augmented 3×3 affine matrix */
+  Aff : %hyp_recurrence(D, Ue, Ve, u1, v1, vars, order_bound),
+  Prec : Aff[1,1], Qrec : Aff[1,2], Krec : Aff[1,3],
+  Rrec : Aff[2,1], Srec : Aff[2,2], Lrec : Aff[2,3],
+
+  /* (2) collect ALL integral (x,y) lifts across every Pell class.
+     %pell_solve returns class seeds (X,Y) in (U,V') coordinates. A single Pell
+     class's full solution set is the union of the umat-orbits of BOTH (X,Y) and
+     −(X,Y) (the norm-1 unit P=−1 merges them), so we walk both signs. The lift's
+     integrality depends only on (U,V') modulo m = lcm(2D,4a) (recovery divides
+     by 2D and by 4a), so umat's orbit is purely periodic mod m: we walk until
+     the state [U mod m, V mod m] first repeats — one full period, exhaustive,
+     not a search. (lcm via gcd since Maxima's lcm() needs load(functs).) */
+  m : abs(2*D * 4*a) / gcd(2*D, 4*a),
+  umat : matrix([u1, D*v1], [v1, u1]),
+  pell : %pell_solve(D, M),
+  raw : [],
+  for cl in assoc(classes, pell) do block([seedXY, sgn],
+    seedXY : assoc(seed, cl),
+    for sgn in [1, -1] do block([U, V, seen, st, xy, Un, Vn, g, done],
+      U : sgn*seedXY[1],  V : sgn*seedXY[2],
+      seen : [],  g : 0,  done : false,
+      while done = false and g <= m + 2 do (
+        st : [mod(U, m), mod(V, m)],
+        if member(st, seen) then done : true    /* orbit state closed → period done */
+        else (
+          seen : endcons(st, seen),
+          xy : %recover_from_UV(Ue, Ve, U, V, vars),
+          if xy # false then raw : endcons(xy, raw),
+          Un : u1*U + D*v1*V,  Vn : v1*U + u1*V,
+          U : Un,  V : Vn,  g : g + 1
+        )
+      )
+    )
+  ),
+
+  /* dedupe raw by exact equality (preserving order) ... */
+  uniq : [],
+  for cl in raw do
+    if not member(cl, uniq) then uniq : endcons(cl, uniq),
+  /* ... then collapse to one representative per T-orbit under the recurrence */
+  reps : [],
+  for cl in uniq do block([r, found],
+    found : false,
+    for r in reps do
+      if %same_orbit(cl, r, [[Prec, Qrec], [Rrec, Srec]],
+                     [Krec, Lrec], length(uniq) + 2) then found : true,
+    if found = false then reps : endcons(cl, reps)
+  ),
+
+  classes_out : [],
+  for cl in reps do
+    classes_out : endcons(
+      [ seed = cl,
+        recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
+        shift = [Krec, Lrec] ],
+      classes_out),
+
+  /* C2: no class lifts → do not falsely claim infinitely many solutions */
+  if classes_out = [] then
+    return([ infinite_p = false, solutions = [], method = "pell_lmm" ]),
+
+  [ infinite_p = true,
+    fundamental_unit = unit,
+    classes = classes_out,
+    method = "pell_lmm" ]
+)$
+
 /* Full solver for the hyperbolic case Δ = b²−4ac > 0.
  * Δ a perfect square → the form factors, finite solution list (unchanged).
  * Otherwise → the Legendre transform + modular-quadratic class enumeration.
