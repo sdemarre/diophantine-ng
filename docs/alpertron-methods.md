@@ -173,6 +173,17 @@ Discard non-integer `(x,y)`.
 **Sub-case Δ not a perfect square.** First factor out `gcd(A,B,C)` (if `F` isn't a
 multiple of it, no solutions). Two regimes by size of `F`:
 
+> This step was **omitted from the library** for the whole of the Legendre rewrite, and
+> `−4x² − 4xy + 2y² − 2 = 0` (a solution is `(0,1)`) escaped the public entry point as a
+> `%form_unimodular_sub` exhaustion error: with one prime dividing `A`, `B`, `C` and `F`
+> alike, all three T-reduction rungs are unavailable and the search correctly finds no
+> change of basis. `%solve_hyperbolic_legendre` now applies it — to the **homogenized**
+> form `aX²+bXY+cY² = n`, not the affine equation, because homogenization has already
+> absorbed `d,e,f` into `n` and so the reduction never has to ask whether `gcd(A,B,C)`
+> divides `d` or `e`. The reduced form carries its own discriminant `Δ/g²` through the
+> class-root and seed stages; the automorph, the affine shift and the lift divisor stay
+> on the original coefficients.
+
 - **`4F² < Δ`:** every solution is among the **convergents of the continued fraction of a
   root of `At² + Bt + C = 0`** (the form's own quadratic irrational `(−B±√Δ)/(2A)`). The
   CF is periodic; test each convergent `(pₙ, qₙ)` against the form. Solutions are infinite
@@ -191,9 +202,9 @@ multiple of it, no solutions). Two regimes by size of `F`:
   recover `x = sy − Fz`. If no convergent works, that `s` yields nothing.
 
   Congruence fallbacks (needed when the reduction above degenerates):
-  - if `gcd(A,B,F) > 1` but `gcd(B,C,F) = 1`: use `y = sx − Fz` `(4)` and
+  - if `gcd(A,F) > 1` but `gcd(C,F) = 1`: use `y = sx − Fz` `(4)` and
     `−(Cs²+Bs+A)x²/F + (2Cs+B)xz − CFz² = 1` `(5)`, with `Cs²+Bs+A ≡ 0 (mod F)`.
-  - if both `gcd(A,B,F) > 1` and `gcd(B,C,F) > 1`: apply a unimodular change of variables
+  - if both `gcd(A,F) > 1` and `gcd(C,F) > 1`: apply a unimodular change of variables
     `x = iX+jY, y = mX+nY` with `in − jm = 1` `(6)`; new coefficients
     `a = Ai²+Bim+Cm²` `(9)`, `b = 2Aij+Bin+Bjm+2Cmn` `(10)`, `c = Aj²+Bjn+Cn²` `(11)`;
     choose `i,m` (coprime) so `a` is coprime to `F` via the pseudocode:
@@ -205,6 +216,19 @@ multiple of it, no solutions). Two regimes by size of `F`:
           if gcd(k,F)=1: stop
     ```
     then get `j,n` from `(6)` by the linear method, solve in `(X,Y)`, map back with `(7)`.
+
+  > ⚠️ **The two fallback conditions above read `gcd(A,B,F)` and `gcd(B,C,F)` in an
+  > earlier revision of this file, and the library was built on it** — the shipped
+  > `%solve_hyperbolic_legendre` gated its primary and dual T-reduction rungs on
+  > `gcd(a,b,n')=1` / `gcd(b,c,n')=1` and silently lost whole solution classes.
+  > The correct predicate is on the **leading coefficient alone**: `x = sy − Fz` can
+  > represent a primitive `(x,y)` only when `gcd(y,F)=1`, and for primitive `(x,y)` a
+  > prime dividing both `F` and `y` forces `p | Ax²`, hence `p | A`. `B` never enters.
+  > Reproducer: `2x² + xy − 2y² + 4 = 0` has `gcd(A,B,F) = gcd(2,1,−4) = 1`, so the wrong
+  > gate admits the primary rung, but `gcd(A,F) = 2` and that rung with `s=2` can only
+  > emit `x = 2y + 4k` — every odd-`x` orbit is unreachable. It returned 2 of the 6
+  > classes. Note the pseudocode for the third fallback already tests `gcd(k,F)=1` on the
+  > new leading coefficient alone, i.e. it was always consistent with the corrected form.
 
 **Parity of the period (crucial for completeness):** the form value alternates sign along
 convergents, so entries repeat after an **even** number of convergents. Consider **one
@@ -362,14 +386,17 @@ an *even* `√(Δ/4)` coefficient (`Δ/4 = 2`: `3+2√2 = 3+√8` ✓; `Δ/4 = 5
 
 > ⚠️ **An earlier revision of this paragraph claimed `C = −D` and concluded `(28)` was
 > "exactly the Pell unit" for `A=1, B=0`. That was wrong, and the library was built on
-> it** — `%solve_hyperbolic` uses `_pell_fundamental(D)` (`t²−Du²=1`) and therefore walks
-> a proper subgroup of the automorphism group, emitting 2×, 3× or 6× more solution
-> classes than exist. Measured overshoot tables, the affected spec cases, and the
-> shift-integrality ladder that must accompany the fix are in
-> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md) §3–§6.
+> it** — the pre-Legendre `%solve_hyperbolic` used `_pell_fundamental(D)` (`t²−Du²=1`)
+> and therefore walked a proper subgroup of the automorphism group, emitting 2×, 3× or 6×
+> more solution classes than exist. **This is FIXED**: `%solve_hyperbolic_legendre` takes
+> its generator from `%pell_unit_4` (`t²−Δu²=4`) via `%form_automorph`, which implements
+> `(28)` directly for general `A,B`, with the shift-integrality ladder. Measured overshoot
+> tables, the affected spec cases, and the ladder are in
+> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md) §3–§6, and read
+> as history, not as a description of the shipped code.
 
-A full `A,B≠0` implementation must use `(28)` directly, which is why our plan currently
-anchors only `A=1, B=0` and defers cross-term forms.
+A full `A,B≠0` implementation must use `(28)` directly. `%form_automorph` now does, so
+the earlier restriction to an `A=1, B=0` anchor is lifted — cross-term forms are handled.
 
 **Design option worth weighing:** Alpertron expands the CF of the **form's own root**
 `(−B±√Δ)/(2A)` and reads convergents of the form directly — it never scales up to a

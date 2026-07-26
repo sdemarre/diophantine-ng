@@ -50,7 +50,8 @@ Maxima association list (documentation notation, `|` means one-of):
      shift = [K,L]],
     ...
   ],
-  fundamental_unit = [u1, v1],     /* for hyperbolic */
+  automorph = [r, s],              /* for hyperbolic: r²+b·r·s+a·c·s² = 1 */
+  automorph_power = k,             /* for hyperbolic: which ladder rung gave it */
   method = "pell_cf" | "factorization" | "discriminant_bounds"
           | "linear_reduction" | "divisor_enumeration",
 ]

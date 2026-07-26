@@ -7,7 +7,8 @@
 > `%solve_hyperbolic_legendre` (`diophantine_solver.mac:1385`), which emits
 > `method = "legendre_congruence"` and `automorph` + `automorph_power` in place
 > of the old `"pell_lmm"` + `fundamental_unit`. Suite green at **422 passed, 0
-> failed** (up from the 280/280 baseline at design time). The old
+> failed** (up from the 280/280 baseline at design time), then **432 passed, 0
+> failed** after the post-merge fix wave described below. The old
 > `%reduce_to_pell` → LMM → orbit-walk pipeline is retained, unreachable from
 > the dispatcher, as `%solve_hyperbolic_old_path` — a differential oracle
 > (`test_hyperbolic_differential`) that proves the new path drops no solution
@@ -15,6 +16,43 @@
 > still open.
 > **Branch:** all work committed directly to `master` (repo convention — every
 > prior commit did the same; there is no `main`).
+
+---
+
+## Post-merge fix wave (2026-07-26)
+
+The whole-branch review found **three Critical defects that the 422-check suite
+could not see**, all of them in `%solve_hyperbolic_legendre`'s stages 2–4, and
+all now fixed:
+
+1. **`%form_norm1_seeds` returned only one of each `±` pair.** `Y = B_i` is a
+   continued-fraction denominator and so never negative, while the affine lift
+   `x = (X+α)/sc` is not sign-symmetric, so the surviving member could fail the
+   integrality gate while its negation passed. `x²−3xy−3y²+x+y = 0` reported
+   *no solutions*; it has infinitely many. The seed set is now closed under
+   negation before dedup.
+2. **The T-reduction rungs were gated on `gcd(a,b,n')` / `gcd(b,c,n')`.** The
+   correct predicate is on the **leading coefficient alone**, `gcd(a,n')` /
+   `gcd(c,n')`. `2x²+xy−2y²+4 = 0` returned 2 of its 6 classes.
+   `docs/alpertron-methods.md` §6.1 carried the same error and now carries a ⚠️
+   correction naming it as the origin.
+3. **The content `gcd(a,b,c)` was never divided out.** `−4x²−4xy+2y²−2 = 0`
+   escaped the public entry point as a `%form_unimodular_sub` exhaustion error.
+   The reduction is applied to the *homogenized* form, where `d,e,f` have
+   already been absorbed into `n`; `gcd(a,b,c) ∤ n` is a genuine no-solution
+   answer, not an error.
+
+**Why the suite missed all three:** `test_hyperbolic_differential` compares the
+two paths over a five-equation corpus, four of which have `b = 0` (hence
+`T = 0`, hence `Q = 0` — the one configuration in which defect 1 is harmless),
+and none of which has `gcd(a,n') > 1` or content `> 1`. The instrument was
+sound; the sample was blind. The fix is `test_hyperbolic_sweep`: a deterministic
+576-equation grid checked against `%brute_points`, which goes red on the pre-fix
+library (162 equations losing points, 32 raising) and adds ~4 s to the suite.
+
+Also in this wave: `%form_class_roots_pp`'s `p | 2a` branch scanned all `p^k`
+residues and cost 4× per doubling of the power of 2 in the modulus (`d=4096`
+≈ 15 min on `x²−2y²+d·x = 0`); it now lifts digit by digit and takes 0.06 s.
 
 ---
 
@@ -157,13 +195,19 @@ Implementation is done; what remains is cleanup, not new functionality.
   then `y = (−(bx+e) ± √Δ_y)/(2c)` integral. (The scratchpad scripts that produced
   these were session-local and are gone; the recipe regenerates them.)
 
-## Two places the shipped code diverges from the original spec text
+## Two places the shipped code diverges from the original PLAN text
 
 Both were found during implementation, both are deliberate, and both
-contradict what the spec as originally written said to do.
+contradict what the *implementation plan*
+([`docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`](docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md))
+as originally written said to do. **Neither appears in the design spec** —
+an earlier revision of this section blamed "the spec" for both; that was wrong,
+and the spec is clean. Both blocks are now corrected in place in the plan and
+annotated `SUPERSEDED BY IMPLEMENTATION`, so following the link above gets you
+the shipped recipe rather than the broken one.
 
-- **`%form_norm1_seeds`'s `(Y,k)` pairing, as the spec wrote it, finds ZERO
-  solutions.** The spec said to read `Y = B_i, k = ±G_i` straight off a PQa
+- **`%form_norm1_seeds`'s `(Y,k)` pairing, as the plan wrote it, finds ZERO
+  solutions.** The plan said to read `Y = B_i, k = ±G_i` straight off a PQa
   row. That pairing is dimensionally wrong: `Q0 = 2R` divides `G_i`
   identically in some cases, and it provably finds no solutions for valid
   inputs (e.g. `a=1,b=0,c=-2,np=1,T=0,D=8`, whose true fundamental solution
@@ -173,11 +217,11 @@ contradict what the spec as originally written said to do.
   non-hit is silently skipped rather than accepted as a bogus integer division.
   See the function's header comment (`diophantine_solver.mac:1106`) for the
   full derivation.
-- **`%form_unimodular_sub`'s two spec test cases were mathematically
+- **`%form_unimodular_sub`'s two planned test cases were mathematically
   impossible.** The rung is only solvable when the primary obstruction
   (`gcd(a,n')`) and the dual obstruction (`gcd(c,n')`) trace back to
   *different* primes — if one prime divides `a`, `b`, `c` and `n'` together, no
-  change of basis clears it, and the search must exhaust loudly. The spec's
+  change of basis clears it, and the search must exhaust loudly. The plan's
   two test inputs didn't satisfy that precondition, so they were replaced with
   verified cases: `%form_unimodular_sub(2, 6, 3, 6)` (`D=12`; `2` and `3` are
   the two different primes) and `%form_unimodular_sub(3, 15, 5, 15)`, plus a
