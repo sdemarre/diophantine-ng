@@ -1,12 +1,18 @@
 # Handover: Hyperbolic solver — Legendre/congruence rewrite
 
 > **Created:** 2026-07-25
-> **Status:** **DESIGN APPROVED — NOT IMPLEMENTED.** Brainstorming complete, all
-> four design sections approved by the user, spec written and committed. No
-> production code changed: the only edits to `diophantine_solver.mac` and
-> `test_diophantine_solver.mac` are **comments**. Suite green at **280/280**.
-> **Next:** invoke the `superpowers:writing-plans` skill on the spec to produce an
-> implementation plan, then implement. See [Next steps](#next-steps).
+> **Status:** **IMPLEMENTED AND REVIEWED.** All 14 tasks of
+> [`docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`](docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md)
+> are done: `%solve_hyperbolic` now dispatches non-square-discriminant cases to
+> `%solve_hyperbolic_legendre` (`diophantine_solver.mac:1385`), which emits
+> `method = "legendre_congruence"` and `automorph` + `automorph_power` in place
+> of the old `"pell_lmm"` + `fundamental_unit`. Suite green at **422 passed, 0
+> failed** (up from the 280/280 baseline at design time). The old
+> `%reduce_to_pell` → LMM → orbit-walk pipeline is retained, unreachable from
+> the dispatcher, as `%solve_hyperbolic_old_path` — a differential oracle
+> (`test_hyperbolic_differential`) that proves the new path drops no solution
+> the old one found. See [Next steps](#next-steps) for what is deliberately
+> still open.
 > **Branch:** all work committed directly to `master` (repo convention — every
 > prior commit did the same; there is no `main`).
 
@@ -84,11 +90,16 @@ in place and flagged as the origin rather than silently rewritten.
 | Verified findings + measurements | [`docs/hyperbolic-interesting-details.md`](docs/hyperbolic-interesting-details.md) |
 | Algorithm source (corrected) | [`docs/alpertron-methods.md`](docs/alpertron-methods.md) §6.1, §6.2, §6.4, §8 |
 | Worked trace of the `D=149` case | [`docs/alpertron-example-1.md`](docs/alpertron-example-1.md) |
-| Deferred items, incl. new item 7 | [`docs/TODO.md`](docs/TODO.md) |
-| Reproduce the §10 measurements | [`verify_pell_unit_4.mac`](verify_pell_unit_4.mac), [`verify_automorph_ladder.mac`](verify_automorph_ladder.mac) |
-| Implementation plan | **does not exist yet** — next step |
+| Deferred items, incl. item 7 | [`docs/TODO.md`](docs/TODO.md) |
+| Reproduce the §10 measurements | [`verify_pell_unit_4.mac`](verify_pell_unit_4.mac), [`verify_automorph_ladder.mac`](verify_automorph_ladder.mac) — both now `load()` the library and call `%pell_unit_4`/`%form_automorph` rather than carrying private copies |
+| Implementation plan | [`docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`](docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md) |
 
-Commits: `85beb08` (item 6 report) → `e6d33dd` (findings) → `1360c16` (spec).
+Commits: `85beb08` (item 6 report) → `e6d33dd` (findings) → `1360c16` (spec) →
+`fd3363b` (this handover, original version) → `09a7bcb`..`c6ab24b` (Tasks
+1–12, the new functions and the dispatcher switch) → `b5171a2`, `91450f2`
+(Task 13–14, differential oracle) → `8d09006`, `a2f2546` (this final-
+verification pass: evidence scripts, `TODO.md`). `git log --oneline
+1360c16..HEAD` has the full sequence.
 
 ## Decisions already made — do not re-litigate
 
@@ -108,20 +119,36 @@ for PQa/LMM deliberately. Do not reintroduce them.** (`TODO.md` item 5)
 
 ## Next steps
 
-1. **Invoke `superpowers:writing-plans`** on the spec to produce
-   `docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`.
-2. Implement per plan, TDD, against the existing suite.
-3. The differential oracle is the core safety net: for each corpus equation,
-   assert `points(old_path, box) == points(new_path, box)`, expanding **forward
-   and backward**. With forward-only expansion this test passes while missing
-   defect 3 entirely.
+Implementation is done; what remains is cleanup, not new functionality.
 
-### Expected output changes (measured — these are correct, not regressions)
+1. **Retire the old pipeline once the oracle is spent.** `%reduce_to_pell`,
+   `%recover_from_UV`, `%same_orbit`, `%pell_solve`, `%pell_classes`,
+   `%hyp_recurrence` and `%mat_all_integer` exist today only to serve
+   `%solve_hyperbolic_old_path`, which exists only so
+   `test_hyperbolic_differential` can keep proving the new path is a strict
+   superset (plus the one pinned exception below). Once that differential
+   test has run long enough that nobody expects it to catch anything new,
+   delete the old path and those seven helpers together, and drop the test.
+   This is deliberately **not** done as part of this pass — the plan calls it
+   out of scope, and the oracle is more valuable while it is fresh.
+2. **`%same_orbit`'s inline matrix inverse can become a call to
+   `%invert_recurrence`** (`TODO.md` item 4) — one of the sites due for
+   deletion in step 1 above, so not worth touching independently.
+3. `TODO.md` items 1 (LMM extra-period stub — `%pqa_periods` now exists as a
+   building block but the stub itself is untouched), 2 (perfect-square
+   linear terms), 3 (single-variable equations) and 5 (file-wide idiomatic-
+   Maxima audit) are all still open and unrelated to this rewrite.
+
+### Output changes versus the pre-rewrite baseline (measured, confirmed correct)
 - case 2 `x²−3y²−1`: **4 → 2** classes
 - anchor `−3x²+xy+y²+2x−y+1`: **6 → 1** class
 - `method`: `"pell_lmm"` → `"legendre_congruence"`
 - `fundamental_unit` → `automorph` + `automorph_power` (case 1: `[3,1]` → `[3,2]`)
 - cases 1, 8, 10 and C2: **unchanged**
+- one **net new** solution beyond the pre-rewrite baseline: see "A genuine gain,
+  not just a defect fix" below — this is the sole case where new and old
+  disagree on the point set itself, rather than on how many redundant classes
+  wrap it.
 
 ### Ground truth for tests (brute-force verified)
 - anchor: **11** solutions in `|x| ≤ 200000`, **1** orbit, minimal seed `[1,0]`
@@ -130,36 +157,100 @@ for PQa/LMM deliberately. Do not reintroduce them.** (`TODO.md` item 5)
   then `y = (−(bx+e) ± √Δ_y)/(2c)` integral. (The scratchpad scripts that produced
   these were session-local and are gone; the recipe regenerates them.)
 
-## Traps for the next session
+## Two places the shipped code diverges from the original spec text
+
+Both were found during implementation, both are deliberate, and both
+contradict what the spec as originally written said to do.
+
+- **`%form_norm1_seeds`'s `(Y,k)` pairing, as the spec wrote it, finds ZERO
+  solutions.** The spec said to read `Y = B_i, k = ±G_i` straight off a PQa
+  row. That pairing is dimensionally wrong: `Q0 = 2R` divides `G_i`
+  identically in some cases, and it provably finds no solutions for valid
+  inputs (e.g. `a=1,b=0,c=-2,np=1,T=0,D=8`, whose true fundamental solution
+  `[Y,k]=[2,3]` requires `k=(6−0)/2`, not `k=6`). The shipped code instead
+  completes the square — `4R·(P·Y²+Q·Y·k+R·k²) = (2R·k+Q·Y)² − D·Y²` — and
+  recovers `k = (u − Q·Y)/(2R)` from `u = ±G_i`, guarded by `integerp` so a
+  non-hit is silently skipped rather than accepted as a bogus integer division.
+  See the function's header comment (`diophantine_solver.mac:1106`) for the
+  full derivation.
+- **`%form_unimodular_sub`'s two spec test cases were mathematically
+  impossible.** The rung is only solvable when the primary obstruction
+  (`gcd(a,n')`) and the dual obstruction (`gcd(c,n')`) trace back to
+  *different* primes — if one prime divides `a`, `b`, `c` and `n'` together, no
+  change of basis clears it, and the search must exhaust loudly. The spec's
+  two test inputs didn't satisfy that precondition, so they were replaced with
+  verified cases: `%form_unimodular_sub(2, 6, 3, 6)` (`D=12`; `2` and `3` are
+  the two different primes) and `%form_unimodular_sub(3, 15, 5, 15)`, plus a
+  case that is expected to exhaust (`%form_unimodular_sub(2, 6, 2, 2)`,
+  single shared prime `2`). See `test_form_unimodular_sub`
+  (`test_diophantine_solver.mac:1518`).
+
+## A genuine gain, not just a defect fix
+
+The differential oracle (`test_hyperbolic_differential`,
+`test_diophantine_solver.mac:1719`) found one real asymmetry between the two
+paths, not just the expected class-count shrinkage: for the anchor
+`−3x²+xy+y²+2x−y+1`, the new path finds `[37,48]`, and the old path
+**provably never generates it** — verified by dumping old's raw candidate
+list before `%same_orbit` dedup, at any step of any of its 6 seeds'
+recurrences, and confirming `[37,48]` is absent from it. This is not a
+`%same_orbit` merge bug; old's lift itself never reaches that point, and its
+orbits diverge monotonically once stepped (`|trace| > 2` on both matrices),
+so no later step revisits it either. Brute force confirms `[37,48]` is a
+genuine solution. So this is old-path incompleteness — exactly the "old
+path's forward-only reach" scenario the spec's differential-oracle design
+anticipated — and the test pins it as a **known, bounded exception** (`[[37,
+48]]` as the expected gain for that one corpus equation, `[]` for the other
+four) rather than a wildcard that would silently accept any future gain,
+real or not.
+
+## Traps hit during design — kept as reference, now settled by the implementation
+
+These were written as warnings to whoever implemented the spec. All of them
+were heeded; each bullet now also says how to see that in the shipped code.
 
 - **Do not assume the fundamental automorph always works.** Spec case 10 (`D=28`)
   genuinely needs the **second** automorph: its ε-level shift is `13.5` at
   `(8,3)` and `−16.5` at `(−8,−3)`, both non-integral, and `(r₁,s₁) = (127,48)`
   regenerates exactly the currently-emitted `[[127,336],[48,127]]`, shift
-  `[237,90]`. The spec pins `k=2` for this case as the ladder's regression guard.
-  It is the single most important assertion in the plan.
+  `[237,90]`. The spec pinned `k=2` for this case as the ladder's regression
+  guard, and it stayed the single most important assertion in the plan.
+  **Settled:** `%form_automorph`'s ladder tries `(r,s)` then `(−r,−s)` before
+  advancing (`diophantine_solver.mac:1211`), and `test_solve_hyperbolic_legendre`
+  asserts case 10's `k=2` directly.
 - **`%pell_unit_4` had a wrong even-`D` rule; it is now fixed in the spec.**
   `2×_pell_fundamental(D)` is right only for `D ≡ 2 (mod 4)`. For `D ≡ 0 (mod 4)`
   the answer is the Pell unit of **`D/4`** lifted as `[2T,U]` — `D=28` is
   `(16,3)`, not `(254,48)`. This is the *same* `D`-versus-`D/4` slip as the
   `alpertron-methods.md` §8 documentation error, in a new place: third occurrence
-  in this codebase, so treat it as a known failure mode. What makes it dangerous
+  in this codebase, treated as a known failure mode. What makes it dangerous
   is that the wrong rule still emits the **correct matrix and correct shift** for
   case 10 — only `automorph_power` differs (1 instead of 2). The `k=2` assertion
-  is the sole thing that catches it, which is why the spec calls it the most
-  important one. (findings §10)
+  is the sole thing that catches it. (findings §10) **Settled:**
+  `%pell_unit_4` (`diophantine_solver.mac:980`) implements the corrected
+  three-case rule, and `verify_pell_unit_4.mac` confirms zero mismatches
+  across all 969 non-square `D` in `2..1000`.
 - **Two different integers are called `k`.** The unit index (`ε₄ᵏ = ε₁`, bounded
   by 3, provably) and the shift-integrality ladder (`kbound`, measured ≤ 2) are
   independent — shift-`k` does **not** divide unit-`k` (12,888 counterexamples).
   Do not conflate them; the "×1, ×2 or ×3" in defect 2 above is the *first* one.
+  **Settled:** the shipped code never conflates them — `%pell_unit_4`'s docstring
+  calls the first "the form automorph's unit" and `%automorph_kbound`'s
+  docstring calls the second the shift-integrality ladder's bound; both
+  evidence scripts print both and the divisibility-violation count together.
 - **Count assertions cannot distinguish correct from consistently wrong.** The
   anchor's "6 classes" passed for months while the answer was 6× redundant.
   Replace it with the property it was proxying: every seed satisfies `F=0`, no
-  two seeds share an orbit, seed set is orbit-minimal.
+  two seeds share an orbit, seed set is orbit-minimal. **Settled:**
+  `test_diophantine_solver.mac` around line 1500 checks exactly that property
+  ("anchor test orbit satisfies F=0") rather than only a class count.
 - **`n` and `s` are overloaded in the source material.** The spec renames: lift
   divisor is `sc` (not `s`, which is the automorph parameter), and the unimodular
   substitution coefficients are `i,j,m,q` with `iq−jm=1` (not Alpertron's
-  `i,j,m,n`, since `n` is the homogenized constant).
+  `i,j,m,n`, since `n` is the homogenized constant). **Settled:** both renames
+  are exactly what shipped — `%legendre_homogenize` returns `[n,α,β,sc]`
+  (`diophantine_solver.mac:1017`) and `%form_unimodular_sub` returns
+  `[i,j,m,q,...]`.
 - **Bare-symbol `assoc` keys + dynamic scoping** — the hazard in
   [`docs/bare-symbol-assoc-key-cleanup.md`](docs/bare-symbol-assoc-key-cleanup.md)
   is live, and `test_anchor_case` already carries a comment about naming a local
