@@ -1804,6 +1804,98 @@ test_hyperbolic_differential() := block(
   print("")
 )$
 
+/* Exhaustive differential SWEEP over a fixed small-coefficient grid.
+ *
+ * Why this exists: test_hyperbolic_differential above compares the two paths
+ * over a FIVE-equation corpus, and four of those five have b = 0, hence T = 0,
+ * hence Q = −(2aT+b) = 0 — precisely the degenerate configuration in which a
+ * missing ± seed pair is harmless. None of the five has gcd(a,n') > 1 or
+ * content gcd(a,b,c) > 1. The instrument was sound; the sample was blind, and
+ * three Critical defects (missing sign closure in %form_norm1_seeds, the
+ * T-reduction rungs gated on gcd(a,b,n') instead of gcd(a,n'), and the content
+ * gcd(a,b,c) never divided out) lived underneath it. This sweep is the widened
+ * sample. It fails loudly on all three: run verbatim against the pre-fix
+ * library (this file at HEAD, diophantine_solver.mac reverted one commit) it
+ * reports 162 equations with lost points and 32 equations that raise, out of
+ * 576 — two of the five checks below go red — while the five-equation corpus
+ * test above stays green throughout. Post-fix: 0 and 0.
+ *
+ * GROUND TRUTH IS %brute_points, NOT the old path. Brute force is independent
+ * of both implementations, and it cannot resurrect the pathology this rewrite
+ * fixed — %solve_hyperbolic_old_path does not finish in 6.5 minutes on
+ * equations with a large fundamental unit, several of which are in this grid.
+ *
+ * DETERMINISM: no RNG. The grid is a fixed nested enumeration and the (d,e,f)
+ * triples are a literal list, so the equation set is identical on every run.
+ *
+ * GRID: a,c ∈ {±1,±2,±3}, b ∈ {−3..3}, keeping only Δ = b²−4ac > 0 and
+ * non-square (the Legendre path's domain), crossed with six (d,e,f) triples
+ * that deliberately mix d = e = 0 (exercises %legendre_homogenize's shortcut,
+ * where the content check can genuinely report "no solutions") with d,e ≠ 0
+ * (exercises the affine lift, where sign closure is load-bearing). c = 0 is
+ * excluded because %brute_points solves a quadratic in y and divides by 2c.
+ * That is 576 equations and ~3000 verified points in ~4 s.
+ *
+ * THREE ASSERTIONS, in decreasing severity:
+ *   1. no equation raises — an error escaping the public path is a defect;
+ *   2. no brute-force point inside the box is missing from the new path's
+ *      forward+backward expansion — this is the safety-critical direction;
+ *   3. every point the new path emits inside the box satisfies F = 0 — a
+ *      counterweight so assertion 2 cannot be satisfied by over-generating.
+ * Gains are NOT asserted against: assertion 3 already brute-confirms every
+ * emitted point, which is the treatment the corpus test applies to its one
+ * pinned gain.
+ *
+ * EARLY EXIT: none. All four nested `for` loops run to exhaustion; `bad_*` are
+ * bare counters read only after the loops finish, never in a loop condition,
+ * so they correctly stop nothing. The per-equation `errcatch` is not an early
+ * exit either — it converts an error into [] and execution continues. */
+test_hyperbolic_sweep() := block(
+  [box, tris, t0, neq, bad_err, bad_miss, bad_bogus, npts, aa, bb, cc0, tr],
+  print("--- Hyperbolic differential sweep ---"),
+  box  : 60,
+  tris : [ [0, 0, -1], [0, 0, 2], [0, 0, -4],
+           [1, 1, 0],  [1, -2, -3], [-2, 1, 1] ],
+  t0 : elapsed_real_time(),
+  neq : 0,  bad_err : 0,  bad_miss : 0,  bad_bogus : 0,  npts : 0,
+
+  for aa in [-3, -2, -1, 1, 2, 3] do
+    for bb in [-3, -2, -1, 0, 1, 2, 3] do
+      for cc0 in [-3, -2, -1, 1, 2, 3] do
+        if bb^2 - 4*aa*cc0 > 0 and not %is_perfect_square(bb^2 - 4*aa*cc0) then
+          for tr in tris do block([cf, r, got, missing, bogus, p],
+            cf : [aa, bb, cc0, tr[1], tr[2], tr[3]],
+            neq : neq + 1,
+            r : errcatch(%solve_hyperbolic_legendre(cf, [x, y])),
+            if r = [] then (
+              bad_err : bad_err + 1,
+              print("    SWEEP ERROR for ", cf))
+            else (
+              got : %points_in_box(r[1], box),
+              npts : npts + length(got),
+              missing : sublist(%brute_points(cf, box),
+                                lambda([p], not member(p, got))),
+              if missing # [] then (
+                bad_miss : bad_miss + 1,
+                print("    SWEEP LOST for ", cf, " -> ", missing)),
+              bogus : sublist(got,
+                        lambda([p], aa*p[1]^2 + bb*p[1]*p[2] + cc0*p[2]^2
+                                    + tr[1]*p[1] + tr[2]*p[2] + tr[3] # 0)),
+              if bogus # [] then (
+                bad_bogus : bad_bogus + 1,
+                print("    SWEEP BOGUS for ", cf, " -> ", bogus)))),
+
+  check("sweep: grid size is the pinned 576 equations", neq, 576),
+  check("sweep: no equation raises", bad_err, 0),
+  check("sweep: no brute-force point is lost", bad_miss, 0),
+  check("sweep: no emitted point violates F=0", bad_bogus, 0),
+  check_bool("sweep: at least 2000 points verified", npts >= 2000),
+  print("    ", neq, " equations, ", npts, " points, ",
+        elapsed_real_time() - t0, " s"),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -1842,6 +1934,7 @@ run_all_tests() := block([],
   test_instantiate_backward(),
   test_anchor_case(),
   test_hyperbolic_differential(),
+  test_hyperbolic_sweep(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
