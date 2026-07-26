@@ -1708,9 +1708,12 @@ _pell_fundamental(D) := block(
  * block's final expression and needs no exit at all.
  *
  * The former U²−D·V'²=M + LMM + orbit-walk pipeline is superseded but retained
- * in this file (%reduce_to_pell, %recover_from_UV, %same_orbit, %pell_solve,
- * %pell_classes) as a differential oracle and for its own unit tests. Retiring
- * it is a follow-up, once the oracle is spent. */
+ * in this file (%reduce_to_pell, %recover_from_UV, %hyp_recurrence,
+ * %same_orbit, %pell_solve, %pell_classes) as a differential oracle.
+ * %reduce_to_pell, %pell_solve, and %pell_classes retain unit tests;
+ * %recover_from_UV and %hyp_recurrence no longer do (dispatcher now uses
+ * %solve_hyperbolic_legendre). Retiring the pipeline is a follow-up, once
+ * the oracle is spent. */
 %solve_hyperbolic(eqn, coeffs, vars) := block([a, b, c, D],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   D : b^2 - 4*a*c,
