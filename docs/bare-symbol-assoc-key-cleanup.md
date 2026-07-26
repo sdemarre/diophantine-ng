@@ -1,11 +1,29 @@
 # Follow-up: harden bare-symbol `assoc` key reads against caller name collisions
 
-> **Status:** Open follow-up (not yet done). Deferred deliberately — it is a
-> pre-existing solver-robustness issue, outside the scope of the clean-output +
-> verbosity work (which was "no solving-math changes").
+> **Status: RESOLVED**, as vector A of `TODO.md` item 16. Read item 16 rather
+> than this doc — the analysis below is correct but incomplete, and acting on
+> it alone makes the library *worse*.
+>
+> **Two corrections, both recorded in item 16:**
+>
+> 1. This doc addresses only the `assoc` **reads**. The keys were equally bare
+>    on the **construction** side (`[classes = cls, ...]`, whose LHS Maxima
+>    evaluates like any other argument). The two bugs cancelled — a poisoned
+>    global corrupted the written key and the read key identically, so the
+>    lookup matched by accident. Quoting only the reads, exactly as recommended
+>    below, took the suite from 2 failures to 4. The fix is both sides or
+>    neither.
+> 2. "`solution_set` itself is written correctly" and the related claim that the
+>    Section L instantiation functions are safe are true only against *this*
+>    pattern. Both were vulnerable to the separate `subvar` capture that item 16
+>    calls vector B.
+>
+> The convention that replaced this doc is the HOUSE RULE block in
+> `diophantine_solver.mac`'s file header. Regression tests:
+> `test_symbol_hygiene_item16`.
+>
 > **Filed:** 2026-07-24, from the final whole-branch review of the clean-output branch.
-> **Risk:** latent, silent wrong answers (no error in the common trigger). Not
-> hit by the current test suite after the test-side workaround below.
+> **Resolved:** 2026-07-26.
 
 ## TL;DR
 

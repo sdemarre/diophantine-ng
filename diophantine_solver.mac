@@ -17,6 +17,39 @@
  * Methods: purely algebraic (no brute-force bounded search)
  * For finite cases: returns ALL solutions
  * For infinite cases: returns recurrence relations with seeds
+ *
+ * ----------------------------------------------------------------------
+ * HOUSE RULE: symbols used as DATA are quoted, and expressions built from
+ * a user symbol use a non-evaluating constructor.
+ *
+ * Maxima block locals and function parameters are DYNAMICALLY scoped (see
+ * `? block`: a non-local variable's value "is the value most recently
+ * assigned by an enclosing block, if any, otherwise ... the global
+ * environment").  So a bare symbol this file uses as a field name does not
+ * mean itself — it means whatever the caller last bound it to.  Concretely:
+ *
+ *   1. Association-list keys are quoted on BOTH sides.  Read with
+ *      assoc('classes, r), never assoc(classes, r); and construct with
+ *      ['classes = cls, ...], never [classes = cls, ...].
+ *
+ *      Both halves are required and fixing only one is worse than fixing
+ *      neither: with bare keys on both sides a caller's `classes : [1,2,3]`
+ *      corrupts the key symmetrically and the lookup still matches by
+ *      accident, so quoting only the reads breaks solves that used to work.
+ *
+ *   2. Subscripted names built from a USER variable use arraymake(v, [i]),
+ *      not subvar(v, i).  `subvar` evaluates v's value, so a caller with
+ *      anything bound to the user's variable name gets that value spliced
+ *      into the emitted recurrence.  arraymake does not evaluate.
+ *      (funmake is also safe but produces v(i), the wrong shape.)
+ *
+ *   3. List literals of the form [v1 = ..., v2 = ...], where v1/v2 hold the
+ *      user's symbols, are already safe — a literal does not re-evaluate the
+ *      left-hand side.  This is why seeds stayed correct while the
+ *      recurrence around them was being corrupted.
+ *
+ * Regression tests: test_symbol_hygiene_item16 in test_diophantine_solver.mac.
+ * ----------------------------------------------------------------------
  */
 display2d : false$
 
@@ -1614,8 +1647,8 @@ _pell_fundamental(D) := block(
      which is exactly Alpertron's "if F isn't a multiple of it" test. */
   if cg > 1 then (
     if not integerp(n/cg) then
-      return([ infinite_p = false, solutions = [],
-               method = "legendre_congruence" ]),
+      return([ 'infinite_p = false, 'solutions = [],
+               'method = "legendre_congruence" ]),
     n : n/cg
   ),
 
@@ -1677,20 +1710,20 @@ _pell_fundamental(D) := block(
   reps : uniq,
 
   if reps = [] then
-    return([ infinite_p = false, solutions = [], method = "legendre_congruence" ]),
+    return([ 'infinite_p = false, 'solutions = [], 'method = "legendre_congruence" ]),
 
   classes_out : [],
   for cc in reps do
-    classes_out : endcons([ seed = cc,
-                            recurrence_matrix = Pm,
-                            shift = sh ],
+    classes_out : endcons([ 'seed = cc,
+                            'recurrence_matrix = Pm,
+                            'shift = sh ],
                           classes_out),
 
-  [ infinite_p = true,
-    automorph = [r, s],
-    automorph_power = kpow,
-    classes = classes_out,
-    method = "legendre_congruence" ]
+  [ 'infinite_p = true,
+    'automorph = [r, s],
+    'automorph_power = kpow,
+    'classes = classes_out,
+    'method = "legendre_congruence" ]
 )$
 
 /* True iff [x1,y1] and [x2,y2] lie in the same solution class of x²−D·y²=N:
@@ -1785,12 +1818,12 @@ _pell_fundamental(D) := block(
   cls : [],
   for sd in seeds do
     cls : endcons(
-      [seed = sd, recurrence_matrix = mat, shift = [0, 0]],
+      ['seed = sd, 'recurrence_matrix = mat, 'shift = [0, 0]],
       cls),
-  [ infinite_p = true,
-    fundamental_unit = unit,
-    classes = cls,
-    method = "pell_lmm" ]
+  [ 'infinite_p = true,
+    'fundamental_unit = unit,
+    'classes = cls,
+    'method = "pell_lmm" ]
 )$
 
 /* Affine reduction of the general hyperbolic form to U² − D·V'² = M.
@@ -1982,8 +2015,8 @@ _pell_fundamental(D) := block(
   umat : matrix([u1, D*v1], [v1, u1]),
   pell : %pell_solve(D, M),
   raw : [],
-  for cl in assoc(classes, pell) do block([seedXY, sgn],
-    seedXY : assoc(seed, cl),
+  for cl in assoc('classes, pell) do block([seedXY, sgn],
+    seedXY : assoc('seed, cl),
     for sgn in [1, -1] do block([U, V, seen, st, xy, Un, Vn, g, done],
       U : sgn*seedXY[1],  V : sgn*seedXY[2],
       seen : [],  g : 0,  done : false,
@@ -2018,19 +2051,19 @@ _pell_fundamental(D) := block(
   classes_out : [],
   for cl in reps do
     classes_out : endcons(
-      [ seed = cl,
-        recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
-        shift = [Krec, Lrec] ],
+      [ 'seed = cl,
+        'recurrence_matrix = [[Prec, Qrec], [Rrec, Srec]],
+        'shift = [Krec, Lrec] ],
       classes_out),
 
   /* C2: no class lifts → do not falsely claim infinitely many solutions */
   if classes_out = [] then
-    return([ infinite_p = false, solutions = [], method = "pell_lmm" ]),
+    return([ 'infinite_p = false, 'solutions = [], 'method = "pell_lmm" ]),
 
-  [ infinite_p = true,
-    fundamental_unit = unit,
-    classes = classes_out,
-    method = "pell_lmm" ]
+  [ 'infinite_p = true,
+    'fundamental_unit = unit,
+    'classes = classes_out,
+    'method = "pell_lmm" ]
 )$
 
 /* Full solver for the hyperbolic case Δ = b²−4ac > 0.
@@ -2055,9 +2088,9 @@ _pell_fundamental(D) := block(
   D : b^2 - 4*a*c,
 
   if %is_perfect_square(D) then
-    return([ infinite_p = false,
-             solutions = %hyperbolic_factored(coeffs, vars),
-             method = "factorization" ]),
+    return([ 'infinite_p = false,
+             'solutions = %hyperbolic_factored(coeffs, vars),
+             'method = "factorization" ]),
 
   %solve_hyperbolic_legendre(coeffs, vars)
 )$
@@ -2109,14 +2142,12 @@ _pell_fundamental(D) := block(
   if diophantine_verbose then print(""),
 
   /* Step 2: Local solubility test.
-   * NOTE: the result-list keys below (obstruction, solutions, ...) are
-   * bare symbols — do NOT reuse those names for local variables here.
-   * If a local var named e.g. `solutions` were bound to a value and then
-   * used as `solutions = solutions` in the list literal, Maxima would
-   * evaluate the LHS symbol too (ordinary function-argument evaluation
-   * inside `[...]`), collapsing the pair into `value = value` and
-   * silently breaking assoc() lookups by that key. Hence obstr/sols
-   * instead of obstruction/solutions for the locals. */
+   * The obstr/sols/is_inf locals are named to avoid colliding with the
+   * result-list keys (obstruction, solutions, infinite_p). Since those keys
+   * are now quoted at both the construction and the read (see the HOUSE RULE
+   * in the file header), the collision no longer collapses `key = key` into
+   * `value = value` — but the distinct names stay: they keep the literals
+   * readable and they cost nothing. */
   obstr : test_solubility(eqn),
   if obstr # true then (
     if diophantine_verbose then print("LOCAL OBSTRUCTION at prime p = ", obstr[1]),
@@ -2124,16 +2155,16 @@ _pell_fundamental(D) := block(
     if diophantine_verbose then print("  -> NO INTEGER SOLUTIONS EXIST"),
     if diophantine_verbose then print(""),
     return([
-      equation = eqn,
-      coefficients = coeffs,
-      variables = vars,
-      type = type_str,
-      discriminant = D,
-      soluble = false,
-      obstruction = obstr,
-      solutions = [],
-      solution_count = 0,
-      method = "local_obstruction"
+      'equation = eqn,
+      'coefficients = coeffs,
+      'variables = vars,
+      'type = type_str,
+      'discriminant = D,
+      'soluble = false,
+      'obstruction = obstr,
+      'solutions = [],
+      'solution_count = 0,
+      'method = "local_obstruction"
     ])
   ),
   if diophantine_verbose then print("Local solubility: no obstruction found"),
@@ -2149,16 +2180,16 @@ _pell_fundamental(D) := block(
         print("Linear equation: no solution")
     ),
     result : [
-      equation = eqn,
-      coefficients = coeffs,
-      variables = vars,
-      type = "linear",
-      discriminant = 0,
-      soluble = sol_result[1],
-      obstruction = nil,
-      solution_form = sol_result[2],
-      infinite_p = true,
-      method = "linear_reduction"
+      'equation = eqn,
+      'coefficients = coeffs,
+      'variables = vars,
+      'type = "linear",
+      'discriminant = 0,
+      'soluble = sol_result[1],
+      'obstruction = nil,
+      'solution_form = sol_result[2],
+      'infinite_p = true,
+      'method = "linear_reduction"
     ]
   ) else if type_str = "xy-only" then (
     sols : _solve_xy_only(coeffs, vars),
@@ -2170,17 +2201,17 @@ _pell_fundamental(D) := block(
       )
     ),
     result : [
-      equation = eqn,
-      coefficients = coeffs,
-      variables = vars,
-      type = "xy-only",
-      discriminant = 0,
-      soluble = is(length(sols) > 0),
-      obstruction = nil,
-      solutions = sols,
-      solution_count = length(sols),
-      infinite_p = false,
-      method = "divisor_enumeration"
+      'equation = eqn,
+      'coefficients = coeffs,
+      'variables = vars,
+      'type = "xy-only",
+      'discriminant = 0,
+      'soluble = is(length(sols) > 0),
+      'obstruction = nil,
+      'solutions = sols,
+      'solution_count = length(sols),
+      'infinite_p = false,
+      'method = "divisor_enumeration"
     ]
   ) else if type_str = "elliptic" then (
     sols : %solve_elliptic(eqn, coeffs, vars),
@@ -2201,33 +2232,33 @@ _pell_fundamental(D) := block(
       )
     ),
     result : [
-      equation = eqn,
-      coefficients = coeffs,
-      variables = vars,
-      type = "elliptic",
-      discriminant = D,
-      soluble = is(length(sols) > 0),
-      obstruction = nil,
-      solutions = sols,
-      solution_count = length(sols),
-      infinite_p = false,
-      method = "discriminant_bounds"
+      'equation = eqn,
+      'coefficients = coeffs,
+      'variables = vars,
+      'type = "elliptic",
+      'discriminant = D,
+      'soluble = is(length(sols) > 0),
+      'obstruction = nil,
+      'solutions = sols,
+      'solution_count = length(sols),
+      'infinite_p = false,
+      'method = "discriminant_bounds"
     ]
   ) else if type_str = "parabolic" then (
     sol_result : %solve_parabolic(eqn, coeffs, vars),
     if diophantine_verbose then print("Parabolic case: ", length(sol_result), " branch(es) found"),
     if diophantine_verbose then print("Result: ", sol_result),
     result : [
-      equation = eqn,
-      coefficients = coeffs,
-      variables = vars,
-      type = "parabolic",
-      discriminant = 0,
-      soluble = is(length(sol_result) > 0),
-      obstruction = nil,
-      solution_form = sol_result,
-      infinite_p = is(length(sol_result) > 0),
-      method = "parabolic_branches"
+      'equation = eqn,
+      'coefficients = coeffs,
+      'variables = vars,
+      'type = "parabolic",
+      'discriminant = 0,
+      'soluble = is(length(sol_result) > 0),
+      'obstruction = nil,
+      'solution_form = sol_result,
+      'infinite_p = is(length(sol_result) > 0),
+      'method = "parabolic_branches"
     ]
   ) else if type_str = "hyperbolic" then (
     /* %solve_hyperbolic handles homogeneous, general-with-linear-terms,
@@ -2235,37 +2266,37 @@ _pell_fundamental(D) := block(
      * internally; call it unconditionally and derive soluble/infinite_p
      * from what it actually reports rather than assuming success. */
     sol_result : %solve_hyperbolic(eqn, coeffs, vars),
-    is_inf : assoc(infinite_p, sol_result),
+    is_inf : assoc('infinite_p, sol_result),
     if is_inf = true then (
       if diophantine_verbose then print("Hyperbolic case: infinite solutions (recurrence relations)"),
       result : [
-        equation = eqn,
-        coefficients = coeffs,
-        variables = vars,
-        type = "hyperbolic",
-        discriminant = D,
-        soluble = true,
-        obstruction = nil,
-        infinite_p = true,
-        solution_data = sol_result,
-        method = assoc(method, sol_result)
+        'equation = eqn,
+        'coefficients = coeffs,
+        'variables = vars,
+        'type = "hyperbolic",
+        'discriminant = D,
+        'soluble = true,
+        'obstruction = nil,
+        'infinite_p = true,
+        'solution_data = sol_result,
+        'method = assoc('method, sol_result)
       ]
     ) else (
-      sols : assoc(solutions, sol_result),
+      sols : assoc('solutions, sol_result),
       if diophantine_verbose then print("Hyperbolic case: ", length(sols), " finite solution(s) found"),
       result : [
-        equation = eqn,
-        coefficients = coeffs,
-        variables = vars,
-        type = "hyperbolic",
-        discriminant = D,
-        soluble = is(length(sols) > 0),
-        obstruction = nil,
-        infinite_p = false,
-        solutions = sols,
-        solution_count = length(sols),
-        solution_data = sol_result,
-        method = assoc(method, sol_result)
+        'equation = eqn,
+        'coefficients = coeffs,
+        'variables = vars,
+        'type = "hyperbolic",
+        'discriminant = D,
+        'soluble = is(length(sols) > 0),
+        'obstruction = nil,
+        'infinite_p = false,
+        'solutions = sols,
+        'solution_count = length(sols),
+        'solution_data = sol_result,
+        'method = assoc('method, sol_result)
       ]
     )
   ),
@@ -2311,15 +2342,15 @@ solve_diophantine(eqn, [opt]) := block([full, details],
  * See the plan / spec for the shape contract. Later clauses (parametric,
  * recurrence) are added in subsequent tasks. */
 solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
-  if assoc(soluble, result) = false then return([]),
-  vs : assoc(variables, result),
+  if assoc('soluble, result) = false then return([]),
+  vs : assoc('variables, result),
   v1 : vs[1], v2 : vs[2],
-  type_str : assoc(type, result),
+  type_str : assoc('type, result),
 
   /* Finite integer-point sets: elliptic, xy-only, hyperbolic-finite. */
   if type_str = "elliptic" or type_str = "xy-only"
-     or (type_str = "hyperbolic" and assoc(infinite_p, result) = false) then (
-    sols : assoc(solutions, result),
+     or (type_str = "hyperbolic" and assoc('infinite_p, result) = false) then (
+    sols : assoc('solutions, result),
     pts : [],
     for s in sols do
       if listp(s) and length(s) = 2 and integerp(s[1]) and integerp(s[2]) then
@@ -2330,7 +2361,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
   if type_str = "linear" then
     return(
       block([form, tt, ss, res],
-        form : assoc(solution_form, result),
+        form : assoc('solution_form, result),
         tt : %free_param([v1, v2], 't),
         if form[1] = all then (
           ss : %free_param([v1, v2, tt], 's),
@@ -2350,7 +2381,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
   if type_str = "parabolic" then
     return(
       block([form, tt, ss, res, br],
-        form : assoc(solution_form, result),
+        form : assoc('solution_form, result),
         tt : %free_param([v1, v2], 't),
         res : [],
         for br in form do (
@@ -2368,28 +2399,28 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
       )
     ),
 
-  if type_str = "hyperbolic" and assoc(infinite_p, result) = true then
+  if type_str = "hyperbolic" and assoc('infinite_p, result) = true then
     return(
       block([sdata, classes, c0, mat, sh, pp, qq, rr, sss, kk, ll, idx,
              xn, yn, xn1, yn1, rx, ry, seedlist, cl, sd],
-        sdata : assoc(solution_data, result),
-        classes : assoc(classes, sdata),
+        sdata : assoc('solution_data, result),
+        classes : assoc('classes, sdata),
         c0  : classes[1],
-        mat : assoc(recurrence_matrix, c0),
-        sh  : assoc(shift, c0),
+        mat : assoc('recurrence_matrix, c0),
+        sh  : assoc('shift, c0),
         pp : mat[1][1], qq : mat[1][2], rr : mat[2][1], sss : mat[2][2],
         kk : sh[1], ll : sh[2],
         idx : %free_param([v1, v2], 'n),
-        xn  : subvar(v1, idx),   yn  : subvar(v2, idx),
-        xn1 : subvar(v1, idx+1), yn1 : subvar(v2, idx+1),
+        xn  : arraymake(v1, [idx]),   yn  : arraymake(v2, [idx]),
+        xn1 : arraymake(v1, [idx+1]), yn1 : arraymake(v2, [idx+1]),
         rx : pp*xn + qq*yn,  if kk # 0 then rx : rx + kk,
         ry : rr*xn + sss*yn, if ll # 0 then ry : ry + ll,
         seedlist : [],
         for cl in classes do (
-          sd : assoc(seed, cl),
+          sd : assoc('seed, cl),
           seedlist : endcons([v1 = sd[1], v2 = sd[2]], seedlist)
         ),
-        [recurrence = [xn1 = rx, yn1 = ry], seeds = seedlist]
+        ['recurrence = [xn1 = rx, yn1 = ry], 'seeds = seedlist]
       )
     ),
 
@@ -2409,12 +2440,12 @@ print_solutions(result) := block([type_str, sols, fam],
     print("No integer solutions"),
     return(true)
   ),
-  if assoc(recurrence, result) # false then (
+  if assoc('recurrence, result) # false then (
     print("Infinite solutions via recurrence relations:"),
-    print("  ", assoc(recurrence, result)[1]),
-    print("  ", assoc(recurrence, result)[2]),
+    print("  ", assoc('recurrence, result)[1]),
+    print("  ", assoc('recurrence, result)[2]),
     print("Seeds:"),
-    for fam in assoc(seeds, result) do print("  ", fam),
+    for fam in assoc('seeds, result) do print("  ", fam),
     return(true)
   ),
   if listp(first(result)) then (
@@ -2426,35 +2457,35 @@ print_solutions(result) := block([type_str, sols, fam],
     return(true)
   ),
   /* Detailed struct path (unchanged below). */
-  type_str : assoc(type, result),
+  type_str : assoc('type, result),
   /* Check obstruction/insolubility before dispatching on type: a
    * result with a local obstruction still carries the classified
    * type (e.g. "hyperbolic"), so type-based dispatch alone would
    * wrongly report "Found 0 solutions" instead of the obstruction. */
-  if assoc(soluble, result) = false then (
-    if listp(assoc(obstruction, result)) then
-      print("No integer solutions (", assoc(obstruction, result)[2], ")")
+  if assoc('soluble, result) = false then (
+    if listp(assoc('obstruction, result)) then
+      print("No integer solutions (", assoc('obstruction, result)[2], ")")
     else
       print("No integer solutions")
   ) else if type_str = "elliptic" or type_str = "xy-only" then (
-    sols : assoc(solutions, result),
-    print("Found ", assoc(solution_count, result), " solutions:"),
+    sols : assoc('solutions, result),
+    print("Found ", assoc('solution_count, result), " solutions:"),
     for sol in sols do
       if listp(sol) and length(sol) = 2 then
         print("  (", sol[1], ", ", sol[2], ")")
   ) else if type_str = "hyperbolic" then (
-    if assoc(infinite_p, result) = true then (
+    if assoc('infinite_p, result) = true then (
       print("Infinite solutions via recurrence relations"),
       print("See solution_data for seeds and recurrence parameters")
     ) else (
-      sols : assoc(solutions, result),
-      print("Found ", assoc(solution_count, result), " solutions:"),
+      sols : assoc('solutions, result),
+      print("Found ", assoc('solution_count, result), " solutions:"),
       for sol in sols do
         if listp(sol) and length(sol) = 2 then
           print("  (", sol[1], ", ", sol[2], ")")
     )
   ) else if type_str = "linear" or type_str = "parabolic" then (
-    print("Parametric solution: ", assoc(solution_form, result))
+    print("Parametric solution: ", assoc('solution_form, result))
   )
 )$
 
@@ -2508,8 +2539,8 @@ diophantine_closed_form(sol) := block(
   [rec, seeds, e1, e2, v1, v2, idx, xn, yn,
    P, Q, K, R, S, L, tr, det, cx, cy, n, out, sd, a, b, x1, y1, fx, fy],
 
-  rec   : assoc(recurrence, sol),
-  seeds : assoc(seeds, sol),
+  rec   : assoc('recurrence, sol),
+  seeds : assoc('seeds, sol),
   if rec = false or seeds = false then
     error("diophantine_closed_form: expected an infinite hyperbolic result ",
           "with `recurrence` and `seeds` fields; got: ", sol),
@@ -2517,7 +2548,7 @@ diophantine_closed_form(sol) := block(
   e1 : rec[1],  e2 : rec[2],           /* x[n+1] = rx ,  y[n+1] = ry     */
   v1 : op(lhs(e1)),  v2 : op(lhs(e2)), /* base variable symbols          */
   idx : args(lhs(e1))[1] - 1,          /* the n in x[n+1] -> n           */
-  xn : subvar(v1, idx),  yn : subvar(v2, idx),
+  xn : arraymake(v1, [idx]),  yn : arraymake(v2, [idx]),
 
   [P, Q, K] : %cf_split(rhs(e1), xn, yn),
   [R, S, L] : %cf_split(rhs(e2), xn, yn),
@@ -2566,8 +2597,8 @@ diophantine_closed_form(sol) := block(
 diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
   [rec, seeds, v1, v2, idx, xn, yn, P, Q, K, R, S, L, inv, Pmi, shi,
    out, sd, cur, k, pts, start],
-  rec   : assoc(recurrence, rec_sol),
-  seeds : assoc(seeds, rec_sol),
+  rec   : assoc('recurrence, rec_sol),
+  seeds : assoc('seeds, rec_sol),
   if rec = false or seeds = false then
     error("diophantine_instantiate_recurrence: expected an infinite hyperbolic ",
           "result with `recurrence` and `seeds` fields; got: ", rec_sol),
@@ -2584,7 +2615,7 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
   /* the inverse, built once, only when we actually walk backward */
   if start < 0 then (
     idx : first(args(lhs(rec[1]))) - 1,
-    xn : subvar(v1, idx),  yn : subvar(v2, idx),
+    xn : arraymake(v1, [idx]),  yn : arraymake(v2, [idx]),
     P : ratcoeff(rhs(rec[1]), xn),  Q : ratcoeff(rhs(rec[1]), yn),
     K : subst([xn = 0, yn = 0], rhs(rec[1])),
     R : ratcoeff(rhs(rec[2]), xn),  S : ratcoeff(rhs(rec[2]), yn),
@@ -2605,9 +2636,9 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
     for k : start thru j do (
       if k >= i then pts : endcons([v1 = cur[1], v2 = cur[2]], pts),
       if k < j then
-        cur : [ratsimp(subst([subvar(v1, k) = cur[1], subvar(v2, k) = cur[2]],
+        cur : [ratsimp(subst([arraymake(v1, [k]) = cur[1], arraymake(v2, [k]) = cur[2]],
                              subst(n = k, rhs(rec[1])))),
-               ratsimp(subst([subvar(v1, k) = cur[1], subvar(v2, k) = cur[2]],
+               ratsimp(subst([arraymake(v1, [k]) = cur[1], arraymake(v2, [k]) = cur[2]],
                              subst(n = k, rhs(rec[2]))))]
     ),
     out : endcons(pts, out)
@@ -2669,7 +2700,7 @@ diophantine_invert_recurrence(rec) := block(
   rx  : rhs(rec[1]),  ry  : rhs(rec[2]),
   v1  : op(xn1),      v2  : op(yn1),
   idx : first(args(xn1)) - 1,           /* x[n+1] → n */
-  xn  : subvar(v1, idx),  yn : subvar(v2, idx),
+  xn  : arraymake(v1, [idx]),  yn : arraymake(v2, [idx]),
   P : ratcoeff(rx, xn),  Q : ratcoeff(rx, yn),
   K : subst([xn = 0, yn = 0], rx),
   R : ratcoeff(ry, xn),  S : ratcoeff(ry, yn),

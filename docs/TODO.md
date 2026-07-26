@@ -41,19 +41,14 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
 
-> **Item 16 is the third silent-wrong-answer item, and the one a caller can
-> trigger by accident.** The library uses bare symbols — `assoc` keys, and the
-> user's own variable names — in a language whose block locals are *dynamically
-> scoped*, so those symbols mean whatever the caller last bound them to. A
-> caller whose parameter happens to be named `e`, solving an equation in
-> `(d, e)`, gets a corrupted recurrence back; the same caller gets `[]` from
-> `diophantine_instantiate_recurrence`. Nothing in the 458-test suite solves an
-> equation whose unknowns are named after the library's internals, which is why
-> this is green. One half of item 16 has a **verified, suite-clean fix already
-> measured** (`subvar` → `arraymake`, 7 sites); the other half is the
-> 37 unquoted `assoc` keys that
-> [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md) asked
-> for and that are, on re-measurement, still every one of them bare.
+> **Item 16 is RESOLVED.** It was the third silent-wrong-answer item and the
+> one a caller could trigger by accident: the library used bare symbols —
+> `assoc` keys, and the user's own variable names — in a language whose block
+> locals are *dynamically scoped*, so those symbols meant whatever the caller
+> last bound them to. Both vectors are fixed and pinned by
+> `test_symbol_hygiene_item16`; the suite is **469 passed, 0 failed** (458
+> before, plus 11 new). See item 16 below for what the fix turned up that the
+> original analysis had missed.
 
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
@@ -456,15 +451,15 @@ published output, and the affected-spec-case table:
   and its inverse:
   [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
 - **Bare-symbol `assoc`-key dynamic-scope hazard** in `%solve_hyperbolic` /
-  `%solve_diophantine_full` — see
+  `%solve_diophantine_full` —
   [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md).
-  **Now tracked as vector A of item 16**, which re-measures it (38 bare keys, 0
-  quoted, 37 unshadowed) and adds a second, worse vector the doc does not cover.
-  The claim in this bullet that "the newer Section L instantiation functions were
-  checked against this pattern and are safe" **is false as written**: they are
-  safe against *this* pattern, but `diophantine_instantiate_recurrence` returns
-  `[]` under a caller-name collision on the equation's own variables — see item
-  16 vector B.
+  **RESOLVED as vector A of item 16.** That doc's analysis was correct as far as
+  it went but incomplete in two ways, both recorded in item 16: it counted only
+  the `assoc` *reads* and not the equally-bare keys on the construction side
+  (fixing only the reads makes things worse, not better), and its claim that
+  "the newer Section L instantiation functions were checked against this pattern
+  and are safe" was false as written — they were safe against *that* pattern but
+  not against vector B, the `subvar` capture on the equation's own variables.
 
 ## 8. Non-primitive forms get a power of the automorph, inflating the class count — RESOLVED
 
@@ -1077,12 +1072,91 @@ A `%push`/`%collect` helper pair, or simply a comment in the file header
 establishing `cons`+`reverse` as the house style, would stop the pattern
 reappearing; 60 existing sites suggest it was never a deliberate choice.
 
-## 16. Symbol hygiene: the library is not robust against the caller's names
+## 16. Symbol hygiene: the library is not robust against the caller's names — RESOLVED
 
-**Status: open. Correctness, silent. Two distinct vectors, one of them newly
-found and verified with a working fix; supersedes and absorbs
+**Resolved.** Both vectors are fixed, the convention is recorded as a HOUSE RULE
+in `diophantine_solver.mac`'s file header, and
+`test_symbol_hygiene_item16` (`test_diophantine_solver.mac`) pins them. Suite:
+**469 passed, 0 failed** (baseline 458, plus 11 new assertions). This item
+supersedes and absorbs
 [`bare-symbol-assoc-key-cleanup.md`](bare-symbol-assoc-key-cleanup.md), which
-covers only the first vector.**
+covered only the first vector and is now closed.
+
+### What was done
+
+1. **`subvar` → `arraymake` at the 7 sites** (vector B). Exactly as the analysis
+   below predicted: mechanical, and it fixed all three vector-B rows on its own.
+2. **Quoted the 37 bare `assoc` keys** (vector A) — **and the ~90 bare keys on
+   the *construction* side**, which the original analysis missed. See below.
+3. **File-header HOUSE RULE** stating the convention, so this does not regrow.
+
+### The one thing the original analysis got wrong
+
+Vector A was recorded as "37 unquoted `assoc` **reads**". Quoting only those
+**made the suite worse** — 2 failures became 4. The reason is that the keys were
+bare on *both* sides: the emitted association lists were built as
+`[classes = cls, ...]` with a bare LHS, which Maxima evaluates like any other
+argument. With a global `classes : [1,2,3]` bound, the *construction* wrote the
+key as `[1,2,3]` and the *read* looked up `[1,2,3]` — two bugs that cancelled,
+so the lookup matched by accident. Quoting one side alone breaks the accident
+and turns a silently-working solve into a failing one.
+
+So the fix is **both sides or neither**, and the file header now says so. This
+also explains why globals named `seed` and `solution_data` appeared harmless in
+the pre-fix measurements while `classes` and `recurrence` crashed: whether the
+cancellation held depended on which keys were read through a path that had also
+constructed them.
+
+The existing write-side guard the old doc mentions (aliasing locals to
+`obstr`/`sols`/`is_inf` so a literal does not collapse `key = key` into
+`value = value`) is now belt-and-braces rather than load-bearing; the aliases
+were kept and their comment corrected.
+
+### What is NOT covered by this fix
+
+**`%free_param` still checks names, not bindings** — the "Related weakness"
+below is unchanged and remains open. With a global `n : 7`, `%free_param` still
+returns `n` and the user gets a recurrence in an index symbol their own session
+evaluates to 7. No corruption was observed inside the solver, so it stays the
+low-severity leftover it was; it wants a `not boundp`-style test alongside the
+`member` test.
+
+Also unchanged: the `assoc` reads in `test_diophantine_solver.mac` itself are
+still bare. They are test-side and run under known bindings, so they are not a
+hazard, but they are not a model to copy.
+
+### Tests added (11)
+
+Four are true reproducers that failed before the fix and pass after:
+the two hyperbolic rows and `diophantine_instantiate_recurrence` under a caller
+whose parameter is named `e` (vector B), and a solve under a global
+`classes : [1,2,3]` (vector A, which errored outright). Three more globals
+(`seed`, `recurrence`, `solution_data`) are asserted the same way — `recurrence`
+also failed pre-fix, the other two passed by the cancellation described above
+and are kept as controls.
+
+The remaining four are **pins, not reproducers**, and the test file says so:
+the classification spectrum solved in `(d, e)` and `(a, b)` against `(x, y)`,
+a hyperbolic whose unknowns are literally named `recurrence` and `seeds`, and an
+elliptic whose unknowns are named `seed` and `classes`. **All four passed before
+the fix too** — verified against `HEAD`, byte-identical output. Merely *naming*
+an unknown after an internal is harmless because the symbol stays unbound and
+self-evaluates; only a *bound* symbol corrupts anything. The TODO's original
+prediction here was right, and the distinction is worth keeping straight.
+
+`−x²+a·x−2` is still not testable: it errors for the unrelated reason in item 2
+(`a = 0` layout unsupported). Pin it there when that lands.
+
+### Original report
+
+*Everything below is the entry as filed, kept for the derivation and the
+measurements. Its "Fix direction" and "Tests to add" subsections are historical
+— what actually landed is above, and differs in the one respect noted there
+(reads alone are not enough). The `%free_param` weakness is the exception: it is
+still open exactly as described.*
+
+**Two distinct vectors, one of them newly found and verified with a working
+fix.**
 
 **The root cause is one fact about Maxima**, and it is worth quoting `? block`
 directly because it is also the fix:

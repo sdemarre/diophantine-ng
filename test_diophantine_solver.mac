@@ -2297,6 +2297,121 @@ test_known_class_loss_item9() := block([box],
   print("")
 )$
 
+/* ========== TODO item 16: symbol hygiene ==========
+ *
+ * Maxima block locals and function parameters are DYNAMICALLY scoped, so any
+ * symbol this library uses bare — an `assoc` key, or the user's own variable
+ * name fed to `subvar` — means whatever the caller last bound it to, not
+ * itself.  These tests exercise the library from callers that bind such
+ * names, which nothing else in this suite does.
+ *
+ * The callers below are deliberately ordinary: `%tst_caller_e`'s parameter is
+ * named `e` because a caller passing an equation around has every right to
+ * call its parameter that, and the equation it passes is written in (d, e).
+ *
+ * Each assertion compares the dirty caller's answer against the SAME solve
+ * from a clean caller, so the expected value is derived, not transcribed —
+ * there are no 78-digit literals to drift.
+ *
+ * EARLY EXIT: none.  The body is a flat sequence of `check` calls and
+ * `block(...)` forms; there is no `return`, `go`, or loop in it.
+ */
+%tst_caller_e(lbl, e) := solve_diophantine(e)$
+%tst_caller_e_inst(lbl, e) :=
+  diophantine_instantiate_recurrence(solve_diophantine(e), n, 0, 3)$
+
+/* One equation per solver path, in whatever pair of unknowns is passed in. */
+%tst_spectrum(u, v) := [
+  solve_diophantine(3*u + 5*v - 1),                        /* linear      */
+  solve_diophantine(u*v - 6),                              /* xy-only     */
+  solve_diophantine(u^2 + v^2 - 25),                       /* elliptic    */
+  solve_diophantine(u^2 + 2*u*v + v^2 + u - v - 2),        /* parabolic   */
+  solve_diophantine(u^2 - 2*v^2 - 1),                      /* hyp, infinite */
+  solve_diophantine(u^2 - 2*v^2 - 7)]$                     /* hyp, seeds  */
+
+test_symbol_hygiene_item16() := block([E, clean],
+  print("--- TODO item 16: symbol hygiene against caller name collisions ---"),
+
+  /* --- Vector B: the caller's binding leaks into the EMITTED recurrence --- */
+
+  clean : solve_diophantine(d^2 - 2*e^2 - 1),
+  check("item 16B: hyperbolic (infinite) under a caller whose parameter is `e`",
+        %tst_caller_e("", d^2 - 2*e^2 - 1), clean),
+
+  clean : solve_diophantine(d^2 - 2*e^2 - 7),
+  check("item 16B: hyperbolic (finite seeds) under a caller whose parameter is `e`",
+        %tst_caller_e("", d^2 - 2*e^2 - 7), clean),
+
+  clean : diophantine_instantiate_recurrence(
+            solve_diophantine(d^2 - 2*e^2 - 1), n, 0, 3),
+  check("item 16B: instantiate_recurrence under a caller whose parameter is `e`",
+        %tst_caller_e_inst("", d^2 - 2*e^2 - 1), clean),
+
+  /* --- Vector A: a global bound to an `assoc` key name poisons the read ---
+   * errcatch, not a bare call: the unfixed library ERRORS here, and an error
+   * escaping `check`'s argument would abort the whole suite. */
+
+  E : -3*x^2 + x*y + y^2 + 2*x - y + 1,
+  clean : solve_diophantine(E),
+
+  block([],
+    classes : [1, 2, 3],
+    check("item 16A: hyperbolic solve with a global `classes` bound to a list",
+          errcatch(solve_diophantine(E)), [clean]),
+    kill(classes)),
+
+  block([],
+    seed : [1, 2, 3],
+    check("item 16A: hyperbolic solve with a global `seed` bound to a list",
+          errcatch(solve_diophantine(E)), [clean]),
+    kill(seed)),
+
+  block([],
+    recurrence : [1, 2, 3],
+    check("item 16A: hyperbolic solve with a global `recurrence` bound to a list",
+          errcatch(solve_diophantine(E)), [clean]),
+    kill(recurrence)),
+
+  block([],
+    solution_data : [1, 2, 3],
+    check("item 16A: hyperbolic solve with a global `solution_data` bound to a list",
+          errcatch(solve_diophantine(E)), [clean]),
+    kill(solution_data)),
+
+  /* --- Pins, not reproducers ---
+   * Everything below ALSO passed before the item 16 fix, and is here to keep
+   * it that way.  Merely *naming* an unknown after one of the library's
+   * internals is harmless: the symbol stays unbound, so it self-evaluates.
+   * Only a symbol the caller has BOUND corrupts anything, which is what the
+   * assertions above cover.  Do not read these as evidence of the defect. */
+
+  /* The whole classification spectrum, solved in (d, e) and in (a, b) —
+   * every one of which names a coefficient the library uses internally —
+   * must agree with the (x, y) answers modulo renaming. */
+  block([sxy, sde, sab],
+    sxy : %tst_spectrum(x, y),
+    sde : subst([d = x, e = y], %tst_spectrum(d, e)),
+    sab : subst([a = x, b = y], %tst_spectrum(a, b)),
+    check("item 16: spectrum in (d, e) equals spectrum in (x, y)", sde, sxy),
+    check("item 16: spectrum in (a, b) equals spectrum in (x, y)", sab, sxy)),
+
+  /* Unknowns named after the OUTPUT keys, so the emitted association list has
+   * `recurrence = [recurrence[n+1] = ...]` and `seeds = [[seeds = 0], ...]`:
+   * key and variable collide textually and the structure must still be right. */
+  check("item 16: hyperbolic whose unknowns are named `recurrence` and `seeds`",
+        solve_diophantine(recurrence^2 - 2*seeds^2 - 1),
+        /* rename the (x, y) answer's VARIABLES to the colliding names; the
+         * association keys are already `recurrence`/`seeds` and are untouched
+         * by this subst, so the expected value has the collision built in */
+        subst([x = recurrence, y = seeds],
+              solve_diophantine(x^2 - 2*y^2 - 1))),
+
+  check("item 16: elliptic whose unknowns are named `seed` and `classes`",
+        length(solve_diophantine(seed^2 + classes^2 - 25)), 12),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -2338,6 +2453,7 @@ run_all_tests() := block([],
   test_hyperbolic_differential(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
+  test_symbol_hygiene_item16(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
