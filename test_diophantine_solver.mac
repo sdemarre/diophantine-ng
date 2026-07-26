@@ -673,6 +673,18 @@ test_form_norm1_seeds() := block([prm, sds, ok, sd],
   for sd in sds do
     if 5*sd[1]^2 - 13*sd[1]*sd[2] + sd[2]^2 # 287719 then ok : false,
   check_bool("norm1_seeds 149 all satisfy aX²+bXY+cY²=n'", ok),
+  /* non-emptiness is the load-bearing half: "every returned seed is valid" is
+     vacuously true of []. This is the exact hole through which the plan's
+     original (Y,k) pairing — which finds zero seeds — reached review. */
+  check_bool("norm1_seeds 149 non-empty", length(sds) > 0),
+
+  /* the seed set is closed under negation: Y is a CF denominator and so never
+     negative, but a(−X)²+b(−X)(−Y)+c(−Y)² = aX²+bXY+cY², and the caller's
+     affine lift is not sign-symmetric — dropping the negated member loses
+     whole solution classes (C1). */
+  ok : true,
+  for sd in sds do if not member([-sd[1], -sd[2]], sds) then ok : false,
+  check_bool("norm1_seeds 149 closed under negation", ok),
 
   /* case 1 (x²−2y²−1): n' = 1, T = 0 is a root of T²−2 ≡ 0 mod 1 */
   sds : %form_norm1_seeds(1, 0, -2, 1, 0, 8),
@@ -1557,7 +1569,7 @@ test_form_unimodular_sub() := block([r, i, j, m, q, a2, b2, c2, lhs_e, rhs_e],
   /* 2X²+6XY+3Y² with n'=6: gcd(a,b,n')=2 and gcd(b,c,n')=3, so both the primary
      and dual rungs are unavailable — and, crucially, the two obstructions come
      from DIFFERENT primes, which is what makes the rung solvable at all.
-     D = 36−24 = 20−8 = 12, non-square. */
+     D = 36−24 = 12, non-square. */
   r : %form_unimodular_sub(2, 6, 3, 6),
   i : r[1], j : r[2], m : r[3], q : r[4],
   a2 : r[5], b2 : r[6], c2 : r[7],
@@ -1650,12 +1662,30 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
   check("legendre C2 no solutions", assoc(solutions, res), []),
   check("legendre C2 method", assoc(method, res), "legendre_congruence"),
 
-  /* no two classes share an orbit — the property the old count assertion was
-     proxying for */
-  res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
-  cls : assoc(classes, res),
-  check_bool("legendre anchor seeds are orbit-distinct",
-             length(setify(makelist(assoc(seed, cc), cc, cls))) = length(cls)),
+  /* No two classes share an orbit — the property the old count assertion was
+     proxying for. This must be a %same_orbit test, not a setify/length one:
+     the class list is built by member-dedup, so its seeds are distinct BY
+     CONSTRUCTION and comparing length(setify(seeds)) to length(cls) asserts
+     nothing. It also has to run on the multi-class equations; the anchor has
+     exactly one class, so on its own it would assert 1 = 1 either way. */
+  ok : true,
+  for cc in [ [-3, 1, 1, 2, -1, 1],   /* 1 class  */
+              [1, 0, -3, 0, 0, -1],   /* 2 classes */
+              [1, 0, -5, 0, 0, -4],   /* 6 classes */
+              [2, 1, -2, 0, 0, 4],    /* 6 classes — the C2 defect's equation */
+              [1, 0, -7, 3, -2, -5] ] do
+    block([r, cl, sds, Pm, sh, s1, s2],
+      r  : %solve_hyperbolic_legendre(cc, [x, y]),
+      cl : assoc(classes, r),
+      sds : makelist(assoc(seed, k), k, cl),
+      Pm : assoc(recurrence_matrix, cl[1]),
+      sh : assoc(shift, cl[1]),
+      for s1 in sds do
+        for s2 in sds do
+          if s1 # s2 and %same_orbit(s1, s2, Pm, sh, 50) then (
+            ok : false,
+            print("    ORBIT-DUPLICATE classes for ", cc, ": ", s1, " ", s2))),
+  check_bool("legendre classes are pairwise orbit-distinct (5 equations)", ok),
 
   print("")
 )$
