@@ -541,9 +541,27 @@ right class count and lose nothing. That is the proof that the defect is seed
 
 ### Why the suite does not catch it
 
-`test_hyperbolic_sweep`'s grid is `|a|,|c| ≤ 3`, where no equation reaches
-`k > 1` on a non-primitive form, so all 576 stay green. Every affected equation
-needs `|a|` or `|c| ≥ 3` *and* a content > 1 *and* `d` or `e ≠ 0`.
+None of the four reproducers is in the 576-equation grid `test_hyperbolic_sweep`
+sweeps at all. That grid holds `|a|,|c| ≤ 3` and `|b| ≤ 3`; the four reproducers
+need `|a| = 6` (`[-6,-6,6,2,-2,-4]`), `|b| = 4` (`[-4,4,4,1,-2,-3]`), or
+`|b| = 6` (both `[±3,±6,∓6,1,1,0]` cases) — each one is outside the grid on at
+least one coefficient. So the sweep's greenness is not evidence about this
+defect in either direction; the grid simply never generates these equations.
+
+**The earlier claim in this section — that the grid "contains no non-primitive
+equation reaching `k > 1`" — was checked directly and is false.** Of the grid's
+48 non-primitive equations, **17 have `automorph_power > 1`**: six with
+`cg = 3, k = 4` (`[-3,-3,3,1,1,0]`, `[-3,-3,3,-2,1,1]`, `[-3,3,3,1,1,0]`,
+`[3,-3,-3,1,1,0]`, `[3,-3,-3,1,-2,-3]`, `[3,3,-3,1,1,0]`) and ten with
+`cg = 2, k = 3` (the `[±2,±2,∓2,·,·,·]` rows across the `(d,e,f)` triples).
+**All 17 pass** — the sweep loses no point and reports no error on any of them.
+So "content > 1 AND `k > 1` AND `d` or `e ≠ 0`" is **not** the discriminating
+condition for this defect: whether a class actually gets dropped depends on
+which sub-orbit the `%pqa_periods` representatives land in relative to the
+congruence-invariant subgroup, a property this analysis does not characterise.
+The only thing established is the negative fact above — the four known
+reproducers are simply absent from the grid, which is why the grid's
+greenness says nothing either way about this defect.
 
 ### Fix direction
 
@@ -556,7 +574,21 @@ power), so every sub-orbit of the congruence-invariant subgroup gets a candidate
 That is `k−1` extra 2×2 multiplies per representative and bounded by
 construction, unlike a period count.
 
-**Tests to add:** the four equations above, asserting class count and
-`%brute_points` coverage; and widen `test_hyperbolic_sweep`'s grid to `|a|,|c| ≤ 4`
-with a content-bearing row, which is the cheapest way to keep this class of
-defect inside the suite's domain.
+**Tests added:** the four equations above are pinned as a characterization test,
+`test_known_class_loss_item9` (`test_diophantine_solver.mac`) — it asserts the
+*current, known-wrong* class count / `infinite_p` / lost-point values, with a
+comment stating what the correct values must become once this item is fixed.
+It exists so a change to the affected code path is noticed, not so the defect
+looks fixed.
+
+Widening `test_hyperbolic_sweep`'s grid to `|a|,|c| ≤ 4` was previously
+recommended here, but that recommendation **omitted `|b|`**: two of the four
+reproducers (`[-3,-6,6,1,1,0]` and `[3,6,-6,1,1,0]`) need `|b| = 6`, so they
+stay outside *any* grid capped at `|a|,|b|,|c| ≤ 4` — widening does not catch
+them regardless of how the cap is written. A grid widened to
+`|a|,|b|,|c| ≤ 4` would catch exactly **one** of the four
+(`[-4,4,4,1,-2,-3]`, whose `(d,e,f) = (1,-2,-3)` is already one of the sweep's
+six triples), at the cost of a larger sweep on every future run. The four
+literal reproducers pinned above cover all four for free, so that is the
+better instrument for this specific defect; grid widening is not recommended
+as a substitute.

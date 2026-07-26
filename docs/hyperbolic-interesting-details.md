@@ -404,10 +404,44 @@ Zero exhaustions at `kmax=400` in either. Worst case `k=2` throughout.
 
 **`kbound` cannot be derived from the unit index.** The natural conjecture — that
 the `ε₁`-level automorph always has an integral shift, so shift-`k` divides
-unit-`k` — is **false**: 12,888 of the 68,040 exhaustive cases violate it, and all
-six pairs `(shift-k, unit-k) ∈ {1,2}×{1,2,3}` occur, including `(2,1)` 10,824
-times and `(2,3)` 2,064 times. The bound on `kbound` is empirical only. Hence
-**default 4** (2× margin) with the loud error on exhaustion retained.
+unit-`k` — is **false**. Originally (pre item 8, both `k`s on the `ε_D` scale):
+12,888 of the 68,040 exhaustive cases violated it, and all six pairs
+`(shift-k, unit-k) ∈ {1,2}×{1,2,3}` occurred, including `(2,1)` 10,824 times and
+`(2,3)` 2,064 times. The bound on `kbound` is empirical only. Hence **default 4**
+(2× margin) with the loud error on exhaustion retained.
+
+**Re-measured after TODO item 8 — this pair enumeration changed too, not just
+the shift-`k` table above (already re-measured in the addendum just below).**
+`shift_ladder` in `verify_automorph_ladder.mac` now reports `ε_fD` rungs (the
+*primitive* form's ladder — the item 8 fix, detailed in that same addendum),
+while `unit_index(D)` still reports the
+`ε_D`-scale unit index from the "Unit index" section above. For a non-primitive
+tuple these are no longer even nominally the same kind of quantity — **a third
+instance of "two different integers called `k`"** in this codebase, on top of
+the `D`-vs-`D/4` confusion already flagged twice above. Re-running the same
+68,040-tuple sweep today (`maxima --very-quiet -b verify_automorph_ladder.mac`)
+gives **14** distinct `(shift-k, unit-k)` pairs, not six, with
+`shift-k ∈ {1,2,3,4,5,6,12}`, and **16,232** divisibility violations, not
+12,888:
+
+| pair | count | pair | count |
+|---|---|---|---|
+| `[1,1]` | 30,532 | `[3,2]`  | 336 |
+| `[1,2]` | 6,328  | `[4,1]`  | 1,440 |
+| `[1,3]` | 6,948  | `[4,3]`  | 224 |
+| `[2,1]` | 9,688  | `[5,3]`  | 320 |
+| `[2,2]` | 8,000  | `[6,1]`  | 448 |
+| `[2,3]` | 1,904  | `[6,2]`  | 240 |
+| `[3,1]` | 1,488  | `[12,1]` | 144 |
+
+This is not "the old numbers were wrong" — they correctly measured `ε_D`-scale
+shift-`k`, pre item 8. What changed is the ladder itself: `shift_ladder` calls
+`%form_automorph`, which item 8 moved onto the primitive form's `ε_fD` for
+non-primitive tuples, so `shift-k` here now runs on a finer scale than
+`unit-k` and the wider range (`k` up to 12, not 2) is exactly that finer ladder
+reaching further. Treat any future re-run of this table the same way: check
+which ladder scale `shift_ladder` is on before comparing its counts across a
+change that touches `%form_automorph`.
 
 **Re-measured after TODO item 8, and the scale of `k` changed.** The tables above
 count rungs of the `ε_D` ladder. `%form_automorph` now walks the **primitive**
