@@ -1128,6 +1128,16 @@ _pell_fundamental(D) := block(
  * Two periods: solutions of the norm-1 equation need not appear in the first
  * (TODO item 1, docs/lmm-extra-period-design.md).
  *
+ * SIGN CLOSURE: Y is always row[6] = B_i, a continued-fraction denominator, so
+ * Y ≥ 0 and the scan can only ever emit one member of each ± pair. But
+ * a(−X)²+b(−X)(−Y)+c(−Y)² = aX²+bXY+cY², so [−X,−Y] is a solution whenever
+ * [X,Y] is, and the caller's affine lift x = (X+α)/sc is NOT sign-symmetric —
+ * the surviving member can fail the integrality gate while its negation passes.
+ * (e.g. a=1,b=−3,c=−3,n'=−21,T=12,D=21: every emitted seed fails the lift while
+ * [3,−5], [−18,−5], [87,−110], [−417,−110] all lift to genuine solutions.) So
+ * the negations are appended before the dedup, which then folds away any pair
+ * that was already symmetric.
+ *
  * Accumulates every hit, so no early exit — a `for … unless` would be wrong
  * here, we want them all. */
 %form_norm1_seeds(a, b, c, np, T, D) := block(
@@ -1159,7 +1169,9 @@ _pell_fundamental(D) := block(
       )
     )
   ),
-  /* dedupe by exact equality, order preserved */
+  /* close under negation (see SIGN CLOSURE above), then dedupe by exact
+     equality, order preserved */
+  out : append(out, map(lambda([p], [-p[1], -p[2]]), out)),
   block([uniq, p], uniq : [],
     for p in out do if not member(p, uniq) then uniq : endcons(p, uniq),
     uniq)
@@ -1300,8 +1312,8 @@ _pell_fundamental(D) := block(
   cur
 )$
 
-/* Third rung of the T-reduction ladder: when neither gcd(a,b,n')=1 (primary)
- * nor gcd(b,c,n')=1 (dual) holds, change basis by a unimodular substitution
+/* Third rung of the T-reduction ladder: when neither gcd(a,n')=1 (primary)
+ * nor gcd(c,n')=1 (dual) holds, change basis by a unimodular substitution
  *   X = i·X' + j·Y',  Y = m·X' + q·Y',   i·q − j·m = 1
  * chosen so that the new leading coefficient is coprime to n', which restores
  * the primary rung. docs/alpertron-methods.md §6.1.
@@ -1310,7 +1322,11 @@ _pell_fundamental(D) := block(
  * DIFFERENT primes: if a single prime p divides all of a, b, c and n', then
  * a·i² + b·i·m + c·m² ≡ 0 (mod p) for any i, m, and the search exhausts with
  * an error. That is the intended behaviour — the rung is genuinely applicable
- * only when the divisibility structures are independent.
+ * only when the divisibility structures are independent. Note that
+ * %solve_hyperbolic_legendre divides the content gcd(a,b,c) out of the
+ * homogeneous form before it ever reaches this rung, so that exhaustion is
+ * unreachable from the public entry point; it remains reachable by calling this
+ * helper directly with a non-primitive form, which the unit tests do.
  *
  * Search order is Alpertron's: 0 ≤ i < |n'|, 0 ≤ m ≤ i+1, first coprime (i,m)
  * with gcd(a·i²+b·i·m+c·m², n') = 1. j and q come from gcdex: gcdex(i,m)
@@ -1321,9 +1337,11 @@ _pell_fundamental(D) := block(
  * is already the homogenized constant from stage 1.
  *
  * This rung subsumes a case TODO item 2 rejects: with a = 0 the norm-1 form
- * collapses (R = a·n' = 0) so the primary rung is invalid, but the dual rung
- * covers it whenever c ≠ 0, and a = c = 0 means Δ = b² is a perfect square and
- * never reaches here. a = 0 stops being a special case.
+ * collapses (R = a·n' = 0), and the corrected primary gate gcd(a,n') = 1
+ * becomes gcd(0,n') = |n'|, so the primary rung is skipped for every |n'| > 1
+ * and the dual rung (or this one) takes over. a = 0 in fact never reaches here
+ * at all — it makes Δ = b² a perfect square, which the dispatcher factors —
+ * but the gate no longer depends on that being true.
  *
  * Uses catch/throw: the first usable (i,m) is the answer and the enclosing
  * double loop must be abandoned entirely — a flag would not stop either loop. */
@@ -1351,12 +1369,17 @@ _pell_fundamental(D) := block(
 
 /* The Legendre/congruence hyperbolic solver: Δ > 0 and non-square.
  *
- * Five stages (spec §1):
+ * Five stages (spec §1), plus a content reduction between 1 and 2:
  *   1. %legendre_homogenize   D·x = X+α, D·y = Y+β  ⇒  aX²+bXY+cY² = n
+ *   1b. content              divide the homogeneous form by gcd(a,b,c)
  *   2. %form_square_scales    per g with g²|n, solve n/g² primitively
  *   3. %form_class_roots      roots of a·T²+b·T+c ≡ 0 (mod |n'|)
  *   4. %form_norm1_seeds      X = T·Y − n'·k  ⇒  P·Y²+Q·Yk+R·k² = 1
  *   5. %form_automorph        the (t,u) of t²−Du²=4 → matrix + shift
+ *
+ * `vars` is unused; it is kept so this function is call-compatible with
+ * %solve_hyperbolic_old_path, which the differential oracle in the test suite
+ * relies on to invoke both paths through the same code.
  *
  * The load-bearing change: integrality of the lift is decided by a CONGRUENCE,
  * once per candidate seed — 8 times for the 149-case — rather than once per
@@ -1365,9 +1388,10 @@ _pell_fundamental(D) := block(
  * Canonicalising each surviving point before dedup makes orbit-equal points
  * literally equal, so dedup is `member`, not a bounded bidirectional walk.
  *
- * EARLY EXIT: exactly one — the top-level `return` for the no-solution case.
+ * EARLY EXIT: two, both top-level `return`s for a no-solution case — the
+ * content check (gcd(a,b,c) ∤ n) and the empty-representative check.
  * A `return` at the top level of a `block` does exit the block, which is what
- * that line relies on; a `return` inside any of the `for` loops below would
+ * those two lines rely on; a `return` inside any of the `for` loops below would
  * exit only the loop, so none is used there. Every loop must run to completion
  * anyway (all scales, all roots, all seeds contribute), so there is nothing to
  * cut short. Every other early exit is inside a helper, and which mechanism it
@@ -1383,10 +1407,10 @@ _pell_fundamental(D) := block(
  * block locals are dynamically scoped, so a local of the same name would
  * poison every caller's lookup. */
 %solve_hyperbolic_legendre(coeffs, vars) := block(
-  [a, b, c, d, e, f, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
-   raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc],
+  [a, b, c, d, e, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
+   cg, fa, fb, fc, fD, raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
-  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  d : coeffs[4], e : coeffs[5],
   D : b^2 - 4*a*c,
 
   /* stage 5 first: the automorph does not depend on the seeds, and its ladder
@@ -1398,6 +1422,27 @@ _pell_fundamental(D) := block(
 
   hom : %legendre_homogenize(coeffs),
   n : hom[1],  al : hom[2],  be : hom[3],  sc : hom[4],
+
+  /* CONTENT (docs/alpertron-methods.md §6.1, "first factor out gcd(A,B,C)").
+     With cg | a,b,c the form only ever takes values divisible by cg, so
+     cg ∤ n is a genuine no-solution answer, not an error. Otherwise divide the
+     HOMOGENIZED equation through by cg — never the affine one, whose d,e,f need
+     not be divisible by cg at all. The homogenization has already absorbed
+     d,e,f into n, so the reduction is unconditional here. The reduced form
+     (fa,fb,fc) drives stages 2-4 with its own discriminant fD = D/cg²; the
+     automorph, the affine shift and the lift divisor sc all stay on the
+     ORIGINAL coefficients, because they describe the original (x,y) equation.
+     Note that when d or e is nonzero cg² | D and hence cg² | n, so the
+     no-solution branch can only fire on the d = e = 0 shortcut, where n = −f —
+     which is exactly Alpertron's "if F isn't a multiple of it" test. */
+  cg : gcd(gcd(a, b), c),
+  fa : a,  fb : b,  fc : c,  fD : D,
+  if cg > 1 then (
+    if not integerp(n/cg) then
+      return([ infinite_p = false, solutions = [],
+               method = "legendre_congruence" ]),
+    fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,  n : n/cg
+  ),
 
   raw : [],
 
@@ -1411,25 +1456,29 @@ _pell_fundamental(D) := block(
     for g in scales do block([npr, rts, tt, p],
       npr : n/g^2,
       /* T-reduction ladder (spec §3). The unimodular rung changes basis, so its
-         seeds are mapped back through the substitution before lifting. */
-      if gcd(gcd(a, b), npr) = 1 then (
-        rts : %form_class_roots(a, b, c, abs(npr)),
+         seeds are mapped back through the substitution before lifting.
+         The rung predicate is gcd(LEADING COEFFICIENT, n') = 1, not
+         gcd(a,b,n') = 1: X = T·Y − n'·k can only represent a primitive (X,Y)
+         when gcd(Y,n') = 1, and for primitive (X,Y) a prime p dividing both n'
+         and Y forces p | aX², hence p | a. */
+      if gcd(fa, npr) = 1 then (
+        rts : %form_class_roots(fa, fb, fc, abs(npr)),
         for tt in rts do
-          for p in %form_norm1_seeds(a, b, c, npr, tt, D) do
+          for p in %form_norm1_seeds(fa, fb, fc, npr, tt, fD) do
             raw : endcons([g*p[1], g*p[2]], raw)
-      ) elseif gcd(gcd(b, c), npr) = 1 then (
+      ) elseif gcd(fc, npr) = 1 then (
         /* dual rung: solve with (c,b,a) and swap the coordinates back */
-        rts : %form_class_roots(c, b, a, abs(npr)),
+        rts : %form_class_roots(fc, fb, fa, abs(npr)),
         for tt in rts do
-          for p in %form_norm1_seeds(c, b, a, npr, tt, D) do
+          for p in %form_norm1_seeds(fc, fb, fa, npr, tt, fD) do
             raw : endcons([g*p[2], g*p[1]], raw)
       ) else block([sub, i2, j2, m2, q2, a2, b2, c2],
-        sub : %form_unimodular_sub(a, b, c, npr),
+        sub : %form_unimodular_sub(fa, fb, fc, npr),
         i2 : sub[1], j2 : sub[2], m2 : sub[3], q2 : sub[4],
         a2 : sub[5], b2 : sub[6], c2 : sub[7],
         rts : %form_class_roots(a2, b2, c2, abs(npr)),
         for tt in rts do
-          for p in %form_norm1_seeds(a2, b2, c2, npr, tt, D) do
+          for p in %form_norm1_seeds(a2, b2, c2, npr, tt, fD) do
             raw : endcons([g*(i2*p[1] + j2*p[2]),
                            g*(m2*p[1] + q2*p[2])], raw)
       )
