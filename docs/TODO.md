@@ -1408,6 +1408,27 @@ Three pieces:
 > RULE already in `diophantine_solver.mac`'s header covers this — it is the
 > same rule, applied to a Maxima API rather than to our own `assoc` keys.
 
+**All three slots are `'integer`. Never `'natural_number`** — the `%n` family
+is available and looks like a free tightening for the recurrence index, but it
+would be **wrong**, and wrong in a way that loses solutions:
+
+- **`n` (recurrence index) ranges over ℤ, and this is load-bearing.** Orbits are
+  bi-infinite and seeds sit mid-orbit. Instantiating `x² − 2y² − 1` over
+  `n = −3…3` returns `(−99,70)`, `(−17,12)`, `(−3,2)` at the negative indices —
+  genuine solutions, none of them reachable forward from the seed. Forward-only
+  iteration reaches **6 of the anchor's 11** smallest solutions; that was item
+  7's third bug and the reason `diophantine_instantiate_recurrence` learned to
+  walk backward. Declaring the index a natural number re-asserts exactly the
+  restriction that fix removed, and hands the caller `is(n >= 0) = true` to
+  confirm it.
+- **`t` and `s` range over ℤ** too. The linear family `[x = 5t+2, y = −3t−1]` is
+  satisfied at `t = −2…2`; the parabolic branches are quadratic in `t`
+  (`−2t²+t+1`), so negative `t` yields distinct points rather than repeats.
+
+`'natural_number` has no use in this library. If a bounded parameter is ever
+needed, revisit — but state the bound in the answer, do not encode it in the
+symbol's type.
+
 **How many slots: three, not two.** The obvious reading is one for `t` and one
 for `n`, but the degenerate branches emit **two parameters at once** —
 `solution_set`'s linear `all` case returns `[[v1 = tt, v2 = ss]]` (`:2365`,
