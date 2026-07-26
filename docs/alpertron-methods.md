@@ -390,7 +390,11 @@ an *even* `√(Δ/4)` coefficient (`Δ/4 = 2`: `3+2√2 = 3+√8` ✓; `Δ/4 = 5
 > and therefore walked a proper subgroup of the automorphism group, emitting 2×, 3× or 6×
 > more solution classes than exist. **This is FIXED**: `%solve_hyperbolic_legendre` takes
 > its generator from `%pell_unit_4` (`t²−Δu²=4`) via `%form_automorph`, which implements
-> `(28)` directly for general `A,B`, with the shift-integrality ladder. Measured overshoot
+> `(28)` directly for general `A,B`, with the shift-integrality ladder. **And for
+> non-primitive forms it is `t²−(Δ/cg²)u²=4`, `cg = gcd(A,B,C)`** — the same slip one
+> level down, since scaling a form preserves its automorphism group but reparametrises it;
+> anchoring on Δ reaches only the elements whose primitive `u` is divisible by `cg`
+> (TODO item 8, now resolved). Measured overshoot
 > tables, the affected spec cases, and the ladder are in
 > [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md) §3–§6, and read
 > as history, not as a description of the shipped code.

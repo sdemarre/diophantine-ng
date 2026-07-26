@@ -6,7 +6,7 @@
 > the best available account of *why* each stage is shaped the way it is. It is
 > **not** an accurate description of the shipped code. Where a recipe here was
 > found to be wrong, the block has been corrected in place and carries a
-> `SUPERSEDED BY IMPLEMENTATION` note naming the defect; three such notes exist,
+> `SUPERSEDED BY IMPLEMENTATION` note naming the defect; two such notes exist,
 > covering `%form_norm1_seeds`'s `(Y,k)` pairing and its sign closure, and
 > `%form_unimodular_sub`'s two impossible test inputs. The plan also uses
 > `gcd(a,b,n')` / `gcd(b,c,n')` for the T-reduction rung predicates throughout;

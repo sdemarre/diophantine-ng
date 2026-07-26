@@ -380,7 +380,11 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
  * hyperbolic solver built on it walks a proper subgroup and emits that many
  * redundant solution classes. That bug is FIXED and no longer live: the
  * hyperbolic path is %solve_hyperbolic_legendre, which takes its generator
- * from %pell_unit_4 via %form_automorph. This function survives only for pure
+ * from %pell_unit_4 via %form_automorph — and, for a non-primitive form, from
+ * %pell_unit_4 of D/gcd(a,b,c)², because scaling a form reparametrises its
+ * automorphism group even though it preserves it (TODO item 8; that was the
+ * same "wrong D, hence a proper subgroup" mistake one level down).
+ * This function survives only for pure
  * Pell x²-Dy²=N, where it is correct, and for the retained differential
  * oracle. Measured overshoot table and the history:
  * docs/hyperbolic-interesting-details.md §3.

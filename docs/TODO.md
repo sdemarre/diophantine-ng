@@ -358,11 +358,68 @@ published output, and the affected-spec-case table:
   newer Section L instantiation functions were checked against this pattern and
   are safe.
 
-## 8. Non-primitive forms get a power of the automorph, inflating the class count
+## 8. Non-primitive forms get a power of the automorph, inflating the class count — RESOLVED
 
-**Status: open. Verified, with a reproducer. Not a regression — these inputs used
-to error out entirely (item 7's C3), so this is incomplete new coverage rather
-than a step back.**
+**Resolved** by moving the automorph's unit and matrix to the **primitive** form
+while leaving the affine shift on the **original** coefficients
+(`%form_automorph`, `diophantine_solver.mac:1351`; the coefficient half of the
+content reduction now runs before stage 5 in `%solve_hyperbolic_legendre`).
+The three pieces come apart as follows, and getting them apart is the whole fix:
+
+- **Matrix and unit → primitive.** `%form_automorph` computes
+  `cg = gcd(a,b,c)`, `(fa,fb,fc) = (a,b,c)/cg`, `fD = D/cg²` itself and builds
+  `P=r, Q=−fc·s, R=fa·s, S=r+fb·s` from `r=(t−fb·u)/2, s=u` with
+  `t²−fD·u²=4`.
+- **Shift → original.** The shift is `(I−M)·x₀` with `x₀ = −A⁻¹(d,e)` the
+  ORIGINAL conic's centre, so `A = [[2a,b],[b,2c]]` must be the original.
+  Because `%form_shift` rebuilds `M`'s entries from the `a,b,c` it is passed, it
+  must be handed the **original-parametrisation** pair `(r, s/cg)` — not `(r,s)`.
+  That `s/cg` is half-integral for `cg > 1` and that is harmless: only `K` and
+  `L` are integrality-tested, and `−c·(s/cg) = −fc·s`, `a·(s/cg) = fa·s`,
+  `r+b·(s/cg) = r+fb·s` are all integers, so the matrix is integral either way.
+- **`automorph = [r,s]` → primitive**, and `automorph_power` now counts powers
+  of the form's true fundamental automorph. Reading `s` back off the matrix
+  therefore divides by `fa`, not `a`.
+
+`kbound` is now multiplied by the subgroup index `[⟨ε_fD⟩:⟨ε_D⟩]`, so
+`%automorph_kbound = 4` keeps the ε_D scale its 88,040-tuple measurement was
+taken on. This is not cosmetic: refining the ladder to ε_fD rungs against a flat
+`kbound = 4` **exhausts** on 220 of 2,376 non-primitive tuples over
+`|a|,|b|,|c| ≤ 8` — a loud error where the buggy code returned an over-large but
+usable automorph. The index is measured at ≤ 1.5·cg over 10,740 (cg ≤ 24,
+primitive form) pairs; `cg = 1` forces index 1, so primitive forms are
+bit-for-bit unchanged, including
+`%form_automorph(1,0,-7,3,-2,28,4)`'s `automorph_power = 2`.
+
+**Measured effect.** `−2x²−2xy+2y²+2 = 0`: 6 classes → **2**;
+`−4x²−4xy+2y²−2 = 0`: 4 → **2**; `−2x²−2xy+2y²+2x−2y−4 = 0` (non-primitive
+*with* `d,e ≠ 0`): 6 → **2**. Across the sweep grid's 48 non-primitive
+equations, the four that emitted orbit-duplicates now emit the right count and
+every other equation's matrix, shift and seeds are byte-identical — only
+`automorph_power`'s label changes, from ε_D rungs to ε_fD rungs.
+
+**Bonus: it also recovered lost solutions.** Over a 3,480-equation scan
+(`|a|,|c| ≤ 6`, `|b| ≤ 6`, five `(d,e,f)` triples, box 120) the number of
+equations losing a brute-force point fell from **9 to 4**, all of them
+non-primitive, and the post-fix lossy set is a strict subset of the pre-fix one.
+The residual 4 are a *different* defect — see item 9.
+
+**Test:** `test_legendre_non_primitive` (`test_diophantine_solver.mac:1806`).
+Its load-bearing assertion is a **minimality** check, not distinctness:
+distinctness under the emitted `Pm` passes even on the buggy code, because the
+class list is built by canonicalising under `Pm` and deduping, so a too-large
+`Pm` makes over-split classes look distinct by construction. The minimality check
+enumerates every integral affine automorph independently with
+`%tst_affine_automorphs` — scanning `s` and testing `fD·s²+4` for squareness
+rather than walking powers of a unit, which is exactly what makes it see the
+rungs the buggy ladder skipped — and asserts the emitted `|s|` is the least one,
+plus that the emitted `(Pm,sh)` pair is reproduced by a from-scratch solve of
+`A·k = (M⁻ᵀ−I)(d,e)`. On the pre-fix library the suite reports **435 passed, 9
+failed**; after, **444 passed, 0 failed**.
+
+The rest of this entry is the original report, kept for the derivation.
+
+### Original report
 
 `%solve_hyperbolic_legendre` divides the homogenized form through by its content
 `cg = gcd(a,b,c)` (added to fix the `%form_unimodular_sub` exhaustion error), but
@@ -385,17 +442,22 @@ failure mode.
 
 ### Reproducer
 
-`−2x² − 2xy + 2y² + 2 = 0` (`cg = 2`, `D = 20`, `D/cg² = 5`) emits **6 classes**
+`−2x² − 2xy + 2y² + 2 = 0` (`cg = 2`, `D = 20`, `D/cg² = 5`) emitted **6 classes**
 where 2 suffice:
 
 ```
-%pell_unit_4(20) = [18,4]   ->  emitted Pm = [[5,-3],[-3,2]]
-%pell_unit_4(5)  = [3,1]    ->  M' = [[2,-1],[-1,1]],  M'^2 = Pm
+%pell_unit_4(20) = [18,4]   ->  emitted Pm = [[13,-8],[-8,5]]
+%pell_unit_4(5)  = [3,1]    ->  M' = [[2,-1],[-1,1]],  M'^3 = Pm
 ```
+
+(The index is 3, not 2: `(18,4)` in the original parametrisation is `(18,8)` in
+the primitive one, and `ε₅ = (3,1)` cubes to `(18,8)` — `ε₅² = (7,3)` has odd
+`u'`, so it is not reachable from `D = 20`.)
 
 `M'` is an integral automorph of the form, and it collapses four of the six
 emitted seeds: `[1,1]→[1,0]`, `[-1,-1]→[-1,0]`, `[1,0]→[2,-1]`, `[-1,0]→[-2,1]`.
-`−4x² − 4xy + 2y² − 2 = 0` emits 4 classes where 2 suffice, the same way.
+`−4x² − 4xy + 2y² − 2 = 0` emitted 4 classes where 2 suffice (index 2, the same
+way).
 
 Measured over the 576-equation sweep grid: of the 48 non-primitive equations,
 **24** admit a strictly smaller integral affine automorph and **4** demonstrably
@@ -425,3 +487,76 @@ Add a regression test asserting pairwise orbit-distinctness for a non-primitive
 equation such as `[-2,-2,2,0,0,2]`. Until this lands, `alpertron-methods.md` §8's
 "This is FIXED" and `_pell_fundamental`'s header are true only for primitive
 forms.
+
+*(Retrospect on the fix direction above: "asserting pairwise orbit-distinctness"
+was the wrong test to reach for — it passes on the buggy code. See the RESOLVED
+note at the top of this item. Since the fix landed,
+`alpertron-methods.md` §8's "This is FIXED" and `_pell_fundamental`'s header hold
+for non-primitive forms too.)*
+
+## 9. Non-primitive forms with `automorph_power > 1` can lose a whole class
+
+**Status: open. Verified, with four reproducers and a one-line experiment that
+identifies the cause. Pre-existing — NOT introduced by item 8's fix, which in
+fact cut the number of affected equations from 9 to 4.**
+
+**Where:** `%form_norm1_seeds` (`diophantine_solver.mac:1196`), the
+`%pqa_periods(…, D, 2)` scan depth, interacting with the lift gate in
+`%solve_hyperbolic_legendre`.
+
+**Issue.** For each class of the homogeneous form, `%form_norm1_seeds` returns
+*whichever* representatives two PQa periods happen to reach. The lift gate then
+keeps the ones satisfying `X ≡ α`, `Y ≡ β (mod sc)`. That is sound only when the
+lift congruence is invariant along the class's automorph orbit — which holds
+exactly when `automorph_power = 1`, because the ladder's power `k` is precisely
+the least power whose affine shift is integral, i.e. the least power that
+preserves the lifted lattice. When `k > 1` the class's orbit splits into `k`
+sub-orbits and only some of them satisfy the congruence, so if the returned
+representatives all land in the wrong sub-orbits the entire class is dropped.
+No error is raised; the solver simply reports fewer classes, or `infinite_p =
+false, solutions = []` for an equation that has infinitely many solutions.
+
+### Reproducers
+
+Over a 3,480-equation scan (`|a|,|c| ≤ 6`, `|b| ≤ 6`, `(d,e,f)` in
+`{(2,−2,−4), (2,−2,−2), (1,1,0), (1,−2,−3), (0,0,−1)}`, box 120), exactly four
+equations lose a brute-force point, all non-primitive and all with `k > 1`:
+
+| equation | `cg` | `k` | classes | lost points |
+|---|---|---|---|---|
+| `[-6,-6,6,2,-2,-4]` | 6 | 4 | 1 (should be 2) | `[-19,12] [0,1] [16,26]` |
+| `[-4,4,4,1,-2,-3]`  | 4 | 6 | 1 (should be 2) | `[-51,83] [1,1]` |
+| `[-3,-6,6,1,1,0]`   | 3 | 6 | **0** — claims `infinite_p = false` | `[0,0]` |
+| `[3,6,-6,1,1,0]`    | 3 | 6 | **0** — claims `infinite_p = false` | `[0,0]` |
+
+The last two are the worst shape of this defect: a soluble equation reported
+insoluble.
+
+### Diagnosis, confirmed experimentally
+
+Changing the single literal `2` to `8` in `%form_norm1_seeds`'s
+`%pqa_periods(expansion[1], expansion[2], D, 2)` makes **all four** emit the
+right class count and lose nothing. That is the proof that the defect is seed
+*enumeration depth*, not the automorph, the content reduction, or the lift.
+
+### Why the suite does not catch it
+
+`test_hyperbolic_sweep`'s grid is `|a|,|c| ≤ 3`, where no equation reaches
+`k > 1` on a non-primitive form, so all 576 stay green. Every affected equation
+needs `|a|` or `|c| ≥ 3` *and* a content > 1 *and* `d` or `e ≠ 0`.
+
+### Fix direction
+
+Deepening the PQa scan to 8 periods is a *symptom* fix with an unknown
+sufficient depth — do not ship it as the answer. The structural fix is to make
+the candidate set closed under the primitive form's automorph before the lift
+gate runs: for each class representative, also push `M₀^j · rep` for
+`j = 1 … k−1` (with `M₀` the fundamental matrix automorph and `k` the ladder
+power), so every sub-orbit of the congruence-invariant subgroup gets a candidate.
+That is `k−1` extra 2×2 multiplies per representative and bounded by
+construction, unlike a period count.
+
+**Tests to add:** the four equations above, asserting class count and
+`%brute_points` coverage; and widen `test_hyperbolic_sweep`'s grid to `|a|,|c| ≤ 4`
+with a content-bearing row, which is the cheapest way to keep this class of
+defect inside the suite's domain.

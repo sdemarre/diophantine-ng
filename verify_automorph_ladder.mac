@@ -10,6 +10,21 @@
  *   - k <= 2 over 88040 tuples, zero exhaustions at kmax=400  => kbound = 4
  *   - shift-k does not divide unit-k
  *
+ * SCALE OF k, AFTER TODO ITEM 8. %form_automorph's ladder walks powers of the
+ * PRIMITIVE form's unit eps_fD (fD = D/cg^2, cg = gcd(a,b,c)), so for a
+ * NON-PRIMITIVE tuple the k reported below counts eps_fD rungs, not the eps_D
+ * rungs the "k <= 2 over 88040 tuples" figure above was measured in. The two
+ * scales differ by the subgroup index [<eps_fD>:<eps_D>], measured at <= 1.5*cg;
+ * %form_automorph multiplies its kbound argument by that index for exactly this
+ * reason, so kmax = 400 here is 400 eps_D rungs and the "zero exhaustions"
+ * claim is unaffected. The sweeps below DO include non-primitive tuples
+ * (a,b,c range over [-6,6] narrow, [-40,40] wide), so read the "k <= 2"
+ * headline as a statement about PRIMITIVE forms on the eps_D scale. Re-measured
+ * after item 8: still zero exhaustions over 68040 + 20000 tuples, and the worst
+ * k is 12 at [-6,-6,6,-4,-3] (cg = 6) narrow, 24 at [28,-28,-28,-51,-38]
+ * (cg = 28) wide — i.e. bounded by about 2*cg, all of it bookkeeping from the
+ * finer ladder rather than a harder search, since kbound scales with the index.
+ *
  * This is a differential oracle over the library's %pell_unit_4,
  * %automorph_mul, %form_shift and %form_automorph, not a second
  * implementation of that mathematics (TODO.md items 4-5): shift_ladder()
@@ -27,18 +42,23 @@ load("diophantine_solver.mac")$
 
 /* least k with an integral shift, via the library's %form_automorph.
  * Returns [k, shift, [r,s]] or false. [r,s] is recovered from the returned
- * automorph matrix [[r,-c*s],[a*s,r+b*s]] (a # 0 whenever D is a non-square,
- * since D = b^2-4ac would otherwise be a perfect square), so it is
- * automatically the pair that actually produced the shift (post-negation) —
- * %form_automorph negates (r,s) itself before building the matrix — not the
- * pre-negation pair. (details §10; 41cc28b) */
-shift_ladder(a, b, c, d, e, kmax) := block([D, res, mat, sh, k, r, s],
+ * automorph matrix [[r,-fc*s],[fa*s,r+fb*s]], where (fa,fb,fc) = (a,b,c)/cg is
+ * the PRIMITIVE form — the matrix is built on the primitive coefficients since
+ * TODO item 8, so the row must be divided by fa, not a, or a non-primitive tuple
+ * reports a fractional s. fa # 0 whenever D is a non-square, since a = 0 would
+ * make D = b^2 a perfect square. The pair recovered this way is automatically
+ * the one that actually produced the shift (post-negation) — %form_automorph
+ * negates (r,s) itself before building the matrix — not the pre-negation pair.
+ * (details §10; 41cc28b) */
+shift_ladder(a, b, c, d, e, kmax) := block([D, cg, fa, res, mat, sh, k, r, s],
   D : b^2 - 4*a*c,
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,
   res : errcatch(%form_automorph(a, b, c, d, e, D, kmax)),
   if res = [] then false
   else (
     mat : res[1][1],  sh : res[1][2],  k : res[1][3],
-    r : mat[1][1],  s : mat[2][1]/a,
+    r : mat[1][1],  s : mat[2][1]/fa,
     [k, sh, [r, s]]
   )
 )$

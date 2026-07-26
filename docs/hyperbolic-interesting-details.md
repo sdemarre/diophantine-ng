@@ -386,6 +386,8 @@ as `2×_pell_fundamental(D)`. **That is wrong for `D ≡ 0 (mod 4)`.** Writing
 This is the same `D`-versus-`D/4` confusion as the `alpertron-methods.md` §8
 documentation error, resurfacing in a different place. Third occurrence in this
 codebase — worth treating as a known failure mode rather than a coincidence.
+(A **fourth** followed: `%form_automorph` anchoring on `D` rather than
+`D/gcd(a,b,c)²` for non-primitive forms. TODO item 8, resolved.)
 
 ### Shift ladder: `k ≤ 2` over 88,040 tuples
 
@@ -406,6 +408,25 @@ unit-`k` — is **false**: 12,888 of the 68,040 exhaustive cases violate it, and
 six pairs `(shift-k, unit-k) ∈ {1,2}×{1,2,3}` occur, including `(2,1)` 10,824
 times and `(2,3)` 2,064 times. The bound on `kbound` is empirical only. Hence
 **default 4** (2× margin) with the loud error on exhaustion retained.
+
+**Re-measured after TODO item 8, and the scale of `k` changed.** The tables above
+count rungs of the `ε_D` ladder. `%form_automorph` now walks the **primitive**
+form's ladder `ε_fD`, `fD = D/cg²`, `cg = gcd(a,b,c)` — that was the item 8 fix,
+and it is why a non-primitive form no longer gets a proper power of its
+fundamental automorph. The two ladders differ by the subgroup index
+`[⟨ε_fD⟩:⟨ε_D⟩]`, measured at **≤ 1.5·cg** over 10,740 `(cg ≤ 24, primitive form)`
+pairs, so `%form_automorph` multiplies its `kbound` argument by that index. `4`
+therefore remains a 2× margin *on the scale it was measured on*, and primitive
+forms (`cg = 1`, index 1) are bit-for-bit unchanged.
+
+Re-running the sweeps unchanged gives **zero exhaustions** over 68,040 + 20,000
+tuples, with the worst `ε_fD` rung count `k = 12` at `[-6,-6,6,-4,-3]` (`cg = 6`)
+and `k = 24` at `[28,-28,-28,-51,-38]` (`cg = 28`) — roughly `2·cg`, all of it
+bookkeeping from the finer ladder rather than a harder search. Do **not** respond
+to those numbers by raising `%automorph_kbound`: against a flat `kbound = 4`,
+220 of 2,376 non-primitive tuples over `|a|,|b|,|c| ≤ 8` × 9 `(d,e)` pairs exhaust
+the ladder — a loud error where the buggy code returned an over-large but usable
+automorph — which is exactly the regression the index scaling exists to prevent.
 
 ### Corpus values
 
