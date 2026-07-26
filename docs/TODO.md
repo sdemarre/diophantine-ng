@@ -1317,9 +1317,10 @@ why 458 tests pass over a defect that a two-line caller exposes. Add:
 
 ## 17. Emitted parameters (`t`, `n`) are picked by name, not allocated — use `new_variable`
 
-**Status: open. Robustness of the returned answer. Split out of item 16, whose
-"Related weakness: `%free_param` checks names, not bindings" is the same defect;
-this item supersedes that note and records the chosen direction.**
+**Status: open, but the design is DECIDED — see "Fix direction" below; what
+remains is implementation. Robustness of the returned answer. Split out of item
+16, whose "Related weakness: `%free_param` checks names, not bindings" is the
+same defect; this item supersedes that note.**
 
 **Where:** `%free_param` (`diophantine_solver.mac:2328`) and its five call sites,
 all in `solution_set` — the parametric parameter for the linear branch
@@ -1359,58 +1360,101 @@ in the returned answer says the parameter ranges over ℤ rather than ℝ, so a
 caller who feeds the family back into Maxima gets no help from the assume
 database.
 
-### Fix direction: allocate, don't name
+### Fix direction: allocate once, memoize, let the caller prettify
 
-Stop choosing a symbol and ask Maxima for a fresh one. `to_poly_solve` supplies
-exactly the right allocator, and it fixes both gaps at once:
+**Decided.** Stop choosing a symbol by name and ask Maxima for one, but allocate
+**per library, not per call** — a memoized accessor that allocates on first use
+and returns the same symbol every time after. That is what makes the emitted
+parameter both uncollidable *and* stable, and it is what removes the comparison
+problem an unmemoized `new_variable` would otherwise introduce.
+
+Three pieces:
+
+1. **Load `to_poly_solve` unconditionally**, next to the existing `solve_rec`
+   load at the top of `diophantine_solver.mac`. Not lazily — an unconditional
+   load keeps the allocator available to every path without a
+   load-on-first-parameter branch to get wrong.
+
+2. **A memoized accessor per slot.** Something of the shape
+
+   ```maxima
+   %param_sym(slot) := block(
+     if not boundp(...cached slot...) then ...cached slot... : new_variable(integer),
+     ...cached slot...)$
+   ```
+
+   allocating on first call and returning the cached symbol thereafter, so a
+   session emits one `t`-symbol and one `n`-symbol no matter how many equations
+   it solves.
+
+3. **Retire `%free_param`** and its five call sites. An allocated `%z` symbol
+   cannot collide with a user's unknown, so the `avoid` membership test becomes
+   redundant rather than merely insufficient.
+
+**How many slots: three, not two.** The obvious reading is one for `t` and one
+for `n`, but the degenerate branches emit **two parameters at once** —
+`solution_set`'s linear `all` case returns `[[v1 = tt, v2 = ss]]` (`:2365`,
+`:2367`) and the parabolic `all` branch does the same (`:2385`, `:2389`). A
+single `t`-slot would emit `[x = %z1, y = %z1]`, collapsing a two-dimensional
+family onto a line. So: a `t` slot, an `s` slot, and an `n` slot.
+
+### What this settles, and what it does not
+
+**Settled — the instability that would have bitten.** Because the accessor is
+memoized, two independent solves in one session emit the *same* parameter symbol,
+so structurally identical answers compare `=` as they do today. The
+`(d,e)`/`(a,b)` spectrum pins in `test_symbol_hygiene_item16` keep working
+unchanged. This is the whole reason for memoizing.
+
+**Settled — load cost.** Accepted deliberately: the library goes from
+**0.022 s** to **0.362 s** to load (measured, Maxima 5.49). Small in absolute
+terms and paid once.
+
+**Not settled — cross-session literal assertions.** The counter is global to the
+session, so *which* `%z` a fresh session allocates depends on what else has run.
+Memoization makes symbols stable *within* a session, not reproducible *across*
+one. Any test asserting a literal emitted parameter must normalise first; tests
+that compare two solves against each other need no change.
+
+**Prettifying is the caller's job — `nicedummies`, with one real limitation.**
+`nicedummies` renumbers the `%z` family from 0 and is the right thing to point
+users at:
 
 ```maxima
-load("to_poly_solve")$
-new_variable(integer)   =>  %z381
-new_variable(integer)   =>  %z382     /* always fresh */
-featurep(new_variable(integer), integer)  =>  true
+nicedummies([x = 5*%z381+2, y = -3*%z381-1])  =>  [x = 5*%z0+2, y = -3*%z0-1]
 ```
 
-Measured on the installed Maxima (5.49): successive calls never repeat, the
-returned symbol is never bound (a global `n : 7` does not perturb it), and it
-comes **declared integer**, which is precisely the missing statement about the
-parameter's range. `new_variable(rational)` gives the `%g` family if a
-non-integer parameter is ever needed.
+But it is a **no-op on the hyperbolic recurrence**, which is exactly where the
+opaque name reads worst. Measured:
 
-This also subsumes the `not boundp` patch item 16 gestured at: an allocated
-symbol cannot collide with a caller binding by construction, so no predicate is
-needed and `avoid` becomes redundant rather than merely insufficient.
+| expression | `nicedummies` result |
+|---|---|
+| `[q = 3*N]` (bare occurrence) | `[q = 3*%z0]` — renamed |
+| `[x[N+1] = 7]` (subscript only) | `[x[%z381+1] = 7]` — **unchanged** |
+| `[x[N+1] = 3*N]` (mixed) | `[x[%z0+1] = 3*%z0]` — renamed everywhere |
+| `arraymake(x, [N])` | `x[%z381]` — **unchanged** |
 
-### Three costs, all measured — none is a blocker, but decide before starting
+So `nicedummies` renames a dummy only when it occurs outside a subscript
+*somewhere* in the expression. The emitted recurrence
+`[x[n+1] = 3*y[n] - 4*x[n] + 1]` has its index in subscripts and nowhere else,
+so `nicedummies` leaves it alone; `subst(theSymbol = n, rec)` still works there
+and should be what the docs recommend for that shape. Worth considering a small
+public helper that does the right thing for both shapes, since the asymmetry is
+not something a caller should have to discover.
 
-1. **A new load-time dependency.** The library currently loads only `solve_rec`
-   and loads in **0.022 s**; adding `load("to_poly_solve")` takes it to
-   **0.362 s** — a 16× increase, still small in absolute terms. Consider loading
-   it lazily at the first `solution_set` call that needs a parameter, since the
-   finite-point paths never allocate one.
+### Tests
 
-2. **The emitted names become opaque.** `[x = %z381+2, y = −%z381−1]` reads
-   worse than `[x = t+2, y = −t−1]`, and the recurrence
-   `x[%z382+1] = 3·y[%z382] − 4·x[%z382]` reads much worse. If readability
-   matters more than robustness for the common case, the alternative shape is to
-   keep `%free_param` as the default and allocate only when its choice is bound
-   — but that makes the emitted name depend on session state, which is its own
-   surprise. **Recommendation: switch outright and keep the answer honest**;
-   a caller who wants pretty names can `subst` one in.
-
-3. **Equality comparisons between two independent solves stop working**, and
-   this is the one that will actually bite. The counter is session-global, so
-   solving the *same* equation twice yields `%z381` and `%z382` — structurally
-   identical answers that are not `=`. Any test comparing one solve against
-   another must first normalise the emitted parameter to a canonical symbol.
-   Known affected: the `(d,e)`/`(a,b)` spectrum pins in
-   `test_symbol_hygiene_item16`, which compare whole returned structures across
-   independent solves and whose linear and parabolic rows carry a `t`. Sweep the
-   suite for the same shape before changing anything — a normalising helper
-   (rename the single emitted parameter to `t` before comparing) is probably
-   worth writing first, as its own commit, so the switch itself stays mechanical.
-
-**Test to add:** a global `n : 7` (and `t : 3`) bound before a hyperbolic and a
-linear solve, asserting the emitted parameter is unbound in the caller's session
-and that the returned family still evaluates correctly. Nothing in the suite
-binds a global over a solve today except the item 16 vector-A checks.
+- A global `n : 7` and `t : 3` bound before a hyperbolic and a linear solve:
+  the emitted parameter must be unbound in the caller's session and the returned
+  family must still evaluate correctly. Nothing in the suite binds a global over
+  a solve today except the item 16 vector-A checks.
+- Two solves of the same equation in one session emit the **same** parameter
+  symbol — the assertion that pins memoization and would fail on a bare
+  `new_variable`.
+- The two-parameter degenerate cases emit **distinct** symbols for `v1` and
+  `v2` — the assertion that pins the three-slot decision above.
+- **`%free_param`'s existing `avoid` behaviour is currently pinned** and will
+  change: solving `n² − 2t² − 1` emits `n[n1+1] = 4·t[n1] + 3·n[n1]` today, and
+  after this it emits an allocated symbol regardless of the unknowns' names.
+  Update that expectation rather than preserving it — the guard it tested is
+  being retired on purpose.
