@@ -617,6 +617,42 @@ test_form_class_roots() := block([rts, ok, t],
   check("class_roots with no solutions", %form_class_roots(1, 0, 1, 4), []),
   check("class_roots mod 1", %form_class_roots(5, -13, 1, 1), [0]),
 
+  /* T5 (ledger gap): nothing exercised k > 1 in the p | 2a branch, which is
+     the branch p = 2 ALWAYS takes and which used to scan all p^k residues.
+     Cross-check the digit-by-digit lift against an exhaustive residue scan
+     over every prime power that reaches it, for a spread of (a,b,c) — this is
+     the assertion that the lift is correct in the singular case p | 2a and
+     p | b, where Hensel's usual derivative argument does not apply. */
+  ok : true,
+  for p in [2, 3, 5] do
+    for k : 1 thru (if p = 2 then 8 else 4) do
+      for aa in [-4, -2, -1, 1, 2, 3, 4, 6] do
+        for bb in [-3, -2, 0, 1, 2, 4] do
+          for cc0 in [-5, -4, -1, 1, 2, 8] do
+            if gcd(2*aa, p^k) # 1 then
+              block([pe, brute, got, tt],
+                pe : p^k,
+                brute : [],
+                for tt : 0 thru pe - 1 do
+                  if mod(aa*tt^2 + bb*tt + cc0, pe) = 0 then
+                    brute : endcons(tt, brute),
+                got : %form_class_roots_pp(aa, bb, cc0, p, k),
+                if got # brute then (
+                  ok : false,
+                  print("    class_roots_pp MISMATCH ", [aa, bb, cc0, p, k],
+                        " got ", got, " want ", brute))),
+  check_bool("class_roots_pp p|2a lift matches exhaustive scan, k up to 8", ok),
+
+  /* and the reason the lift exists: the predecessor scanned p^k residues and
+     cost 4x per doubling of the power of 2 in the modulus (d=512 was 13.8 s,
+     d=4096 about 15 minutes). Same equation, three doublings past that. */
+  block([t0, r],
+    t0 : elapsed_real_time(),
+    r : %solve_hyperbolic_legendre([1, 0, -2, 32768, 0, 0], [x, y]),
+    check("class_roots_pp d=32768 still correct",
+          length(assoc(classes, r)), 2),
+    check_bool("class_roots_pp d=32768 under 5 s", elapsed_real_time() - t0 < 5)),
+
   print("")
 )$
 

@@ -1039,16 +1039,48 @@ _pell_fundamental(D) := block(
   out
 )$
 
-/* All z in [0, p^k) with a·z² + b·z + c ≡ 0 (mod p^k).
+/* Root-count ceiling for the p | 2a branch of %form_class_roots_pp. A quadratic
+ * mod p^k can have genuinely many roots (t² ≡ 0 mod 2^k has 2^⌊k/2⌋ of them),
+ * so the branch is output-sensitive and cannot be bounded a priori. 4096 is far
+ * above anything a real form produces — the whole 576-equation sweep peaks in
+ * single digits — and exists so a pathological input fails loudly instead of
+ * quietly consuming the machine. Exceeding it is an error, not a fallback. */
+%form_class_roots_maxroots : 4096$
+
+/* All z in [0, p^k) with a·z² + b·z + c ≡ 0 (mod p^k), ascending.
  *
  * p ∤ 2a: complete the square. 4a(aT²+bT+c) = (2aT+b)² − D with D = b²−4ac, so
  *   (2aT+b)² ≡ D and T ≡ (w−b)·(2a)⁻¹ for each square root w. Delegates to
  *   %sqrt_mod, which is prime-power + CRT and therefore sub-linear in p^k.
- * p | 2a: the inverse does not exist, so resolve directly over p^k. Bounded
- *   because p^k divides the caller's modulus.
- * Top-level if/else with no early exit; the two branches just build and
- * return their own `out`. */
-%form_class_roots_pp(a, b, c, p, k) := block([pe, D, ws, out, w, t, inv2a],
+ * p | 2a: the inverse does not exist, so lift digit by digit. Every root mod
+ *   p^(j+1) reduces to a root mod p^j, so the roots mod p are found by an
+ *   O(p) scan and each is then extended by testing its p descendants
+ *   r + i·p^j, i = 0..p−1, at each level. This is exhaustive, not Hensel: it
+ *   assumes nothing about the derivative and so is correct in the singular
+ *   case p | 2a AND p | b, which is exactly the case p = 2 keeps hitting.
+ *
+ * COST, both branches stated honestly, because the earlier header claimed the
+ * whole function "follows the factorization of m rather than its magnitude"
+ * and that was only ever true of the first branch:
+ *   p ∤ 2a — sub-linear in p^k, via %sqrt_mod.
+ *   p | 2a — O(p) for the base scan plus O(p·k·R) for the lift, where R is the
+ *     largest number of roots at any intermediate level. Linear in p and in k,
+ *     NOT in p^k. Note p = 2 always divides 2a, so any modulus carrying a large
+ *     power of 2 lands here; the predecessor of this branch scanned all p^k
+ *     residues and cost 4× per doubling of that power (measured on
+ *     x²−2y²+d·x = 0: d=64 0.25 s, d=128 0.87 s, d=256 3.5 s, d=512 13.8 s,
+ *     d=4096 ≈ 15 min). Only R can misbehave, and %form_class_roots_maxroots
+ *     caps it with a loud error.
+ *
+ * For odd p this branch needs p | a and, since the caller only reaches it with
+ * p | n', it is unreachable from the corrected T-reduction gate gcd(a,n') = 1.
+ * p = 2 is the branch's real customer.
+ *
+ * EARLY EXIT: none. The `error()` on the root-count ceiling is not an early
+ * exit mechanism — it unwinds through error/errcatch, not through the
+ * `return`/loop machinery — and every `for` here runs to completion. */
+%form_class_roots_pp(a, b, c, p, k) := block(
+  [pe, D, ws, out, w, t, inv2a, cur, nxt, pj, j, r, i, cand],
   pe : p^k,
   if gcd(2*a, pe) = 1 then (
     D : b^2 - 4*a*c,
@@ -1058,18 +1090,35 @@ _pell_fundamental(D) := block(
     for w in ws do out : endcons(mod((w - b)*inv2a, pe), out),
     sort(listify(setify(out)))
   ) else (
-    out : [],
-    for t : 0 thru pe - 1 do
-      if mod(a*t^2 + b*t + c, pe) = 0 then out : endcons(t, out),
-    out
+    cur : [],
+    for t : 0 thru p - 1 do
+      if mod(a*t^2 + b*t + c, p) = 0 then cur : endcons(t, cur),
+    pj : p,
+    for j : 2 thru k do (
+      if length(cur) > %form_class_roots_maxroots then
+        error("%form_class_roots_pp: more than ", %form_class_roots_maxroots,
+              " roots mod ", pj, " while lifting to ", pe,
+              "; a=", a, " b=", b, " c=", c, " p=", p, " k=", k),
+      nxt : [],
+      for r in cur do
+        for i : 0 thru p - 1 do (
+          cand : r + i*pj,
+          if mod(a*cand^2 + b*cand + c, pj*p) = 0 then nxt : endcons(cand, nxt)
+        ),
+      cur : nxt,
+      pj : pj*p
+    ),
+    sort(cur)
   )
 )$
 
 /* All T in [0, |m|) with a·T² + b·T + c ≡ 0 (mod |m|), ascending.
- * Solved per prime power and recombined by CRT, mirroring %sqrt_mod: the cost
- * follows the factorization of m rather than its magnitude, which matters
- * because the Legendre transform hands us moduli far larger than the equation's
- * visible coefficients. Empty list = no roots, which is NOT an error.
+ * Solved per prime power and recombined by CRT, mirroring %sqrt_mod, which
+ * matters because the Legendre transform hands us moduli far larger than the
+ * equation's visible coefficients. Cost follows the factorization of m and is
+ * at worst linear in the largest prime and in each exponent — never in m
+ * itself; see %form_class_roots_pp's header, which states each of its two
+ * branches' costs separately. Empty list = no roots, which is NOT an error.
  * Accumulates across primes with a `dead` flag; the flag only suppresses
  * further effect on later iterations, it does not stop the `for` loop —
  * every remaining prime power is still visited, just as a no-op once dead. */
