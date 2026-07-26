@@ -15,6 +15,20 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > regression anchor now emit the correct 2 and 1 classes respectively — but the
 > history stays here since the measurements are what justified the rewrite.
 
+> ⚠️ **The hyperbolic path is still not clean, and item 9 is the one to read
+> first.** Items 6, 7 and 8 are resolved, so every documented spec case and the
+> regression anchor now emit correct class counts. But **item 9 is open and is a
+> correctness defect, not a robustness gap**: non-primitive forms whose
+> `automorph_power > 1` can drop an entire solution class, and two known
+> equations report `infinite_p = false` for an equation with infinitely many
+> solutions — the worst shape a defect can take. It is pre-existing rather than
+> introduced (the pre-rewrite code was worse: 9 affected equations against 4
+> now), it is unreachable from the spec cases and from the 576-equation
+> differential sweep, and it is pinned in the suite by
+> `test_known_class_loss_item9`, whose assertions deliberately encode the
+> known-wrong answers. **Do not read a green suite as "the hyperbolic solver is
+> correct".**
+
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
 **Where:** `diophantine_solver.mac:955` (`/* TODO extra-period branch */`),
@@ -308,7 +322,29 @@ instantiate closed forms.
 hyperbolic to pin that the reduction did not change results. Note the suite has
 no large-fundamental-unit case today, which is why this never showed up.
 
-## 7. Wrong automorph inflates the class count; Section L cannot walk backward
+## 7. Wrong automorph inflates the class count; Section L cannot walk backward — RESOLVED
+
+**Resolved** by the Legendre/congruence rewrite. All three numbered bugs below
+are fixed, and the statement of them is kept because the measurements are what
+justified the rewrite:
+
+1. The automorph now comes from `%pell_unit_4` (`t² − Du² = 4`) via
+   `%form_automorph`, not from `_pell_fundamental`'s `=1` unit. Spec case 2 emits
+   2 classes and the regression anchor 1, both correct.
+2. The squaring response to a non-integral shift is gone: `%form_automorph` walks
+   the `(r,s)` → `(−r,−s)` → next-power ladder and returns the rung index as
+   `automorph_power`. Spec case 10 (`D=28`) still needs rung 2 and is pinned as
+   the guard proving the ladder cannot be short-circuited.
+3. `diophantine_instantiate_recurrence` walks backward as well as forward and
+   reaches all 11 of the anchor's smallest solutions from one canonical
+   orbit-minimal seed.
+
+⚠️ **This does not mean the class contract is clean in general.** Two further
+instances of the same "walks a proper subgroup" defect class surfaced after this
+item was written: **item 8** (non-primitive forms took the automorph from `D`
+rather than `D/gcd(a,b,c)²`) — now resolved — and **item 9**, which is **still
+open** and can drop an entire class. Read item 9 before trusting a class count on
+a non-primitive form.
 
 **Where:** `_pell_fundamental` (`diophantine_solver.mac:394`) and the
 integrality k-loop in `%hyp_recurrence` (`diophantine_solver.mac:1066`);
