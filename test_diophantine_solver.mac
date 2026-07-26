@@ -1690,6 +1690,249 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
   print("")
 )$
 
+/* a x²+b x y+c y²+d x+e y+f evaluated at the integer point p = [x,y]. Straight
+ * arithmetic, no early exit. */
+%tst_form_value(cf, p) := cf[1]*p[1]^2 + cf[2]*p[1]*p[2] + cf[3]*p[2]^2
+                         + cf[4]*p[1] + cf[5]*p[2] + cf[6]$
+
+/* Every integral affine automorph of a x²+b x y+c y²+d x+e y+f = 0 with
+ * 0 < s ≤ smax, enumerated from the COEFFICIENTS ALONE — no %pell_unit_4, no
+ * %automorph_mul, no %form_shift — so it can referee all three.
+ *
+ * The det-1 matrix automorphs of the quadratic part are exactly
+ *   M(r,s) = [[r, −fc·s], [fa·s, r + fb·s]],   r² + fb·r·s + fa·fc·s² = 1,
+ * on the PRIMITIVE coefficients (fa,fb,fc) = (a,b,c)/cg, with fD = D/cg².
+ * Completing the square in that identity gives (2r + fb·s)² = fD·s² + 4, so the
+ * whole enumeration is: scan s, keep it when fD·s² + 4 is a perfect square, and
+ * read r = (t − fb·s)/2 off t = +√(fD·s²+4). r is automatically an integer:
+ * t² − (fb·s)² = −4·fa·fc·s² + 4 ≡ 0 (mod 4) forces t ≡ fb·s (mod 2).
+ *
+ * SCANNING s RATHER THAN POWERS OF A UNIT IS THE WHOLE POINT. TODO item 8 was
+ * that %form_automorph anchored on ε_D, which visits only the s divisible by
+ * cg; a plain scan over s visits all of them, so it sees the rungs the buggy
+ * ladder skipped. That is why this helper must not be rewritten in terms of
+ * %pell_unit_4 — it would then share the defect it exists to detect.
+ *
+ * TWO OF THE FOUR SOLUTIONS PER UNIT, MATCHING %form_automorph. r²+brs+acs²=1
+ * has four solutions for each |s|: ±M and ±M⁻¹ (the other root of r is
+ * r' = −r−fb·s, and M(r',s) = −M(r,s)⁻¹). %form_automorph deliberately tries
+ * only M and −M — the t > 0 branch and its negation — which selects Alpertron's
+ * primary recurrence over the equally valid inverse one; see its header. This
+ * enumeration mirrors that convention exactly, because an enumeration over all
+ * four would report the library's deliberate choice as non-minimal whenever
+ * −M⁻¹ happens to be the rung with the integral shift.
+ *
+ * s = 0 is EXCLUDED. It gives M = ±I; +I is trivial and −I is the central
+ * symmetry p ↦ −p + 2·centre, which this library deliberately does NOT quotient
+ * by — case 1 (x²−2y²=1) is pinned at 2 classes and its seeds [1,0] and [−1,0]
+ * are exactly an −I pair. Admitting s = 0 would declare the whole corpus
+ * over-classed.
+ *
+ * The shift is solved directly from A·k = (M⁻ᵀ − I)·(d,e) with the ORIGINAL
+ * A = [[2a,b],[b,2c]] — expanded from M's ENTRIES, so it shares no algebra with
+ * %form_shift's (r,s) form beyond the underlying identity. den = 4ac − b² = −D
+ * is never zero here.
+ *
+ * Returns [[s, M, [K,L]], …] ascending in s, s > 0 first then its negation.
+ *
+ * EARLY EXIT: none. The `for sv` loop runs the full range, every inner branch
+ * falls through, and `out` is pure accumulation — there is nothing to cut short
+ * because the caller wants the MINIMUM over the whole range. */
+%tst_affine_automorphs(cf, smax) := block(
+  [a, b, c, d, e, D, cg, fa, fb, fc, fD, den, out, sv, t0, rr, sg],
+  a : cf[1], b : cf[2], c : cf[3], d : cf[4], e : cf[5],
+  D  : b^2 - 4*a*c,
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
+  den : 4*a*c - b^2,
+  out : [],
+  for sv : 1 thru smax do
+    if %is_perfect_square(fD*sv^2 + 4) then (
+      t0 : %integer_sqrt(fD*sv^2 + 4),
+      rr : (t0 - fb*sv)/2,
+      if integerp(rr) then
+        for sg in [1, -1] do block([r2, s2, P, Q, R, S, v1, v2, K, L],
+          r2 : sg*rr,  s2 : sg*sv,
+          P : r2,  Q : -fc*s2,  R : fa*s2,  S : r2 + fb*s2,
+          if P*S - Q*R = 1 then (
+            v1 : d*(S - 1) - R*e,
+            v2 : -Q*d + (P - 1)*e,
+            K : (2*c*v1 - b*v2) / den,
+            L : (-b*v1 + 2*a*v2) / den,
+            if integerp(K) and integerp(L) then
+              out : endcons([s2, [[P, Q], [R, S]], [K, L]], out)))),
+  out
+)$
+
+/* TODO item 8: a NON-PRIMITIVE form must get the PRIMITIVE form's fundamental
+ * automorph, not a power of it.
+ *
+ * WHY THE OBVIOUS TEST IS NOT ENOUGH, and what each block below actually
+ * carries. Pairwise orbit-distinctness under the EMITTED Pm cannot detect this
+ * defect: the class list is built by canonicalising each point under Pm and then
+ * deduping, so distinct canonical seeds are distinct Pm-orbits BY CONSTRUCTION,
+ * and a too-large Pm makes over-split classes look distinct. Pre-fix,
+ * [-2,-2,2,0,0,2] emitted 6 pairwise-distinct classes where 2 exist. The
+ * distinctness block is kept anyway — it is a real check on %canonical_seed's
+ * descent, just not on the automorph — but the two blocks that FAIL pre-fix are
+ * the pinned class counts and the MINIMALITY check.
+ *
+ * The minimality check is the load-bearing one: the emitted |s| must be the
+ * least |s| of any integral affine automorph, enumerated independently by
+ * %tst_affine_automorphs. That is exactly "the ladder skipped no rung", which is
+ * exactly the defect — anchoring on ε_D reaches only the rungs whose s is
+ * divisible by cg. It also cross-checks the SHIFT: the emitted (Pm,sh) pair must
+ * appear verbatim in an enumeration that solves A·k = (M⁻ᵀ−I)(d,e) from scratch,
+ * which is the part of the fix with no other witness (the affine shift must stay
+ * on the ORIGINAL a,b,c,d,e while the matrix moves to the primitive ones).
+ * Requiring the emitted pair to be FOUND also stops a too-small smax from
+ * making the minimality assertion vacuously true.
+ *
+ * smax = 2·|emitted s| + 2 per equation: enough to contain the emitted rung and
+ * everything below it (all that minimality needs) without building the huge
+ * matrices a fixed large smax would reach on the 149-case.
+ *
+ * The corpus is the six pinned equations (all primitive — they must pass
+ * unchanged, and they are the guard that this check does not simply reject
+ * everything), the two homogeneous reproducers, and [-2,-2,2,2,-2,-4], which is
+ * non-primitive WITH d,e ≠ 0 and therefore the only member that exercises the
+ * affine shift under content reduction. Pre-fix that last one emitted 6 classes
+ * with Pm = [[-13,8],[8,-5]]; post-fix 2 with Pm = [[-2,1],[1,-1]], the cube
+ * root of it.
+ *
+ * EARLY EXIT: none. Every loop runs to exhaustion and `ok*` are bare flags read
+ * only after their loops finish, never in a loop condition, so they correctly
+ * stop nothing. */
+test_legendre_non_primitive() := block(
+  [res, cl, sds, Pm, sh, ok, ok2, ok3, ok4, cc, corpus],
+  print("--- Legendre: non-primitive forms (TODO item 8) ---"),
+
+  /* PINNED COUNTS. Pre-fix: 6, 4 and 6. The emitted `automorph` pair is the
+     PRIMITIVE form's (r,s) — pre-fix these read [13,4], [11,2] and [-13,-4],
+     whose s is the primitive s divided by the content. */
+  res : %solve_hyperbolic_legendre([-2, -2, 2, 0, 0, 2], [x, y]),
+  check("non-primitive [-2,-2,2,0,0,2] classes (was 6)",
+        length(assoc(classes, res)), 2),
+  check("non-primitive [-2,-2,2,0,0,2] automorph", assoc(automorph, res), [2, 1]),
+  check("non-primitive [-2,-2,2,0,0,2] seeds",
+        sort(makelist(assoc(seed, cc), cc, assoc(classes, res))),
+        [[-1, 0], [1, 0]]),
+  res : %solve_hyperbolic_legendre([-4, -4, 2, 0, 0, -2], [x, y]),
+  check("non-primitive [-4,-4,2,0,0,-2] classes (was 4)",
+        length(assoc(classes, res)), 2),
+  check("non-primitive [-4,-4,2,0,0,-2] automorph", assoc(automorph, res), [3, 1]),
+  res : %solve_hyperbolic_legendre([-2, -2, 2, 2, -2, -4], [x, y]),
+  check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] classes (was 6)",
+        length(assoc(classes, res)), 2),
+  check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] automorph",
+        assoc(automorph, res), [-2, -1]),
+  check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] shift",
+        assoc(shift, assoc(classes, res)[1]), [0, 1]),
+
+  /* DISTINCTNESS under the emitted Pm, for non-primitive equations. Necessary,
+     not sufficient — see this function's header. */
+  ok : true,
+  for cc in [ [-2, -2, 2, 0, 0, 2],    /* cg=2, homogeneous */
+              [-4, -4, 2, 0, 0, -2],   /* cg=2, homogeneous */
+              [-2, -2, 2, 2, -2, -4],  /* cg=2, d,e # 0    */
+              [-2, 2, 2, 0, 0, 2],     /* cg=2, was 6 classes */
+              [2, 2, -2, 1, -2, -3] ] do  /* cg=2, d,e # 0 */
+    block([r, cl2, sd2, Pm2, sh2, s1, s2],
+      r   : %solve_hyperbolic_legendre(cc, [x, y]),
+      cl2 : assoc(classes, r),
+      sd2 : makelist(assoc(seed, k), k, cl2),
+      Pm2 : assoc(recurrence_matrix, cl2[1]),
+      sh2 : assoc(shift, cl2[1]),
+      for s1 in sd2 do
+        for s2 in sd2 do
+          if s1 # s2 and %same_orbit(s1, s2, Pm2, sh2, 50) then (
+            ok : false,
+            print("    ORBIT-DUPLICATE classes for ", cc, ": ", s1, " ", s2))),
+  check_bool("non-primitive classes are pairwise orbit-distinct (5 equations)",
+             ok),
+
+  /* MINIMALITY — the assertion that actually fails pre-fix. */
+  corpus : [ [-3, 1, 1, 2, -1, 1],     /* pinned, primitive, 1 class  */
+             [5, -13, 1, -4, -4, -15], /* pinned, primitive, 2 classes */
+             [1, 0, -2, 0, 0, -1],     /* pinned, primitive, 2 classes */
+             [1, 0, -3, 0, 0, -1],     /* pinned, primitive, 2 classes */
+             [1, 0, -5, 0, 0, -4],     /* pinned, primitive, 6 classes */
+             [1, 0, -7, 3, -2, -5],    /* pinned, primitive, k=2 rung  */
+             [-2, -2, 2, 0, 0, 2],     /* cg=2, was a CUBE  of the true one */
+             [-4, -4, 2, 0, 0, -2],    /* cg=2, was a SQUARE of the true one */
+             [-2, -2, 2, 2, -2, -4] ], /* cg=2, d,e # 0, was a CUBE */
+  ok2 : true,  ok3 : true,
+  for cc in corpus do
+    block([r, cl2, Pm2, sh2, se, auts, mn, aa, hit],
+      r   : %solve_hyperbolic_legendre(cc, [x, y]),
+      cl2 : assoc(classes, r),
+      Pm2 : assoc(recurrence_matrix, cl2[1]),
+      sh2 : assoc(shift, cl2[1]),
+      se  : abs(assoc(automorph, r)[2]),
+      auts : %tst_affine_automorphs(cc, 2*se + 2),
+      /* the emitted map must be in the independent enumeration, shift included */
+      hit : false,
+      for aa in auts do if aa[2] = Pm2 and aa[3] = sh2 then hit : true,
+      if not hit then (
+        ok2 : false,
+        print("    EMITTED MAP NOT INDEPENDENTLY REPRODUCED for ", cc,
+              ": Pm=", Pm2, " sh=", sh2, " enumerated=", auts)),
+      /* and it must be the SMALLEST one */
+      if auts = [] then (
+        ok3 : false,
+        print("    NO integral affine automorph enumerated for ", cc))
+      else (
+        mn : apply(min, makelist(abs(aa[1]), aa, auts)),
+        if se # mn then (
+          ok3 : false,
+          print("    NON-MINIMAL automorph for ", cc, ": emitted |s|=", se,
+                " but an integral affine automorph exists with |s|=", mn)))),
+  check_bool("automorph+shift independently reproduced (9 eqs)",
+             ok2),
+  check_bool("automorph is MINIMAL: no smaller integral one (9 eqs)",
+             ok3),
+
+  /* NON-PRIMITIVE WITH d,e # 0: the shift path under content reduction. Every
+     seed and every forward/backward image must satisfy F = 0, and brute force
+     must find nothing the class expansion misses. */
+  ok4 : true,
+  for cc in [ [-2, -2, 2, 2, -2, -4], [-2, -2, 2, 2, -2, 2],
+              [-2, -2, 2, 2, -2, 8],  [2, -2, -2, 1, -2, -3],
+              [-2, 2, 2, 1, -2, -3] ] do
+    block([r, cl2, Pm2, sh2, inv2, Pmi, shi, cc2, p, i, miss],
+      r   : %solve_hyperbolic_legendre(cc, [x, y]),
+      cl2 : assoc(classes, r),
+      for cc2 in cl2 do (
+        Pm2 : assoc(recurrence_matrix, cc2),
+        sh2 : assoc(shift, cc2),
+        inv2 : %invert_recurrence(Pm2, sh2),
+        Pmi : inv2[1],  shi : inv2[2],
+        p : assoc(seed, cc2),
+        if %tst_form_value(cc, p) # 0 then (
+          ok4 : false,  print("    SEED VIOLATES F=0: ", cc, " ", p)),
+        block([q], q : p,
+          for i : 1 thru 6 do (
+            q : [Pm2[1][1]*q[1] + Pm2[1][2]*q[2] + sh2[1],
+                 Pm2[2][1]*q[1] + Pm2[2][2]*q[2] + sh2[2]],
+            if %tst_form_value(cc, q) # 0 then (
+              ok4 : false,  print("    FORWARD IMAGE VIOLATES F=0: ", cc, " ", q)))),
+        block([q], q : p,
+          for i : 1 thru 6 do (
+            q : [Pmi[1][1]*q[1] + Pmi[1][2]*q[2] + shi[1],
+                 Pmi[2][1]*q[1] + Pmi[2][2]*q[2] + shi[2]],
+            if %tst_form_value(cc, q) # 0 then (
+              ok4 : false,  print("    BACKWARD IMAGE VIOLATES F=0: ", cc, " ", q))))),
+      miss : sublist(%brute_points(cc, 120),
+                     lambda([p], not member(p, %points_in_box(r, 120)))),
+      if miss # [] then (
+        ok4 : false,
+        print("    BRUTE-FORCE POINT LOST for ", cc, " -> ", miss))),
+  check_bool("non-primitive d,e#0: F=0 both ways, nothing lost (5 eqs)",
+             ok4),
+
+  print("")
+)$
+
 /* Expand every class of a result forward AND backward until both coordinates
  * leave the box, then dedupe. Both directions are essential: forward-only
  * expansion makes the differential test pass while missing defect 3.
@@ -1990,6 +2233,7 @@ run_all_tests() := block([],
   test_canonical_seed(),
   test_form_unimodular_sub(),
   test_solve_hyperbolic_legendre(),
+  test_legendre_non_primitive(),
   test_hyperbolic_solver(),
   test_hyperbolic_integration(),
   test_solve_diophantine(),

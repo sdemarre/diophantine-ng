@@ -1230,12 +1230,20 @@ _pell_fundamental(D) := block(
     uniq)
 )$
 
-/* Default ladder bound for %form_automorph. The measured maximum is k = 2 over
- * 88,040 coefficient tuples (68,040 exhaustive + 20,000 random, zero
- * exhaustions at kmax=400), so 4 is a 2× margin on a rung that costs one 2×2
- * multiply plus a divisibility test. The bound is EMPIRICAL, not proved — which
- * is why exhausting it is a loud error rather than a silent fallback.
- * Reproduce with verify_automorph_ladder.mac. details §10 */
+/* Default ladder bound for %form_automorph, in ε_D RUNGS. The measured maximum
+ * is k = 2 over 88,040 coefficient tuples (68,040 exhaustive + 20,000 random,
+ * zero exhaustions at kmax=400), so 4 is a 2× margin on a rung that costs one
+ * 2×2 multiply plus a divisibility test. The bound is EMPIRICAL, not proved —
+ * which is why exhausting it is a loud error rather than a silent fallback.
+ * Reproduce with verify_automorph_ladder.mac. details §10
+ *
+ * The 88,040-tuple measurement was taken on the ε_D ladder, so that is the scale
+ * this constant keeps: %form_automorph multiplies it by the subgroup index
+ * [⟨ε_fD⟩:⟨ε_D⟩] before using it as a rung count, since a non-primitive form's
+ * ladder is the same walk refined idx-fold. 4 is therefore still a 2× margin,
+ * for primitive and non-primitive forms alike — do NOT reinterpret it as an
+ * ε_fD rung count and do NOT raise it to compensate for content; see the
+ * measurement in %form_automorph's header for what a flat bound costs. */
 %automorph_kbound : 4$
 
 /* Product of two solutions of t² − D·u² = 4, as elements (t+u√D)/2 of norm 1:
@@ -1247,7 +1255,26 @@ _pell_fundamental(D) := block(
  * not integral. docs/alpertron-methods.md §6.4; verified to reproduce
  * Alpertron's published output bit-for-bit, including WHICH of the four sign
  * combinations are integral (details §5).
- *   den = 4ac − b² = −D, so it is never zero on this path. */
+ *   den = 4ac − b² = −D, so it is never zero on this path.
+ *
+ * The body is exactly [K,L] = A⁻¹(M⁻ᵀ − I)(d,e) with A = [[2a,b],[b,2c]] and
+ * M = [[r, −c·s],[a·s, r+b·s]] — verify by expanding: the (2c,−b;−b,2a)/den
+ * rows against M⁻ᵀ−I = [[S−1,−R],[−Q,P−1]] give exactly the tr2 and w groupings
+ * below (w = b − b·r − 2ac·s, and the extra d·s in L is the −s·den term pulled
+ * out of the d row). Equivalently [K,L] = (I−M)·x₀ with x₀ = −A⁻¹(d,e) the
+ * conic's centre, which is why the constant condition needs no separate check.
+ *
+ * PARAMETRISATION CONTRACT — a,b,c must be the ORIGINAL coefficients, because
+ * A⁻¹(d,e) is the centre of the ORIGINAL conic and does not survive scaling
+ * a,b,c by the content. Consequently (r,s) must be in the original
+ * coefficients' parametrisation too, since the body rebuilds M's entries as
+ * −c·s, a·s, r+b·s from the a,b,c it is passed. For a non-primitive form,
+ * cg = gcd(a,b,c) > 1, the fundamental automorph's parameters are the PRIMITIVE
+ * form's (r',s') and the original-parametrisation pair is (r', s'/cg) — a
+ * half-integral s. That is fine: nothing here requires s ∈ ℤ, the arithmetic is
+ * exact rational, and −c·(s'/cg) = −fc·s', a·(s'/cg) = fa·s', r'+b·(s'/cg) =
+ * r'+fb·s' are all integers, so the matrix M this describes is integral. Only
+ * K and L are integrality-tested, and they are the answer. */
 %form_shift(a, b, c, d, e, r, s) := block([den, P, S, tr2, w, K, L],
   den : 4*a*c - b^2,
   P : r,  S : r + b*s,
@@ -1261,8 +1288,36 @@ _pell_fundamental(D) := block(
 /* The form automorph as an affine map: 2×2 matrix [[P,Q],[R,S]] plus shift
  * [K,L], together with the ladder index k that produced it.
  *
- * (r,s) comes from the t²−Du²=4 unit via r=(t−bu)/2, s=u, which satisfies
- * r² + b·r·s + a·c·s² = 1; the matrix is P=r, Q=−c·s, R=a·s, S=r+b·s.
+ * THE UNIT IS THAT OF THE PRIMITIVE FORM. With cg = gcd(a,b,c) and
+ * (fa,fb,fc) = (a,b,c)/cg, fD = D/cg², (r,s) comes from the t²−fD·u²=4 unit
+ * via r = (t − fb·u)/2, s = u, which satisfies r² + fb·r·s + fa·fc·s² = 1; the
+ * matrix is P=r, Q=−fc·s, R=fa·s, S=r+fb·s. For cg = 1 this is verbatim the
+ * original-coefficient formulation (fa,fb,fc,fD = a,b,c,D), so every primitive
+ * form — the whole pinned corpus — is unaffected.
+ *
+ * WHY fD AND NOT D (TODO item 8; the same D-versus-scaled-D slip as
+ * %pell_unit_4's D ≡ 0 mod 4 branch). Scaling a form does not change its
+ * automorphism GROUP — MᵀAM = A and Mᵀ(A/cg)M = A/cg are the same condition —
+ * but it does change the group's PARAMETRISATION. Substituting u' = cg·u into
+ * the primitive formulas gives back exactly the original ones:
+ *   −fc·(cg·u) = −c·u,  fa·(cg·u) = a·u,  r'+fb·(cg·u) = r'+b·u,
+ *   r' = (t − fb·cg·u)/2 = (t − b·u)/2,  and t² − fD·(cg·u)² = t² − D·u².
+ * So the matrix built from (t,u) with t²−Du²=4 on the ORIGINAL coefficients is
+ * the matrix built from (t, cg·u) with t²−fD·u'²=4 on the PRIMITIVE ones —
+ * anchoring on D therefore reaches only the group elements whose u' is
+ * divisible by cg, a proper subgroup whenever the fundamental unit of fD has
+ * cg ∤ u'. That subgroup emits a PROPER POWER of the true fundamental automorph
+ * and hence orbit-duplicate classes (−2x²−2xy+2y²+2=0: cg=2, the emitted matrix
+ * was the CUBE, and 6 classes were reported where 2 exist).
+ *
+ * fD is a legal %pell_unit_4 argument: cg² | D always (cg | a,b,c ⇒ cg² | b²−4ac),
+ * fD > 0, and fD non-square because D = cg²·fD would otherwise be square.
+ *
+ * The shift, by contrast, stays on the ORIGINAL a,b,c,d,e: it is (I−M)·x₀ with
+ * x₀ = −A⁻¹(d,e) the original conic's centre, which scaling A destroys. Since
+ * %form_shift rebuilds M's entries from the a,b,c it is handed, it must be given
+ * the ORIGINAL-parametrisation pair (r, s/cg), not (r,s) — see its header. Both
+ * calls below do exactly that; the returned (r,s) and matrix stay primitive.
  *
  * Ladder: for k = 1,2,… try (rₖ,sₖ) and then (−rₖ,−sₖ); the first integral
  * shift wins. The negated branch is load-bearing — 3 of the 7 corpus equations
@@ -1271,28 +1326,65 @@ _pell_fundamental(D) := block(
  * deterministically selects Alpertron's primary recurrence over its inverse.
  * Both are correct. Do not "fix" this by widening the search.
  *
- * Uses catch/throw: the first integral rung is the answer and nothing after it
- * matters, and `return` inside the `for` would exit only the loop. */
+ * `kbound` COUNTS ε_D RUNGS, NOT ε_fD RUNGS, and the loop bound is therefore
+ * kbound·idx. This keeps the parameter on the scale its documented empirical
+ * value was measured on (%automorph_kbound: max 2 over 88,040 tuples), which is
+ * the ε_D ladder the pre-content-fix code walked. Refining to ε_fD without
+ * rescaling the budget would be a robustness regression, not a neutral change:
+ * with a flat kbound = 4, 220 of 2,376 non-primitive tuples over
+ * |a|,|b|,|c| ≤ 8 × 9 (d,e) pairs exhaust the ladder — a loud error where the
+ * pre-fix code returned an (over-large but usable) automorph. idx is measured at
+ * ≤ 1.5·cg over 10,740 (cg ≤ 24, primitive form) pairs, and cg = 1 forces
+ * idx = 1, so a primitive form gets exactly the old budget and the old walk.
+ *
+ * EARLY EXIT: three mechanisms, deliberately different.
+ *  - The rung `for` uses catch/throw: the first integral rung is the answer and
+ *    nothing after it matters, and `return` inside a `for` would exit only the
+ *    loop, leaving the block to fall through to the exhaustion error().
+ *  - The idx `while` exits on its own loop condition — mod(cur[2],cg) = 0 is
+ *    read by the `while` test itself, so it genuinely stops the loop (a bare
+ *    flag would not). Its `guard` term is defence in depth, not the real bound:
+ *    termination is a theorem (ε_D is itself a power of ε_fD whose u' is
+ *    divisible by cg, so some j ≤ that exponent qualifies), which is why
+ *    tripping the guard is a loud error rather than a fallback.
+ *  - error() unwinds through the error/errcatch channel, independent of both. */
 %form_automorph(a, b, c, d, e, D, kbound) := catch(block(
-  [e4, cur, k, r, s, sh],
+  [cg, fa, fb, fc, fD, e4, cur, k, r, s, sh, idx, guard],
   if D <= 0 or %is_perfect_square(D) then
     error("%form_automorph: D must be a positive non-square, got ", D),
   if not integerp(kbound) or kbound < 1 then
     error("%form_automorph: kbound must be a positive integer, got ", kbound),
-  e4 : %pell_unit_4(D),
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
+  e4 : %pell_unit_4(fD),
+
+  /* idx = [⟨ε_fD⟩ : ⟨ε_D⟩], i.e. ε_D = ε_fD^idx: the least j ≥ 1 whose u' is
+     divisible by cg, since (t,u') with cg | u' is exactly (t, cg·u) with
+     t²−Du²=4. For cg = 1 the loop body never runs and idx = 1. */
+  cur : e4,  idx : 1,  guard : 0,
+  while mod(cur[2], cg) # 0 and guard < 10000 do (
+    guard : guard + 1,
+    idx : idx + 1,
+    cur : %automorph_mul(cur, e4, fD)),
+  if mod(cur[2], cg) # 0 then
+    error("%form_automorph: no power of the ε_", fD, " unit ", e4,
+          " has u' divisible by the content ", cg, " within 10000 steps; ",
+          "that contradicts ε_D being such a power. a=", a, " b=", b, " c=", c),
+
   cur : e4,
-  for k : 1 thru kbound do (
-    r : (cur[1] - b*cur[2])/2,  s : cur[2],
-    sh : %form_shift(a, b, c, d, e, r, s),
+  for k : 1 thru kbound*idx do (
+    r : (cur[1] - fb*cur[2])/2,  s : cur[2],
+    sh : %form_shift(a, b, c, d, e, r, s/cg),
     if sh = false then (
-      sh : %form_shift(a, b, c, d, e, -r, -s),
+      sh : %form_shift(a, b, c, d, e, -r, -s/cg),
       if sh # false then (r : -r,  s : -s)
     ),
     if sh # false then
-      throw([ [[r, -c*s], [a*s, r + b*s]], sh, k ]),
-    cur : %automorph_mul(cur, e4, D)
+      throw([ [[r, -fc*s], [fa*s, r + fb*s]], sh, k ]),
+    cur : %automorph_mul(cur, e4, fD)
   ),
   error("%form_automorph: no integral affine shift within kbound = ", kbound,
+        " × subgroup index ", idx, " = ", kbound*idx,
         " automorph powers; the shift-integrality ladder is exhausted. ",
         "a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " D=", D)
 ))$
@@ -1424,15 +1516,21 @@ _pell_fundamental(D) := block(
  *
  * Five stages (spec §1), plus a content reduction between 1 and 2:
  *   1. %legendre_homogenize   D·x = X+α, D·y = Y+β  ⇒  aX²+bXY+cY² = n
- *   1b. content              divide the homogeneous form by gcd(a,b,c)
+ *   1b. content              divide the homogeneous form AND n by cg=gcd(a,b,c)
+ *                            (the coefficient half runs before stage 5, since
+ *                             the automorph needs fD = D/cg²)
  *   2. %form_square_scales    per g with g²|n, solve n/g² primitively
  *   3. %form_class_roots      roots of a·T²+b·T+c ≡ 0 (mod |n'|)
  *   4. %form_norm1_seeds      X = T·Y − n'·k  ⇒  P·Y²+Q·Yk+R·k² = 1
- *   5. %form_automorph        the (t,u) of t²−Du²=4 → matrix + shift
+ *   5. %form_automorph        the (t,u) of t²−fD·u²=4 → matrix + shift
  *
- * `vars` is unused; it is kept so this function is call-compatible with
- * %solve_hyperbolic_old_path, which the differential oracle in the test suite
- * relies on to invoke both paths through the same code.
+ * `vars` is unused, and it is NOT kept for the differential oracle's benefit —
+ * that oracle has two separate literal call sites, one per path, so it would be
+ * unaffected by dropping the parameter here. It is kept because the dispatcher
+ * %solve_hyperbolic calls this function as `%solve_hyperbolic_legendre(coeffs,
+ * vars)`, and %solve_hyperbolic_old_path — which the oracle does still need —
+ * takes the same two arguments; dropping `vars` would mean touching the
+ * dispatcher and desynchronising the two paths' signatures for no gain.
  *
  * The load-bearing change: integrality of the lift is decided by a CONGRUENCE,
  * once per candidate seed — 8 times for the 149-case — rather than once per
@@ -1466,35 +1564,55 @@ _pell_fundamental(D) := block(
   d : coeffs[4], e : coeffs[5],
   D : b^2 - 4*a*c,
 
+  /* CONTENT (docs/alpertron-methods.md §6.1, "first factor out gcd(A,B,C)").
+     The reduced FORM (fa,fb,fc) with its own discriminant fD = D/cg² drives
+     stages 2-4 AND stage 5's unit; the affine shift and the lift divisor sc stay
+     on the ORIGINAL coefficients, because they describe the original (x,y)
+     equation. Splitting the coefficient reduction (unconditional, here) from the
+     n reduction (below, once %legendre_homogenize has produced n) is what lets
+     the automorph run first while still seeing fa,fb,fc,fD.
+     For cg = 1 the assignments are identities, so every primitive form takes
+     exactly the pre-content code path. */
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
+
   /* stage 5 first: the automorph does not depend on the seeds, and its ladder
-     is the most likely thing to fail loudly */
+     is the most likely thing to fail loudly.
+
+     %form_automorph re-derives the content itself and anchors on the PRIMITIVE
+     form's unit (t²−fD·u²=4), because anchoring on D reaches only the subgroup
+     of automorphs whose primitive parameter u' is divisible by cg — a proper
+     power of the fundamental automorph, which over-classes (TODO item 8; the
+     derivation is in that function's header). Hence the emitted `automorph`
+     pair is the PRIMITIVE form's (r,s), satisfying r²+fb·r·s+fa·fc·s²=1, and
+     `automorph_power` counts powers of the primitive form's FUNDAMENTAL
+     automorph. Reading s back off the matrix therefore divides by fa, not a:
+     Pm[2][1] = fa·s and Pm[1][2] = −fc·s. In the original coordinates the same
+     generator has parameter s/cg, which is half-integral for cg > 1 — that is
+     exactly why the reported pair is the primitive one; the MATRIX is integral
+     under either reading. fa and fc are never both zero (a = c = 0 makes
+     D = b² a perfect square, which the dispatcher factors instead). */
   aut  : %form_automorph(a, b, c, d, e, D, %automorph_kbound),
   Pm   : aut[1],  sh : aut[2],  kpow : aut[3],
   r    : Pm[1][1],
-  s    : if a # 0 then Pm[2][1]/a else -Pm[1][2]/c,
+  s    : if fa # 0 then Pm[2][1]/fa else -Pm[1][2]/fc,
 
   hom : %legendre_homogenize(coeffs),
   n : hom[1],  al : hom[2],  be : hom[3],  sc : hom[4],
 
-  /* CONTENT (docs/alpertron-methods.md §6.1, "first factor out gcd(A,B,C)").
-     With cg | a,b,c the form only ever takes values divisible by cg, so
-     cg ∤ n is a genuine no-solution answer, not an error. Otherwise divide the
-     HOMOGENIZED equation through by cg — never the affine one, whose d,e,f need
-     not be divisible by cg at all. The homogenization has already absorbed
-     d,e,f into n, so the reduction is unconditional here. The reduced form
-     (fa,fb,fc) drives stages 2-4 with its own discriminant fD = D/cg²; the
-     automorph, the affine shift and the lift divisor sc all stay on the
-     ORIGINAL coefficients, because they describe the original (x,y) equation.
+  /* With cg | a,b,c the homogeneous form only ever takes values divisible by cg,
+     so cg ∤ n is a genuine no-solution answer, not an error. Otherwise divide
+     the HOMOGENIZED equation through by cg — never the affine one, whose d,e,f
+     need not be divisible by cg at all. The homogenization has already absorbed
+     d,e,f into n, so the reduction is unconditional.
      Note that when d or e is nonzero cg² | D and hence cg² | n, so the
      no-solution branch can only fire on the d = e = 0 shortcut, where n = −f —
      which is exactly Alpertron's "if F isn't a multiple of it" test. */
-  cg : gcd(gcd(a, b), c),
-  fa : a,  fb : b,  fc : c,  fD : D,
   if cg > 1 then (
     if not integerp(n/cg) then
       return([ infinite_p = false, solutions = [],
                method = "legendre_congruence" ]),
-    fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,  n : n/cg
+    n : n/cg
   ),
 
   raw : [],
