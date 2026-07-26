@@ -10,71 +10,37 @@
  *   - k <= 2 over 88040 tuples, zero exhaustions at kmax=400  => kbound = 4
  *   - shift-k does not divide unit-k
  *
+ * This is a differential oracle over the library's %pell_unit_4,
+ * %automorph_mul, %form_shift and %form_automorph, not a second
+ * implementation of that mathematics (TODO.md items 4-5): shift_ladder()
+ * below is a thin wrapper around %form_automorph, which owns the actual
+ * ladder search; it only recovers (r,s) from the returned automorph matrix
+ * so the corpus report can still show them.
+ *
  * [K,L] does not depend on f, so the sweeps range over (a,b,c,d,e) only.
- * Run: maxima --very-quiet -b verify_automorph_ladder.mac   (~10 min)
+ * Run: maxima --very-quiet -b verify_automorph_ladder.mac
+ * ~45s measured.
  */
 
 
 load("diophantine_solver.mac")$
 
-mul4(A, B, D) := [ (A[1]*B[1] + D*A[2]*B[2])/2, (A[1]*B[2] + B[1]*A[2])/2 ]$
-
-unit4(D) := block([rows, row, g, b, hit, e1, t, u],
-  if mod(D, 4) = 0 then (
-    /* t must be even, t=2r => r^2 - (D/4) u^2 = 1.  D/4 is non-square
-       whenever D is, so this is just the Pell unit of D/4. */
-    e1 : _pell_fundamental(D/4),
-    [2*e1[1], e1[2]]
-  ) elseif evenp(D) then (
-    /* D = 2 mod 4: t=2r forces u even, so eps4 = 2*eps1(D). */
-    e1 : _pell_fundamental(D),
-    [2*e1[1], 2*e1[2]]
-  ) else (
-    rows : %pqa(1, 2, D),
-    hit : false,
-    for row in rows do (
-      g : row[5], b : row[6],
-      if hit = false and (g^2 - D*b^2 = 4 or g^2 - D*b^2 = -4) and b > 0 then
-        hit : [g, b, g^2 - D*b^2]
-    ),
-    if hit = false then false
-    elseif hit[3] = 4 then [hit[1], hit[2]]
-    else (t : hit[1], u : hit[2], [(t^2 + D*u^2)/2, t*u])
-  )
-)$
-
-/* shift for automorph parameters (r,s); returns [K,L] or false if non-integral */
-shift(a, b, c, d, e, r, s) := block([den, P, S, tr2, w, K, L],
-  den : 4*a*c - b^2,
-  P : r,  S : r + b*s,
-  tr2 : P + S - 2,
-  w : b - b*r - 2*a*c*s,
-  K : (c*d*tr2 + e*w) / den,
-  L : (d*w + a*e*tr2) / den + d*s,
-  if integerp(K) and integerp(L) then [K, L] else false
-)$
-
-/* least k with an integral shift, trying (r_k,s_k) then (-r_k,-s_k) */
-shift_ladder(a, b, c, d, e, kmax) := block(
-  [D, e4, cur, r, s, sh, res, k],
+/* least k with an integral shift, via the library's %form_automorph.
+ * Returns [k, shift, [r,s]] or false. [r,s] is recovered from the returned
+ * automorph matrix [[r,-c*s],[a*s,r+b*s]] (a # 0 whenever D is a non-square,
+ * since D = b^2-4ac would otherwise be a perfect square), so it is
+ * automatically the pair that actually produced the shift (post-negation) —
+ * %form_automorph negates (r,s) itself before building the matrix — not the
+ * pre-negation pair. (details §10; 41cc28b) */
+shift_ladder(a, b, c, d, e, kmax) := block([D, res, mat, sh, k, r, s],
   D : b^2 - 4*a*c,
-  e4 : unit4(D),
-  if e4 = false then return(false),
-  cur : e4,
-  res : false,
-  for k : 1 thru kmax unless res # false do (
-    r : (cur[1] - b*cur[2])/2,  s : cur[2],
-    sh : shift(a, b, c, d, e, r, s),
-    if sh # false then res : [k, sh, [r, s]]
-    else (
-      sh : shift(a, b, c, d, e, -r, -s),
-      /* report the pair that actually produced the shift, not the pre-negation
-         one — 3 of the 7 corpus equations take this branch */
-      if sh # false then res : [k, sh, [-r, -s]]
-      else cur : mul4(cur, e4, D)
-    )
-  ),
-  res
+  res : errcatch(%form_automorph(a, b, c, d, e, D, kmax)),
+  if res = [] then false
+  else (
+    mat : res[1][1],  sh : res[1][2],  k : res[1][3],
+    r : mat[1][1],  s : mat[2][1]/a,
+    [k, sh, [r, s]]
+  )
 )$
 
 kmax : 400$
@@ -154,9 +120,9 @@ print("wide worst:", worst)$
 
 /* least k with eps4^k = eps1 (the unit index, 1|2|3) */
 unit_index(D) := block([e4, cur, res, k],
-  e4 : unit4(D), cur : e4, res : false,
+  e4 : %pell_unit_4(D), cur : e4, res : false,
   for k : 1 thru 12 unless res # false do (
-    if evenp(cur[1]) and evenp(cur[2]) then res : k else cur : mul4(cur, e4, D)
+    if evenp(cur[1]) and evenp(cur[2]) then res : k else cur : %automorph_mul(cur, e4, D)
   ),
   res
 )$

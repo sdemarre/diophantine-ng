@@ -6,45 +6,24 @@
  *   - eps4 for D = 0 mod 4 is the Pell unit of D/4 lifted as [2T,U],
  *     NOT 2*_pell_fundamental(D); the latter overshoots for all 46 such D
  *
+ * This is a differential oracle over the library's %pell_unit_4 and
+ * %automorph_mul, not a second implementation of that mathematics (TODO.md
+ * items 4-5): it calls the library for eps4 and for unit multiplication, and
+ * only supplies its own independent checks — the ladder search for the unit
+ * index k, and the brute-force minimality scan.
+ *
  * Run: maxima --very-quiet -b verify_pell_unit_4.mac
- * Takes a few minutes; the brute-force minimality scan dominates.
+ * ~50s measured; the brute-force minimality scan dominates.
  */
 
 
 load("diophantine_solver.mac")$
 
-mul4(A, B, D) := [ (A[1]*B[1] + D*A[2]*B[2])/2, (A[1]*B[2] + B[1]*A[2])/2 ]$
-
-/* fundamental solution of t^2 - D u^2 = 4 */
-unit4(D) := block([rows, row, g, b, hit, e1, t, u],
-  if mod(D, 4) = 0 then (
-    /* t must be even, t=2r => r^2 - (D/4) u^2 = 1.  D/4 is non-square
-       whenever D is, so this is just the Pell unit of D/4. */
-    e1 : _pell_fundamental(D/4),
-    [2*e1[1], e1[2]]
-  ) elseif evenp(D) then (
-    /* D = 2 mod 4: t=2r forces u even, so eps4 = 2*eps1(D). */
-    e1 : _pell_fundamental(D),
-    [2*e1[1], 2*e1[2]]
-  ) else (
-    rows : %pqa(1, 2, D),
-    hit : false,
-    for row in rows do (
-      g : row[5], b : row[6],
-      if hit = false and (g^2 - D*b^2 = 4 or g^2 - D*b^2 = -4) and b > 0 then
-        hit : [g, b, g^2 - D*b^2]
-    ),
-    if hit = false then false
-    elseif hit[3] = 4 then [hit[1], hit[2]]
-    else (t : hit[1], u : hit[2], [(t^2 + D*u^2)/2, t*u])
-  )
-)$
-
 /* least k >= 1 with both coords of eps4^k even; returns [k, [T,U]] */
 ladder(D, e4, kmax) := block([cur : e4, k : 1, res : false],
   for k : 1 thru kmax unless res # false do (
     if evenp(cur[1]) and evenp(cur[2]) then res : [k, [cur[1]/2, cur[2]/2]]
-    else cur : mul4(cur, e4, D)
+    else cur : %automorph_mul(cur, e4, D)
   ),
   res
 )$
@@ -56,10 +35,11 @@ brute4(D, ulim) := block([u, res : false],
   res
 )$
 
-report(D) := block([e4, e1, lad, bf, ok],
+report(D) := block([e4c, e4, e1, lad, bf, ok],
   if %is_perfect_square(D) then return(false),
-  e4 : unit4(D),
-  if e4 = false then (print("NO-EPS4  D=", D), return(false)),
+  e4c : errcatch(%pell_unit_4(D)),
+  if e4c = [] then (print("NO-EPS4  D=", D), return(false)),
+  e4 : e4c[1],
   e1 : _pell_fundamental(D),
   lad : ladder(D, e4, 12),
   if lad = false then (print("NO-LADDER D=", D, " e4=", e4), return(false)),
@@ -94,5 +74,5 @@ for kv in listify(setify(map(lambda([r], r[2]), results))) do
 /* corpus D values from the spec */
 print("---- corpus ----")$
 for D in [8, 12, 20, 28, 13, 149, 109] do
-  print("D =", D, " eps4 =", unit4(D), " k =", ladder(D, unit4(D), 12)[1],
+  print("D =", D, " eps4 =", %pell_unit_4(D), " k =", ladder(D, %pell_unit_4(D), 12)[1],
         " eps1 =", _pell_fundamental(D))$
