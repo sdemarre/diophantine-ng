@@ -10,7 +10,10 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > 2 exist) and on the regression anchor (6 where 1 exists), plus a forward-only
 > limitation in `diophantine_instantiate_recurrence` that reaches only 7 of the
 > 11 smallest anchor solutions. Findings, with the measurements behind them, are in
-> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md).
+> [`hyperbolic-interesting-details.md`](hyperbolic-interesting-details.md). **Both
+> bugs are fixed as of the item 6 resolution below** — spec case 2 and the
+> regression anchor now emit the correct 2 and 1 classes respectively — but the
+> history stays here since the measurements are what justified the rewrite.
 
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
@@ -22,6 +25,18 @@ period of the PQA/continued-fraction expansion is unimplemented. If ever
 reached, it silently drops a solution class (incomplete class list rather than a
 wrong point). It is not reachable for the tested spec cases (1, 2, 8, 10), but
 there is no guard proving it is unreachable in general.
+
+**Partially delivered:** the two-period PQa expansion this item calls for is
+now a real building block, `%pqa_periods` (`diophantine_solver.mac:900`),
+specified in [`lmm-extra-period-design.md`](lmm-extra-period-design.md) and
+consumed by `%form_norm1_seeds` in the new Legendre hyperbolic path (see item
+6 below). **This stub itself is untouched** — `%pell_classes`'s LMM
+enumeration was not switched over to `%pqa_periods`, and the stub at
+`diophantine_solver.mac:955` still silently drops a class if ever reached.
+`%pell_classes` is now reachable only from the retained differential-oracle
+path (`%solve_hyperbolic_old_path`), not from `%solve_hyperbolic`'s dispatch,
+so the stub's blast radius shrank, but the branch is exactly as
+unimplemented as before.
 
 **Fix:** implement the extra-period class emission, or add an explicit
 error/guard if a case falls into this branch so the gap is loud rather than
@@ -79,6 +94,14 @@ perfect-square-discriminant tests; parametric `0 = 0` case). Full design
 
 **Where:** pervasive, but the clearest instances are
 
+- `%same_orbit` (`diophantine_solver.mac:1681`) — the backward-walk branch
+  hand-computes the inverse of the automorph's 2×2 block (`xx : p[1] - K, yy :
+  p[2] - L, p : [S*xx - Q*yy, -R*xx + P*yy]`) instead of calling
+  `%invert_recurrence` (`diophantine_solver.mac:1244`), which now exists and
+  computes exactly the same inverse for `%canonical_seed`. This instance is
+  **removable** — swap the inline formula for a call to `%invert_recurrence`
+  — but doing so is out of scope here; `%same_orbit` itself is slated for
+  retirement once the differential oracle it serves is spent (see item 6).
 - `%extract_coeffs` (`diophantine_solver.mac:161`) — pulls `d` and `e` out with
   `ratcoeff(eqn, v1) - b*v2`, i.e. it corrects for a known `ratcoeff` quirk by
   hand instead of asking Maxima for the coefficient it actually wants.
@@ -195,9 +218,27 @@ the new answer. `%integer_sqrt` and the `%solve_elliptic` float widening are the
 two where the current code is not just verbose but genuinely less correct than
 the primitive, so they are the natural place to start.
 
-## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance)
+## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance) — RESOLVED
 
-**Where:** the orbit walk in `%solve_hyperbolic` (`diophantine_solver.mac:1157`,
+**Resolved** by the Legendre transform + modular-quadratic-class rewrite
+(`docs/superpowers/specs/2026-07-25-hyperbolic-legendre-congruence-design.md`,
+implemented per `docs/superpowers/plans/2026-07-25-hyperbolic-legendre-impl.md`).
+`%solve_hyperbolic` now dispatches to `%solve_hyperbolic_legendre`
+(`diophantine_solver.mac:1385`), which is exactly the "stronger of the two
+available fixes" described below: it replaces the O(m) orbit walk with the
+congruence solve `%form_class_roots` sketches, testing integrality once per
+candidate seed instead of once per orbit step. The 149-case
+(`5x²−13xy+y²−4x−4y−15`) now completes **well under the suite's 2 s budget**
+(`test_hyperbolic_differential`, `test_diophantine_solver.mac:1786`), against
+the old path's 6.5-minute non-completion. The old orbit-walk path is retained,
+unreachable from the dispatcher, as `%solve_hyperbolic_old_path` — the
+differential oracle (`test_hyperbolic_differential`) that proves the new
+path drops no solution the old one found. Retiring that old path (and the
+helpers it alone still uses — `%reduce_to_pell`, `%recover_from_UV`,
+`%same_orbit`, `%pell_solve`, `%pell_classes`, `%hyp_recurrence`,
+`%mat_all_integer`) is an explicit follow-up, not done here.
+
+**Where (original bug):** the orbit walk in `%solve_hyperbolic` (`diophantine_solver.mac:1157`,
 the `while done = false and g <= m + 2` loop), and `%recover_from_UV`
 (`diophantine_solver.mac:1053`) called once per step.
 
