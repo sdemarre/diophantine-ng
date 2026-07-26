@@ -1115,11 +1115,11 @@ were kept and their comment corrected.
 ### What is NOT covered by this fix
 
 **`%free_param` still checks names, not bindings** — the "Related weakness"
-below is unchanged and remains open. With a global `n : 7`, `%free_param` still
-returns `n` and the user gets a recurrence in an index symbol their own session
-evaluates to 7. No corruption was observed inside the solver, so it stays the
-low-severity leftover it was; it wants a `not boundp`-style test alongside the
-`member` test.
+below is unchanged and remains open. It is now **tracked as item 17**, which
+supersedes that note: the direction is not the `not boundp` patch suggested
+below but allocating the symbol outright with `to_poly_solve`'s
+`new_variable(integer)`, which cannot collide by construction and carries the
+integrality declaration the emitted `t`/`n` currently lack.
 
 Also unchanged: the `assoc` reads in `test_diophantine_solver.mac` itself are
 still bare. They are test-side and run under known bindings, so they are not a
@@ -1314,3 +1314,103 @@ why 458 tests pass over a defect that a two-line caller exposes. Add:
 - `−x²+a·x−2` and `seed²+classes²−25` as the "unknown named after an internal"
   cases. The first currently errors for an unrelated reason (item 2's `a=0` gap),
   so it can only be pinned once that lands — note it there.
+
+## 17. Emitted parameters (`t`, `n`) are picked by name, not allocated — use `new_variable`
+
+**Status: open. Robustness of the returned answer. Split out of item 16, whose
+"Related weakness: `%free_param` checks names, not bindings" is the same defect;
+this item supersedes that note and records the chosen direction.**
+
+**Where:** `%free_param` (`diophantine_solver.mac:2328`) and its five call sites,
+all in `solution_set` — the parametric parameter for the linear branch
+(`:2365`, plus `:2367` for the second parameter of the degenerate `0 = 0` case),
+the same pair for the parabolic branch (`:2385`, `:2389`), and the recurrence
+index for the hyperbolic branch (`:2413`).
+
+Between them these name **every user-visible parameter the library emits**:
+the `t` in `[x = 5t+2, y = −3t−1]`, the `t` in a parabolic branch's
+`A·t²+B·t+C`, and the `n` in `x[n+1] = 3·y[n] − 4·x[n] + 1`.
+
+**Issue.** `%free_param(avoid, want)` returns the first of `want`, `want1`,
+`want2` that is not a member of `avoid`, falling back to `gensym()`:
+
+```maxima
+%free_param(avoid, want) := block([cands, found, c],
+  cands : [want, concat(want, 1), concat(want, 2)],
+  found : false,
+  for c in cands do
+    if found = false and not member(c, avoid) then found : c,
+  if found # false then found else gensym())$
+```
+
+`avoid` is the user's variable list, and **that guard works** — solving
+`n² − 2t² − 1`, whose unknown is itself named `n`, correctly emits
+`n[n1+1] = 4·t[n1] + 3·n[n1]`. Keep the behaviour; it is pinned by the suite.
+
+What it never asks is whether the name it picked is **bound**. With a global
+`n : 7` in the session, `n` is not in `avoid`, so the caller receives
+`x[n+1] = 3·y[n] + …` — an expression that collapses to `x[8] = 3·y[7] + …` the
+moment their session touches it. Nothing inside the solver is corrupted and the
+object is correct as built; the damage happens in the caller's session
+afterwards, which is why this is milder than item 16's two vectors.
+
+Secondary gap: the emitted `t`/`n` carry **no integrality declaration**. Nothing
+in the returned answer says the parameter ranges over ℤ rather than ℝ, so a
+caller who feeds the family back into Maxima gets no help from the assume
+database.
+
+### Fix direction: allocate, don't name
+
+Stop choosing a symbol and ask Maxima for a fresh one. `to_poly_solve` supplies
+exactly the right allocator, and it fixes both gaps at once:
+
+```maxima
+load("to_poly_solve")$
+new_variable(integer)   =>  %z381
+new_variable(integer)   =>  %z382     /* always fresh */
+featurep(new_variable(integer), integer)  =>  true
+```
+
+Measured on the installed Maxima (5.49): successive calls never repeat, the
+returned symbol is never bound (a global `n : 7` does not perturb it), and it
+comes **declared integer**, which is precisely the missing statement about the
+parameter's range. `new_variable(rational)` gives the `%g` family if a
+non-integer parameter is ever needed.
+
+This also subsumes the `not boundp` patch item 16 gestured at: an allocated
+symbol cannot collide with a caller binding by construction, so no predicate is
+needed and `avoid` becomes redundant rather than merely insufficient.
+
+### Three costs, all measured — none is a blocker, but decide before starting
+
+1. **A new load-time dependency.** The library currently loads only `solve_rec`
+   and loads in **0.022 s**; adding `load("to_poly_solve")` takes it to
+   **0.362 s** — a 16× increase, still small in absolute terms. Consider loading
+   it lazily at the first `solution_set` call that needs a parameter, since the
+   finite-point paths never allocate one.
+
+2. **The emitted names become opaque.** `[x = %z381+2, y = −%z381−1]` reads
+   worse than `[x = t+2, y = −t−1]`, and the recurrence
+   `x[%z382+1] = 3·y[%z382] − 4·x[%z382]` reads much worse. If readability
+   matters more than robustness for the common case, the alternative shape is to
+   keep `%free_param` as the default and allocate only when its choice is bound
+   — but that makes the emitted name depend on session state, which is its own
+   surprise. **Recommendation: switch outright and keep the answer honest**;
+   a caller who wants pretty names can `subst` one in.
+
+3. **Equality comparisons between two independent solves stop working**, and
+   this is the one that will actually bite. The counter is session-global, so
+   solving the *same* equation twice yields `%z381` and `%z382` — structurally
+   identical answers that are not `=`. Any test comparing one solve against
+   another must first normalise the emitted parameter to a canonical symbol.
+   Known affected: the `(d,e)`/`(a,b)` spectrum pins in
+   `test_symbol_hygiene_item16`, which compare whole returned structures across
+   independent solves and whose linear and parabolic rows carry a `t`. Sweep the
+   suite for the same shape before changing anything — a normalising helper
+   (rename the single emitted parameter to `t` before comparing) is probably
+   worth writing first, as its own commit, so the switch itself stays mechanical.
+
+**Test to add:** a global `n : 7` (and `t : 3`) bound before a hyperbolic and a
+linear solve, asserting the emitted parameter is unbound in the caller's session
+and that the returned family still evaluates correctly. Nothing in the suite
+binds a global over a solve today except the item 16 vector-A checks.
