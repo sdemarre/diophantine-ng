@@ -65,9 +65,14 @@ shift_ladder(a, b, c, d, e, kmax) := block(
   for k : 1 thru kmax unless res # false do (
     r : (cur[1] - b*cur[2])/2,  s : cur[2],
     sh : shift(a, b, c, d, e, r, s),
-    if sh = false then sh : shift(a, b, c, d, e, -r, -s),
     if sh # false then res : [k, sh, [r, s]]
-    else cur : mul4(cur, e4, D)
+    else (
+      sh : shift(a, b, c, d, e, -r, -s),
+      /* report the pair that actually produced the shift, not the pre-negation
+         one — 3 of the 7 corpus equations take this branch */
+      if sh # false then res : [k, sh, [-r, -s]]
+      else cur : mul4(cur, e4, D)
+    )
   ),
   res
 )$

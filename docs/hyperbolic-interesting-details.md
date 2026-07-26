@@ -409,15 +409,39 @@ times and `(2,3)` 2,064 times. The bound on `kbound` is empirical only. Hence
 
 ### Corpus values
 
-| equation | `D` | `ε₄` | shift-`k` | `(r,s)` | shift |
+| equation | `D` | `ε₄` | shift-`k` | `(r,s)` actually used | shift |
 |---|---|---|---|---|---|
 | case 1 | 8 | `(6,2)` | 1 | `[3,2]` | `[0,0]` |
 | case 2 | 12 | `(4,1)` | 1 | `[2,1]` | `[0,0]` |
 | case 8 | 20 | `(18,4)` | 1 | `[9,4]` | `[0,0]` |
 | case 10 | 28 | `(16,3)` | **2** | `[127,48]` | `[237,90]` |
-| anchor | 13 | `(11,3)` | 1 | `[4,3]` | `[1,−1]` |
-| 149-case | 149 | `(3723,305)` | 1 | `[3844,305]` | `[−1360,−540]` |
-| C2 | 109 | `(68123,6525)` | 1 | `[17749,6525]` | `[−13850,−15275]` |
+| anchor | 13 | `(11,3)` | 1 | `[−4,−3]` **(negated)** | `[1,−1]` |
+| 149-case | 149 | `(3723,305)` | 1 | `[−3844,−305]` **(negated)** | `[−1360,−540]` |
+| C2 | 109 | `(68123,6525)` | 1 | `[−17749,−6525]` **(negated)** | `[−13850,−15275]` |
+
+Three of the seven need the negated pair — the `(−r,−s)` trial is load-bearing,
+not a formality. (`verify_automorph_ladder.mac` reports the *pre*-negation pair
+in its `(r,s)` column; `k` and the shift are the reliable outputs there.)
+
+### There are four sign variants, and the ladder only reaches two
+
+`r² + b·r·s + a·c·s² = 1` is a quadratic in `r`, so each `s` admits **two** roots,
+`r` and `−(b·s + r)` — they come from `±t` in `r = (t−b·u)/2`. With `±u` on top
+of that, `(t,u) = (3723,305)` for the 149-case yields four valid parameter pairs:
+
+| `(t,u)` | `(r,s)` | shift |
+|---|---|---|
+| `(3723, 305)` | `(3844, 305)` | non-integral |
+| `(−3723, −305)` | `(−3844, −305)` | **`[−1360,−540]`** — Alpertron primary |
+| `(−3723, 305)` | `(121, 305)` | `[−140,−1760]` — Alpertron "and also" |
+| `(3723, −305)` | `(−121, −305)` | non-integral |
+
+The spec's ladder tries only `±(r,s)` built from `t > 0`, so it reaches rows 1–2
+and never rows 3–4. That is **fine and deterministic** — rows 2 and 3 are the
+mutually inverse pair of §2, so either is a correct automorph, and the ladder
+lands on Alpertron's *primary* recurrence. It does mean a test pinning
+`[[121,−305],[1525,−3844]]` / `[−140,−1760]` pins an answer this algorithm never
+produces; §4's unit-test row was corrected accordingly.
 
 The 149-case shift `[−1360,−540]` is Alpertron's published `s1` (§2, §5), and
 case 10's `[[127,336],[48,127]]` / `[237,90]` is what the library emits today —
