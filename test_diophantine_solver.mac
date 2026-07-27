@@ -1959,7 +1959,7 @@ test_legendre_non_primitive() := block(
  * The 'classes/'solutions reads just below are QUOTED, matching the house
  * rule (quote both construction and read): %solve_hyperbolic_legendre
  * constructs both keys quoted ('classes = classes_out, 'solutions = reps).
- * The bare reads further down in this same function — infinite_p, classes,
+ * The bare reads further down in this same function — classes,
  * recurrence_matrix, shift, seed — are a separate, PRE-EXISTING gap
  * (construction quoted, read bare) that the infinite_p-contract plan's
  * Global Constraints put out of scope for this task; a TODO item covering
@@ -1975,7 +1975,7 @@ test_legendre_non_primitive() := block(
  * or `go`. */
 %points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls, p],
   out : [],
-  if assoc('classes, res) = false then (
+  if not member('classes, map(lhs, res)) then (
     for p in assoc('solutions, res) do
       if abs(p[1]) <= box and abs(p[2]) <= box and not member(p, out) then
         out : endcons(p, out),
