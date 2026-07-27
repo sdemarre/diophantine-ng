@@ -2438,7 +2438,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
      xy-only with M = 0 carries solution_form (parametric lines) instead of
      solutions, and is handled by its own clause below. */
   if type_str = "elliptic"
-     or (type_str = "xy-only" and assoc('solution_form, result) = false)
+     or (type_str = "xy-only" and not member('solution_form, map(lhs, result)))
      or (type_str = "hyperbolic" and assoc('infinite_p, result) = false) then (
     sols : assoc('solutions, result),
     pts : [],
@@ -2583,7 +2583,7 @@ print_solutions(result) := block([type_str, sols, fam],
     else
       print("No integer solutions")
   ) else if type_str = "elliptic"
-            or (type_str = "xy-only" and assoc('solution_form, result) = false) then (
+            or (type_str = "xy-only" and not member('solution_form, map(lhs, result))) then (
     sols : assoc('solutions, result),
     print("Found ", assoc('solution_count, result), " solutions:"),
     for sol in sols do

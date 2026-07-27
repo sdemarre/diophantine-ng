@@ -2279,7 +2279,7 @@ test_degenerate_orbit_item14() := block([r, clean],
 )$
 
 /* ========== TODO item 10: xy-only lines reach the public API ========== */
-test_xy_lines_item10() := block([r, s, tv, ok, fam, sub1, sub2],
+test_xy_lines_item10() := block([r, s, ok, fam, pair],
   print("--- item 10: xy-only M=0 lines ---"),
 
   /* --- one line, fixed x --- */
@@ -2290,12 +2290,14 @@ test_xy_lines_item10() := block([r, s, tv, ok, fam, sub1, sub2],
             assoc('solutions, r) # false),
   s : solve_diophantine(3*x*y + 4*x + 9*y + 12),
   check("item 10: 3xy+... one family", length(s), 1),
-  check("item 10: 3xy+... x is pinned to -3", rhs(first(first(s))), -3),
+  check_bool("item 10: 3xy+... x is pinned to -3",
+             length(s) = 1 and rhs(first(first(s))) = -3),
 
   /* --- one line, fixed y --- */
   s : solve_diophantine(7*x*y + 7*x + 12*y + 12),
   check("item 10: 7xy+... one family", length(s), 1),
-  check("item 10: 7xy+... y is pinned to -1", rhs(second(first(s))), -1),
+  check_bool("item 10: 7xy+... y is pinned to -1",
+             length(s) = 1 and rhs(second(first(s))) = -1),
 
   /* --- two lines --- */
   s : solve_diophantine(x*y + x + y + 1),
@@ -2303,29 +2305,28 @@ test_xy_lines_item10() := block([r, s, tv, ok, fam, sub1, sub2],
 
   /* THE load-bearing check: a shape assertion cannot tell a correct family
      from a plausible wrong one, so substitute t = -3..3 into every emitted
-     family of all three equations and demand the equation vanish.  The free
-     parameter is whatever %free_param chose, so read it off the emitted
-     expression rather than assuming it is `t`. */
+     family and demand ITS OWN equation vanish.  The free parameter is
+     whatever %free_param chose, so read it off the emitted expression
+     rather than assuming it is `t`.  Each family is checked only against
+     the equation it was produced from -- not "any of the three" -- so a
+     family wrongly borrowed from a different equation cannot slip past by
+     accidentally satisfying that other equation instead. */
   ok : true,
-  for fam in append(solve_diophantine(3*x*y + 4*x + 9*y + 12),
-                    solve_diophantine(7*x*y + 7*x + 12*y + 12),
-                    solve_diophantine(x*y + x + y + 1)) do
-    block([params, pv, k, xv, yv, eqn],
-      /* the family is [x = ex, y = ey]; its one free symbol is the parameter */
-      params : listofvars([rhs(first(fam)), rhs(second(fam))]),
-      pv : if params = [] then 't else first(params),
-      for k : -3 thru 3 do (
-        xv : subst(pv = k, rhs(first(fam))),
-        yv : subst(pv = k, rhs(second(fam))),
-        /* pick the equation this family came from by testing all three */
-        eqn : 0,
-        if not (
-             ratsimp(3*xv*yv + 4*xv + 9*yv + 12) = 0
-          or ratsimp(7*xv*yv + 7*xv + 12*yv + 12) = 0
-          or ratsimp(xv*yv + xv + yv + 1) = 0) then ok : false
-      )
-    ),
-  check_bool("item 10: every emitted family satisfies its equation at t=-3..3",
+  for pair in [[3*x*y + 4*x + 9*y + 12, solve_diophantine(3*x*y + 4*x + 9*y + 12)],
+               [7*x*y + 7*x + 12*y + 12, solve_diophantine(7*x*y + 7*x + 12*y + 12)],
+               [x*y + x + y + 1, solve_diophantine(x*y + x + y + 1)]] do
+    for fam in pair[2] do
+      block([params, pv, k, xv, yv],
+        /* the family is [x = ex, y = ey]; its one free symbol is the parameter */
+        params : listofvars([rhs(first(fam)), rhs(second(fam))]),
+        pv : if params = [] then 't else first(params),
+        for k : -3 thru 3 do (
+          xv : subst(pv = k, rhs(first(fam))),
+          yv : subst(pv = k, rhs(second(fam))),
+          if not (ratsimp(subst([x = xv, y = yv], pair[1])) = 0) then ok : false
+        )
+      ),
+  check_bool("item 10: every emitted family satisfies its own equation at t=-3..3",
              ok),
 
   /* M # 0 is untouched: xy - 6 stays a finite 8-point enumeration. */
