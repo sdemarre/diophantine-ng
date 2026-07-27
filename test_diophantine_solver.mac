@@ -1942,16 +1942,44 @@ test_legendre_non_primitive() := block(
  * steps for any sane box. Without a cap a pathological matrix would build
  * integers with astronomically many digits before anyone noticed.
  *
- * EARLY EXIT: exactly one — the top-level `return([])` when the result does
- * not claim an infinite solution set. It fires before any loop starts, so
- * there is no loop above it to escape and the loop-only-exit rule does not
- * apply. The `for cc in cls do (...)` outer loop and the two inner
- * `for i : 1 thru 100 unless (...)` loops all run to their own natural
- * stopping condition (list exhaustion, or both coordinates leaving the box);
- * none of them contains a `return` or `go`. */
-%points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls],
+ * SHAPE, NOT infinite_p (TODO item 14). Before item 14 every hyperbolic
+ * result with real points carried 'classes and infinite_p = true, even a
+ * one-point orbit; branching on infinite_p was a safe proxy for "has an
+ * expandable orbit". Item 14 broke that proxy: a degenerate orbit now
+ * reports the finite shape (a 'solutions key, no 'classes key) instead.
+ * The infinite_p-contract plan's Task 5 goes further and makes infinite_p a
+ * DERIVED value %solve_diophantine_full appends after the fact, so keying
+ * this helper on infinite_p's value would recouple the test suite to the
+ * very thing that plan is about to move. Branch on which key the result
+ * carries instead: an infinite result has 'classes, a finite one has
+ * 'solutions. That is also exactly the test Task 5's %answer_infinite_p
+ * makes for its hyperbolic row, so the helper and the library agree by
+ * construction rather than by coincidence.
+ *
+ * The 'classes/'solutions reads just below are QUOTED, matching the house
+ * rule (quote both construction and read): %solve_hyperbolic_legendre
+ * constructs both keys quoted ('classes = classes_out, 'solutions = reps).
+ * The bare reads further down in this same function — infinite_p, classes,
+ * recurrence_matrix, shift, seed — are a separate, PRE-EXISTING gap
+ * (construction quoted, read bare) that the infinite_p-contract plan's
+ * Global Constraints put out of scope for this task; a TODO item covering
+ * it is filed separately. Do not sweep them here.
+ *
+ * EARLY EXIT: exactly one — the top-level `return(sort(out))` in the
+ * finite-shape branch just below, replacing the old `return([])`. It fires
+ * before any loop starts, so there is no loop above it to escape and the
+ * loop-only-exit rule (TODO item 5) does not apply. The `for cc in cls do
+ * (...)` outer loop and the two inner `for i : 1 thru 100 unless (...)`
+ * loops all run to their own natural stopping condition (list exhaustion,
+ * or both coordinates leaving the box); none of them contains a `return`
+ * or `go`. */
+%points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls, p],
   out : [],
-  if assoc(infinite_p, res) # true then return([]),
+  if assoc('classes, res) = false then (
+    for p in assoc('solutions, res) do
+      if abs(p[1]) <= box and abs(p[2]) <= box and not member(p, out) then
+        out : endcons(p, out),
+    return(sort(out))),
   cls : assoc(classes, res),
   for cc in cls do (
     Pm : assoc(recurrence_matrix, cc),
@@ -2190,6 +2218,34 @@ test_orbit_degenerate() := block([Pm],
      [0,1] -> [3*0+4*1-4, 2*0+3*1-3] = [0, 0]; x matches, y does not. */
   check_not("live: [0,1] under Pm, shift [-4,-3] (x matches, y does not)",
             %orbit_degenerate_p([0,1], Pm, [-4,-3])),
+
+  print("")
+)$
+
+/* ========== TODO item 14: a one-point set is not infinite ========== */
+test_degenerate_orbit_item14() := block([r, clean],
+  print("--- item 14: degenerate orbit reported finite ---"),
+
+  /* x^2 - 1621 y^2 = 0.  1621 is a non-square, so x = +-y*sqrt(1621) forces
+     y = 0: the solution set is the single point (0,0).  Before this fix the
+     solver reported infinite_p = true and a 78-digit recurrence matrix
+     describing an orbit with one element. */
+  r : solve_diophantine(x^2 - 1621*y^2, true),
+
+  check("item 14: type", assoc('type, r), "hyperbolic"),
+  check("item 14: soluble", assoc('soluble, r), true),
+  check("item 14: infinite_p is false", assoc('infinite_p, r), false),
+  check("item 14: solution_count", assoc('solution_count, r), 1),
+  check("item 14: the one solution", assoc('solutions, r), [[0,0]]),
+
+  /* The load-bearing assertion.  infinite_p alone would pass on a result that
+     still carried the noise matrix, so pin that the recurrence is GONE. */
+  clean : solve_diophantine(x^2 - 1621*y^2),
+  check("item 14: clean output is the single point", clean, [[x = 0, y = 0]]),
+  check_not("item 14: clean output has no recurrence key",
+            assoc('recurrence, clean) # false),
+  check_not("item 14: detailed result has no classes key",
+            assoc('classes, assoc('solution_data, r)) # false),
 
   print("")
 )$
@@ -2487,6 +2543,7 @@ run_all_tests() := block([],
   test_anchor_case(),
   test_hyperbolic_differential(),
   test_orbit_degenerate(),
+  test_degenerate_orbit_item14(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),

@@ -1615,7 +1615,8 @@ _pell_fundamental(D) := block(
  * poison every caller's lookup. */
 %solve_hyperbolic_legendre(coeffs, vars) := block(
   [a, b, c, d, e, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
-   cg, fa, fb, fc, fD, raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc],
+   cg, fa, fb, fc, fD, raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc,
+   ndeg],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5],
   D : b^2 - 4*a*c,
@@ -1730,6 +1731,32 @@ _pell_fundamental(D) := block(
 
   if reps = [] then
     return([ 'infinite_p = false, 'solutions = [], 'method = "legendre_congruence" ]),
+
+  /* DEGENERATE ORBITS (TODO item 14).  A seed fixed by its own class map
+     spans a class of exactly one point, so the answer is FINITE and the
+     recurrence describing it is noise — x^2 - 1621y^2 used to return a
+     78-digit matrix for the point (0,0).  Return the same finite shape the
+     perfect-square path returns, which %solve_diophantine_full already
+     consumes; no packaging change is needed.
+
+     This is reachable only from the n = 0 branch above (%orbit_degenerate_p's
+     header derives why), so a MIXED partition contradicts that derivation.
+     Raise rather than silently picking a side: the house convention is that
+     unreachable-by-theorem gets a loud guard, as %form_automorph's `guard`
+     does. */
+  ndeg : 0,
+  for cc in reps do
+    if %orbit_degenerate_p(cc, Pm, sh) then ndeg : ndeg + 1,
+
+  if ndeg > 0 and ndeg < length(reps) then
+    error("%solve_hyperbolic_legendre: ", ndeg, " of ", length(reps),
+          " classes are degenerate (fixed by their own class map) and the ",
+          "rest are not. That contradicts the n = 0 derivation in ",
+          "%orbit_degenerate_p's header. reps = ", reps),
+
+  if ndeg = length(reps) then
+    return([ 'infinite_p = false, 'solutions = reps,
+             'method = "legendre_congruence" ]),
 
   classes_out : [],
   for cc in reps do
