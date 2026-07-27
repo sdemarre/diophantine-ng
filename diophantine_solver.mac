@@ -50,6 +50,22 @@
  *
  * Regression tests: test_symbol_hygiene_item16 in test_diophantine_solver.mac.
  * ----------------------------------------------------------------------
+ * HOUSE RULE: infinite_p is DERIVED, never written by a solver branch.
+ *
+ * It states a property of the equation's conic class — see
+ * %answer_infinite_p, which is the single place it is decided and carries
+ * the case table with each row's justification.  A solver branch must NOT
+ * put 'infinite_p into its result literal; %solve_diophantine_full appends
+ * the derived value to every result it returns, including its early ones.
+ *
+ * Two reasons this is a rule and not a preference.  Setting it per branch is
+ * exactly how TODO items 10 and 14 each got a wrong value in opposite
+ * directions.  And every returned result must carry the key, because
+ * assoc gives `false` for an ABSENT key and a caller cannot distinguish
+ * that from a stored false.
+ *
+ * Regression tests: test_infinite_p_contract in test_diophantine_solver.mac.
+ * ----------------------------------------------------------------------
  */
 display2d : false$
 
@@ -1682,7 +1698,7 @@ _pell_fundamental(D) := block(
      which is exactly Alpertron's "if F isn't a multiple of it" test. */
   if cg > 1 then (
     if not integerp(n/cg) then
-      return([ 'infinite_p = false, 'solutions = [],
+      return([ 'solutions = [],
                'method = "legendre_congruence" ]),
     n : n/cg
   ),
@@ -1745,7 +1761,7 @@ _pell_fundamental(D) := block(
   reps : uniq,
 
   if reps = [] then
-    return([ 'infinite_p = false, 'solutions = [], 'method = "legendre_congruence" ]),
+    return([ 'solutions = [], 'method = "legendre_congruence" ]),
 
   /* DEGENERATE ORBITS (TODO item 14).  A seed fixed by its own class map
      spans a class of exactly one point, so the answer is FINITE and the
@@ -1770,7 +1786,7 @@ _pell_fundamental(D) := block(
           "%orbit_degenerate_p's header. reps = ", reps),
 
   if ndeg = length(reps) then
-    return([ 'infinite_p = false, 'solutions = reps,
+    return([ 'solutions = reps,
              'method = "legendre_congruence" ]),
 
   classes_out : [],
@@ -1780,8 +1796,7 @@ _pell_fundamental(D) := block(
                             'shift = sh ],
                           classes_out),
 
-  [ 'infinite_p = true,
-    'automorph = [r, s],
+  [ 'automorph = [r, s],
     'automorph_power = kpow,
     'classes = classes_out,
     'method = "legendre_congruence" ]
@@ -2149,12 +2164,96 @@ _pell_fundamental(D) := block(
   D : b^2 - 4*a*c,
 
   if %is_perfect_square(D) then
-    return([ 'infinite_p = false,
-             'solutions = %hyperbolic_factored(coeffs, vars),
+    return([ 'solutions = %hyperbolic_factored(coeffs, vars),
              'method = "factorization" ]),
 
   %solve_hyperbolic_legendre(coeffs, vars)
 )$
+
+/* True iff EVERY parabolic branch has both coordinate polynomials constant,
+ * i.e. every branch is [param, [0,0,C], [0,0,C']] and so describes a single
+ * point rather than a family.
+ *
+ * A branch is [param, [xA,xB,xC], [yA,yB,yC]] meaning v = A*t^2 + B*t + C, or
+ * the degenerate [all] (both variables free), which is never constant and is
+ * only ONE element long — so test br[1] before indexing br[2]/br[3].
+ *
+ * Not observed on any input: x^2+2xy+y^2+x-y-2 gives branches with non-zero t
+ * coefficients and x^2-2xy+y^2-1 gives [0,-1,0], linear in t.  It exists so
+ * %answer_infinite_p's parabolic row stays honest, not because a triggering
+ * case is known.  An empty branch list means insoluble, which the caller has
+ * already handled, so it answers false. */
+%all_branches_constant(form) := block([br, res],
+  if form = [] then return(false),
+  res : true,
+  for br in form do
+    if br[1] = all then res : false
+    elseif br[2][1] # 0 or br[2][2] # 0
+        or br[3][1] # 0 or br[3][2] # 0 then res : false,
+  res)$
+
+/* Decide infinite_p from the equation's CONIC CLASS, never from which code
+ * path produced the answer and never from length(solutions).
+ *
+ *   elliptic   false always      D < 0 bounds the conic to a compact region;
+ *                                finitely many lattice points is a theorem
+ *   linear     true iff soluble  a soluble two-variable linear equation is a
+ *                                full lattice line, never a single point
+ *   parabolic  true iff soluble  branches are polynomial families in t; an
+ *                                all-constant branch list is the exception
+ *   xy-only    M = 0             M = d*e-b*f = 0 makes (bx+e)(by+d) = 0 a
+ *                                union of LINES; otherwise divisor
+ *                                enumeration, necessarily finite
+ *   hyperbolic carries classes   perfect-square D factors into lines and
+ *                                %hyperbolic_factored returns points; the
+ *                                Legendre path returns automorph orbits
+ *
+ * TWO ROWS SPLIT WITHIN A TYPE, and both splits are invisible to a solution
+ * count: x^2-y^2-15 is hyperbolic with EIGHT finite solutions and xy-6 is
+ * xy-only with EIGHT, while xy+x+y+1 is xy-only with infinitely many.  Any
+ * rule of the form "type T is infinite unless it has 0 or 1 solutions"
+ * misclassifies the first two.
+ *
+ * WHY THIS IS STATED RATHER THAN INFERRED.  A predicate that inspected the
+ * emitted payload ("infinite iff there is a parametric solution_form, or a
+ * class with a live orbit") gives the same answers and is worse: it BELIEVES
+ * whatever shape a branch emitted.  Here a branch that emits the wrong shape
+ * contradicts a row that carries its own justification, so the disagreement
+ * is visible.  When TODO item 2's perfect-square-with-linear-terms branch
+ * lands it gets a row to fill in rather than a rule to re-derive.
+ *
+ * `payload` is the sub-solver's own result (used only by the hyperbolic and
+ * parabolic rows); `soluble_p` is the already-computed solubility. */
+%answer_infinite_p(type_str, payload, coeffs, soluble_p) := block([b, d, e, f],
+  /* Every "true iff soluble" row at once.  An insoluble equation is finite. */
+  if soluble_p = false then return(false),
+
+  if type_str = "elliptic" then return(false),
+
+  if type_str = "linear" then return(true),
+
+  if type_str = "parabolic" then return(not %all_branches_constant(payload)),
+
+  if type_str = "xy-only" then (
+    /* The same expression %solve_diophantine_full's xy-only branch uses to
+       choose its shape — deliberately written twice rather than inferred from
+       that branch's output.  Keep the two in step. */
+    b : coeffs[2], d : coeffs[4], e : coeffs[5], f : coeffs[6],
+    return(is(d*e - b*f = 0))
+  ),
+
+  if type_str = "hyperbolic" then
+    /* %solve_hyperbolic_legendre has already collapsed all-degenerate orbits
+       to a point list (TODO item 14), and the perfect-square path never
+       emitted classes, so "still carries classes" is exactly "has a live
+       orbit".  %orbit_degenerate_p is called once, in the solver, where the
+       orbit data actually is.
+
+       Key PRESENCE, not assoc's value: assoc returns false for an absent key,
+       indistinguishable from a stored false (file-header HOUSE RULE). */
+    return(member('classes, map(lhs, payload))),
+
+  false)$
 
 /* ================================================================ */
 /* Section J: Main Entry Point                                      */
@@ -2227,6 +2326,13 @@ _pell_fundamental(D) := block(
       'obstruction = obstr,
       'solutions = [],
       'solution_count = 0,
+      /* Derived, not literal — the predicate's first clause is
+         soluble = false -> false.  This return previously emitted NO
+         infinite_p key at all: assoc gives false for an ABSENT key,
+         indistinguishable from a stored false, so the right answer agreed
+         with the accident.  Every result the library returns must carry the
+         key, because callers cannot tell the two apart. */
+      'infinite_p = %answer_infinite_p(type_str, [], coeffs, false),
       'method = "local_obstruction"
     ])
   ),
@@ -2251,7 +2357,6 @@ _pell_fundamental(D) := block(
       'soluble = sol_result[1],
       'obstruction = nil,
       'solution_form = sol_result[2],
-      'infinite_p = true,
       'method = "linear_reduction"
     ]
   ) else if type_str = "xy-only" then (
@@ -2283,7 +2388,6 @@ _pell_fundamental(D) := block(
         'soluble = is(length(sols) > 0),
         'obstruction = nil,
         'solution_form = sols,
-        'infinite_p = is(length(sols) > 0),
         'method = "divisor_enumeration"
       ]
     else
@@ -2297,7 +2401,6 @@ _pell_fundamental(D) := block(
         'obstruction = nil,
         'solutions = sols,
         'solution_count = length(sols),
-        'infinite_p = false,
         'method = "divisor_enumeration"
       ]
   ) else if type_str = "elliptic" then (
@@ -2328,7 +2431,6 @@ _pell_fundamental(D) := block(
       'obstruction = nil,
       'solutions = sols,
       'solution_count = length(sols),
-      'infinite_p = false,
       'method = "discriminant_bounds"
     ]
   ) else if type_str = "parabolic" then (
@@ -2344,7 +2446,6 @@ _pell_fundamental(D) := block(
       'soluble = is(length(sol_result) > 0),
       'obstruction = nil,
       'solution_form = sol_result,
-      'infinite_p = is(length(sol_result) > 0),
       'method = "parabolic_branches"
     ]
   ) else if type_str = "hyperbolic" then (
@@ -2353,7 +2454,12 @@ _pell_fundamental(D) := block(
      * internally; call it unconditionally and derive soluble/infinite_p
      * from what it actually reports rather than assuming success. */
     sol_result : %solve_hyperbolic(eqn, coeffs, vars),
-    is_inf : assoc('infinite_p, sol_result),
+    /* Which shape the sub-solver returned.  A live answer carries classes; a
+       finite one (perfect-square factoring, or all-degenerate orbits per TODO
+       item 14) carries solutions.  This is the same test %answer_infinite_p
+       makes for the hyperbolic row, and it tests key PRESENCE because assoc
+       returns false for an absent key. */
+    is_inf : member('classes, map(lhs, sol_result)),
     if is_inf = true then (
       if diophantine_verbose then print("Hyperbolic case: infinite solutions (recurrence relations)"),
       result : [
@@ -2364,7 +2470,6 @@ _pell_fundamental(D) := block(
         'discriminant = D,
         'soluble = true,
         'obstruction = nil,
-        'infinite_p = true,
         'solution_data = sol_result,
         'method = assoc('method, sol_result)
       ]
@@ -2379,7 +2484,6 @@ _pell_fundamental(D) := block(
         'discriminant = D,
         'soluble = is(length(sols) > 0),
         'obstruction = nil,
-        'infinite_p = false,
         'solutions = sols,
         'solution_count = length(sols),
         'solution_data = sol_result,
@@ -2387,6 +2491,15 @@ _pell_fundamental(D) := block(
       ]
     )
   ),
+
+  /* ONE derivation for every path (see %answer_infinite_p).  Appended after
+     the dispatch rather than written into each branch's literal, which is how
+     items 10 and 14 each got a wrong value: the key was set by whichever
+     branch ran, not by a property of the answer. */
+  result : endcons('infinite_p = %answer_infinite_p(type_str, sol_result,
+                                                    coeffs,
+                                                    assoc('soluble, result)),
+                   result),
 
   if diophantine_verbose then print(""),
   if diophantine_verbose then print("========================================"),

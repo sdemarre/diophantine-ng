@@ -875,7 +875,12 @@ test_hyperbolic_solver() := block([r],
   /* case 1: classic Pell x²−2y²=1 */
   block([res, cls, sd, mat, sh, nx, ny],
     res : %solve_hyperbolic(x^2 - 2*y^2 - 1, [1, 0, -2, 0, 0, -1], [x, y]),
-    check("case1 infinite", assoc(infinite_p, res), true),
+    /* SHAPE, NOT infinite_p: sub-solvers no longer emit the key (file-header
+       HOUSE RULE — it is derived once, in %solve_diophantine_full). "Has a
+       live orbit" is "carries 'classes"; assert presence, since assoc reads
+       an absent key as false. */
+    check_bool("case1 infinite (carries classes)",
+               member('classes, map(lhs, res))),
     cls : assoc(classes, res),
     sd : assoc(seed, cls[1]),
     check("case1 seed valid", sd[1]^2 - 2*sd[2]^2, 1),
@@ -1638,7 +1643,15 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* case 1: x²−2y²−1 */
   res : %solve_hyperbolic_legendre([1, 0, -2, 0, 0, -1], [x, y]),
-  check("legendre case1 infinite", assoc(infinite_p, res), true),
+  /* SHAPE, NOT infinite_p — the same reason %points_in_box's header gives.
+     infinite_p is now DERIVED by %solve_diophantine_full and no sub-solver
+     emits it (file-header HOUSE RULE), so `assoc(infinite_p, res)` would read
+     an absent key and get false. The property this line ever meant is "the
+     answer has a live orbit", which is exactly "it carries 'classes" — and
+     that is the test %answer_infinite_p's hyperbolic row makes. Presence, not
+     value: assoc cannot distinguish an absent key from a stored false. */
+  check_bool("legendre case1 infinite (carries classes)",
+             member('classes, map(lhs, res))),
   check("legendre case1 method", assoc(method, res), "legendre_congruence"),
   check("legendre case1 automorph", assoc(automorph, res), [3, 2]),
   check("legendre case1 automorph_power", assoc(automorph_power, res), 1),
@@ -2339,6 +2352,83 @@ test_xy_lines_item10() := block([r, s, ok, fam, pair],
   print("")
 )$
 
+/* ========== The infinite_p contract (design section 1) ========== */
+test_infinite_p_contract() := block([r],
+  print("--- infinite_p contract ---"),
+
+  /* One assertion per row of the design's case table, so a future branch that
+     disagrees with the table fails HERE rather than in a caller's session. */
+
+  /* elliptic: D < 0 bounds the conic to a compact region.  Finitely many
+     lattice points is a theorem, not a count — so a solve that found 12
+     points and one that found none both report false for the SAME reason. */
+  check("contract: elliptic x^2+y^2-25",
+        assoc('infinite_p, solve_diophantine(x^2 + y^2 - 25, true)), false),
+  check("contract: elliptic insoluble x^2+y^2+1",
+        assoc('infinite_p, solve_diophantine(x^2 + y^2 + 1, true)), false),
+
+  /* linear: a soluble two-variable linear equation is a full lattice line. */
+  check("contract: linear 3x+5y-1",
+        assoc('infinite_p, solve_diophantine(3*x + 5*y - 1, true)), true),
+
+  /* parabolic: branches are polynomial families in t. */
+  check("contract: parabolic x^2+2xy+y^2+x-y-2",
+        assoc('infinite_p,
+              solve_diophantine(x^2 + 2*x*y + y^2 + x - y - 2, true)), true),
+
+  /* xy-only splits on M = d*e - b*f, and the split is INVISIBLE to a solution
+     count: xy-6 has 8 solutions and is finite, xy+x+y+1 has infinitely many. */
+  check("contract: xy-only M#0 xy-6",
+        assoc('infinite_p, solve_diophantine(x*y - 6, true)), false),
+  check("contract: xy-only M=0 xy+x+y+1",
+        assoc('infinite_p, solve_diophantine(x*y + x + y + 1, true)), true),
+
+  /* hyperbolic splits on which path ran, and this split is invisible to a
+     solution count too: x^2-y^2-15 is hyperbolic with EIGHT finite solutions,
+     so "hyperbolic is infinite unless it has 0 or 1 solutions" is wrong. */
+  check("contract: hyperbolic factored x^2-y^2-15",
+        assoc('infinite_p, solve_diophantine(x^2 - y^2 - 15, true)), false),
+  check("contract: hyperbolic legendre x^2-2y^2-1",
+        assoc('infinite_p, solve_diophantine(x^2 - 2*y^2 - 1, true)), true),
+  check("contract: hyperbolic degenerate x^2-1621y^2",
+        assoc('infinite_p, solve_diophantine(x^2 - 1621*y^2, true)), false),
+
+  /* The local-obstruction early return used to emit NO infinite_p key at all.
+     assoc gives false for an absent key, indistinguishable from a stored
+     false, so the right answer agreed with the accident and nothing broke.
+     Assert PRESENCE, not the value — asserting the value passes today for the
+     wrong reason.  Both equations verified to take that path. */
+  r : solve_diophantine(x^2 - 3*y^2 - 2, true),
+  check("contract: x^2-3y^2-2 takes the obstruction path",
+        assoc('method, r), "local_obstruction"),
+  check_bool("contract: x^2-3y^2-2 CARRIES the infinite_p key",
+             member('infinite_p, map(lhs, r))),
+  check("contract: x^2-3y^2-2 infinite_p value", assoc('infinite_p, r), false),
+
+  r : solve_diophantine(3*x^2 + y^2 - 2, true),
+  check("contract: 3x^2+y^2-2 takes the obstruction path",
+        assoc('method, r), "local_obstruction"),
+  check_bool("contract: 3x^2+y^2-2 CARRIES the infinite_p key",
+             member('infinite_p, map(lhs, r))),
+
+  /* %all_branches_constant, unit-tested directly: the parabolic row's
+     exception has never been observed on real input (design section 5), so it
+     would otherwise be untested. */
+  check_not("contract: real parabolic branches are not constant",
+            %all_branches_constant([[param, [-2,1,1], [2,1,-1]],
+                                    [param, [-2,-1,1], [2,3,0]]])),
+  check_not("contract: a linear-in-t branch is not constant",
+            %all_branches_constant([[param, [0,-1,0], [0,-1,-1]]])),
+  check_bool("contract: an all-constant branch list is constant",
+             %all_branches_constant([[param, [0,0,5], [0,0,7]]])),
+  check_not("contract: the `all` branch is never constant",
+            %all_branches_constant([[all]])),
+  check_not("contract: an empty branch list is not constant",
+            %all_branches_constant([])),
+
+  print("")
+)$
+
 test_hyperbolic_sweep() := block(
   [box, tris, t0, neq, bad_err, bad_miss, bad_bogus, npts, aa, bb, cc0, tr],
   print("--- Hyperbolic differential sweep ---"),
@@ -2432,8 +2522,12 @@ test_known_class_loss_item9() := block([box],
 
   block([r],
     r : %solve_hyperbolic_legendre([-6,-6,6,2,-2,-4], [x, y]),
-    check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: infinite_p (correct value)",
-          assoc(infinite_p, r), true),
+    /* SHAPE, NOT infinite_p: %solve_hyperbolic_legendre no longer emits the
+       key (file-header HOUSE RULE). What this line pins is that the defect is
+       a LOST CLASS, not a lost answer — the solver still returns a live orbit,
+       just one class short. That is "carries 'classes". */
+    check_bool("KNOWN DEFECT [-6,-6,6,2,-2,-4]: carries classes (correct shape)",
+               member('classes, map(lhs, r))),
     check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: automorph_power",
           assoc(automorph_power, r), 4),
     check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: classes (should be 2 when fixed)",
@@ -2445,8 +2539,9 @@ test_known_class_loss_item9() := block([box],
 
   block([r],
     r : %solve_hyperbolic_legendre([-4,4,4,1,-2,-3], [x, y]),
-    check("KNOWN DEFECT [-4,4,4,1,-2,-3]: infinite_p (correct value)",
-          assoc(infinite_p, r), true),
+    /* SHAPE, NOT infinite_p — see the note on the equation above. */
+    check_bool("KNOWN DEFECT [-4,4,4,1,-2,-3]: carries classes (correct shape)",
+               member('classes, map(lhs, r))),
     check("KNOWN DEFECT [-4,4,4,1,-2,-3]: automorph_power",
           assoc(automorph_power, r), 6),
     check("KNOWN DEFECT [-4,4,4,1,-2,-3]: classes (should be 2 when fixed)",
@@ -2634,6 +2729,7 @@ run_all_tests() := block([],
   test_orbit_degenerate(),
   test_degenerate_orbit_item14(),
   test_xy_lines_item10(),
+  test_infinite_p_contract(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),
