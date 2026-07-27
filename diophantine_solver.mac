@@ -2169,7 +2169,9 @@ _pell_fundamental(D) := block(
  * discriminant, soluble, obstruction, method.
  * Case-specific fields:
  *   linear/parabolic : solution_form
- *   xy-only/elliptic  : solutions, solution_count
+ *   elliptic          : solutions, solution_count
+ *   xy-only           : solution_form when M = d*e-b*f = 0 (a union of
+ *                        lines); solutions, solution_count otherwise
  *   hyperbolic        : infinite_p, solution_data, and — when
  *                        infinite_p=false — solutions, solution_count
  *                        (mirroring xy-only/elliptic) */
@@ -2261,19 +2263,43 @@ _pell_fundamental(D) := block(
         for sol in sols do print("  ", sol)
       )
     ),
-    result : [
-      'equation = eqn,
-      'coefficients = coeffs,
-      'variables = vars,
-      'type = "xy-only",
-      'discriminant = 0,
-      'soluble = is(length(sols) > 0),
-      'obstruction = nil,
-      'solutions = sols,
-      'solution_count = length(sols),
-      'infinite_p = false,
-      'method = "divisor_enumeration"
-    ]
+    /* M = d*e - b*f is the design's named discriminator for this type.  M = 0
+       makes (bx+e)(by+d) = 0 a union of LINES, so _solve_xy_only returns
+       _solve_linear's parametric tags and the result carries solution_form,
+       exactly like the linear and parabolic branches.  M # 0 is a divisor
+       enumeration and stays a finite point list.
+
+       The same expression is recomputed in %answer_infinite_p from coeffs.
+       That duplication is deliberate: the branch and the rule say the same
+       thing in the same terms, rather than one inferring it from the other's
+       output shape. Keep them in step. */
+    if d*e - b*f = 0 then
+      result : [
+        'equation = eqn,
+        'coefficients = coeffs,
+        'variables = vars,
+        'type = "xy-only",
+        'discriminant = 0,
+        'soluble = is(length(sols) > 0),
+        'obstruction = nil,
+        'solution_form = sols,
+        'infinite_p = is(length(sols) > 0),
+        'method = "divisor_enumeration"
+      ]
+    else
+      result : [
+        'equation = eqn,
+        'coefficients = coeffs,
+        'variables = vars,
+        'type = "xy-only",
+        'discriminant = 0,
+        'soluble = is(length(sols) > 0),
+        'obstruction = nil,
+        'solutions = sols,
+        'solution_count = length(sols),
+        'infinite_p = false,
+        'method = "divisor_enumeration"
+      ]
   ) else if type_str = "elliptic" then (
     sols : %solve_elliptic(eqn, coeffs, vars),
     if diophantine_verbose then print("Elliptic case: ", length(sols), " solutions found"),
@@ -2408,8 +2434,11 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
   v1 : vs[1], v2 : vs[2],
   type_str : assoc('type, result),
 
-  /* Finite integer-point sets: elliptic, xy-only, hyperbolic-finite. */
-  if type_str = "elliptic" or type_str = "xy-only"
+  /* Finite integer-point sets: elliptic, xy-only with M # 0, hyperbolic-finite.
+     xy-only with M = 0 carries solution_form (parametric lines) instead of
+     solutions, and is handled by its own clause below. */
+  if type_str = "elliptic"
+     or (type_str = "xy-only" and assoc('solution_form, result) = false)
      or (type_str = "hyperbolic" and assoc('infinite_p, result) = false) then (
     sols : assoc('solutions, result),
     pts : [],
@@ -2418,6 +2447,31 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
         pts : endcons([v1 = s[1], v2 = s[2]], pts),
     return(pts)
   ),
+
+  /* xy-only with M = 0: one or two parametric LINES (TODO item 10).  Same tag
+     vocabulary as the linear branch, but a LIST of tags like the parabolic
+     branch, so this iterates rather than testing form[1] once.
+
+     Both lines share one parameter, exactly as the parabolic branches share
+     theirs.  The two lines intersect at (-e/b, -d/b) — for xy+x+y+1 the point
+     (-1,-1) is in both families — and that duplicate is EXPECTED: overlapping
+     families are normal for a union of lines and the output shape cannot
+     express "t # -1". */
+  if type_str = "xy-only" then
+    return(
+      block([form, tt, res, br],
+        form : assoc('solution_form, result),
+        tt : %free_param([v1, v2], 't),
+        res : [],
+        for br in form do (
+          if br[1] = fixed_v1 then
+            res : endcons([v1 = br[2], v2 = tt], res)
+          elseif br[1] = fixed_v2 then
+            res : endcons([v1 = tt, v2 = br[2]], res)
+        ),
+        res
+      )
+    ),
 
   if type_str = "linear" then
     return(
@@ -2528,7 +2582,8 @@ print_solutions(result) := block([type_str, sols, fam],
       print("No integer solutions (", assoc('obstruction, result)[2], ")")
     else
       print("No integer solutions")
-  ) else if type_str = "elliptic" or type_str = "xy-only" then (
+  ) else if type_str = "elliptic"
+            or (type_str = "xy-only" and assoc('solution_form, result) = false) then (
     sols : assoc('solutions, result),
     print("Found ", assoc('solution_count, result), " solutions:"),
     for sol in sols do
@@ -2545,7 +2600,10 @@ print_solutions(result) := block([type_str, sols, fam],
         if listp(sol) and length(sol) = 2 then
           print("  (", sol[1], ", ", sol[2], ")")
     )
-  ) else if type_str = "linear" or type_str = "parabolic" then (
+  /* xy-only with M = 0 carries solution_form, so it prints as a parametric
+     family rather than as a point list. */
+  ) else if type_str = "linear" or type_str = "parabolic"
+            or type_str = "xy-only" then (
     print("Parametric solution: ", assoc('solution_form, result))
   )
 )$

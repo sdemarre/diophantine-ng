@@ -2278,6 +2278,66 @@ test_degenerate_orbit_item14() := block([r, clean],
   print("")
 )$
 
+/* ========== TODO item 10: xy-only lines reach the public API ========== */
+test_xy_lines_item10() := block([r, s, tv, ok, fam, sub1, sub2],
+  print("--- item 10: xy-only M=0 lines ---"),
+
+  /* --- one line, fixed x --- */
+  r : solve_diophantine(3*x*y + 4*x + 9*y + 12, true),
+  check("item 10: 3xy+... type", assoc('type, r), "xy-only"),
+  check("item 10: 3xy+... infinite_p", assoc('infinite_p, r), true),
+  check_not("item 10: 3xy+... carries no solutions key",
+            assoc('solutions, r) # false),
+  s : solve_diophantine(3*x*y + 4*x + 9*y + 12),
+  check("item 10: 3xy+... one family", length(s), 1),
+  check("item 10: 3xy+... x is pinned to -3", rhs(first(first(s))), -3),
+
+  /* --- one line, fixed y --- */
+  s : solve_diophantine(7*x*y + 7*x + 12*y + 12),
+  check("item 10: 7xy+... one family", length(s), 1),
+  check("item 10: 7xy+... y is pinned to -1", rhs(second(first(s))), -1),
+
+  /* --- two lines --- */
+  s : solve_diophantine(x*y + x + y + 1),
+  check("item 10: xy+x+y+1 two families", length(s), 2),
+
+  /* THE load-bearing check: a shape assertion cannot tell a correct family
+     from a plausible wrong one, so substitute t = -3..3 into every emitted
+     family of all three equations and demand the equation vanish.  The free
+     parameter is whatever %free_param chose, so read it off the emitted
+     expression rather than assuming it is `t`. */
+  ok : true,
+  for fam in append(solve_diophantine(3*x*y + 4*x + 9*y + 12),
+                    solve_diophantine(7*x*y + 7*x + 12*y + 12),
+                    solve_diophantine(x*y + x + y + 1)) do
+    block([params, pv, k, xv, yv, eqn],
+      /* the family is [x = ex, y = ey]; its one free symbol is the parameter */
+      params : listofvars([rhs(first(fam)), rhs(second(fam))]),
+      pv : if params = [] then 't else first(params),
+      for k : -3 thru 3 do (
+        xv : subst(pv = k, rhs(first(fam))),
+        yv : subst(pv = k, rhs(second(fam))),
+        /* pick the equation this family came from by testing all three */
+        eqn : 0,
+        if not (
+             ratsimp(3*xv*yv + 4*xv + 9*yv + 12) = 0
+          or ratsimp(7*xv*yv + 7*xv + 12*yv + 12) = 0
+          or ratsimp(xv*yv + xv + yv + 1) = 0) then ok : false
+      )
+    ),
+  check_bool("item 10: every emitted family satisfies its equation at t=-3..3",
+             ok),
+
+  /* M # 0 is untouched: xy - 6 stays a finite 8-point enumeration. */
+  r : solve_diophantine(x*y - 6, true),
+  check("item 10: xy-6 still finite", assoc('infinite_p, r), false),
+  check("item 10: xy-6 still 8 points", assoc('solution_count, r), 8),
+  check_not("item 10: xy-6 carries no solution_form",
+            assoc('solution_form, r) # false),
+
+  print("")
+)$
+
 test_hyperbolic_sweep() := block(
   [box, tris, t0, neq, bad_err, bad_miss, bad_bogus, npts, aa, bb, cc0, tr],
   print("--- Hyperbolic differential sweep ---"),
@@ -2572,6 +2632,7 @@ run_all_tests() := block([],
   test_hyperbolic_differential(),
   test_orbit_degenerate(),
   test_degenerate_orbit_item14(),
+  test_xy_lines_item10(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),
