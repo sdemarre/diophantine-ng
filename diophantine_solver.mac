@@ -1494,6 +1494,25 @@ _pell_fundamental(D) := block(
   cur
 )$
 
+/* True iff `seed` is a fixed point of its own class map v -> Pm.v + sh, i.e.
+ * the solution class it represents contains exactly ONE point.
+ *
+ * WHY THIS IS THE RIGHT TEST, and why it fires exactly when n = 0.  Pm has
+ * determinant 1 and |trace| > 2 (it is a hyperbolic automorph), so 1 is not
+ * an eigenvalue and (I - Pm)v = sh has the UNIQUE solution v = the conic's
+ * centre.  The centre lies on the conic exactly when the homogenized constant
+ * n vanishes.  So this predicate reaches no case the n = 0 branch does not; it
+ * is preferred over testing n = 0 because it states the property that makes
+ * the answer finite rather than the circumstance that produces it.
+ *
+ * Pm is a LIST OF LISTS [[P,Q],[R,S]], not a Maxima matrix, and sh/seed are
+ * plain 2-element lists.  The arithmetic is written out rather than using `.`
+ * because the dot operator on nested lists is the noncommutative product, not
+ * matrix-vector multiplication. */
+%orbit_degenerate_p(seed, Pm, sh) := is(
+  Pm[1][1]*seed[1] + Pm[1][2]*seed[2] + sh[1] = seed[1] and
+  Pm[2][1]*seed[1] + Pm[2][2]*seed[2] + sh[2] = seed[2])$
+
 /* Third rung of the T-reduction ladder: when neither gcd(a,n')=1 (primary)
  * nor gcd(c,n')=1 (dual) holds, change basis by a unimodular substitution
  *   X = i·X' + j·Y',  Y = m·X' + q·Y',   i·q − j·m = 1
