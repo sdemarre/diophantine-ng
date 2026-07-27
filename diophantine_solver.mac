@@ -379,11 +379,26 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
   solutions : [],
 
   if M = 0 then (
-    /* (b*x+e)(b*y+d) = 0 means b*x+e=0 OR b*y+d=0 */
-    if mod(e, b) = 0 then
-      solutions : cons([fixed_v1 = -e/b, "v2 is any integer"], solutions),
+    /* (b*x+e)(b*y+d) = 0 means b*x+e = 0 OR b*y+d = 0: the solution set is one
+       or TWO LINES, not a finite point set (TODO item 10).
+
+       Emit _solve_linear's tag vocabulary ([fixed_v1, k] / [fixed_v2, k], see
+       :344 and :352) rather than a bespoke shape.  The previous shape,
+       [fixed_v1 = -e/b, "v2 is any integer"], put an English sentence in a
+       list element; nothing downstream could read it, so solution_set's
+       finite-points filter silently dropped it and solve_diophantine returned
+       [] for an equation with infinitely many solutions.
+
+       Both guards can pass (xy+x+y+1), and NEITHER need pass (4xy+2x+2y+1,
+       where the lines are at x,y = -1/2 and carry no lattice points) — an
+       empty return here is a genuine "no integer solutions".
+
+       Built with cons and reversed, so the emitted order is fixed_v1 first;
+       solution_set and the tests depend on it. */
     if mod(d, b) = 0 then
-      solutions : cons([fixed_v2 = -d/b, "v1 is any integer"], solutions),
+      solutions : cons([fixed_v2, -d/b], solutions),
+    if mod(e, b) = 0 then
+      solutions : cons([fixed_v1, -e/b], solutions),
     return(solutions)
   ),
 

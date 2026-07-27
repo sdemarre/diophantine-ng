@@ -193,6 +193,34 @@ test_linear_solver() := block([result, coeffs, sol],
       5*sol[1]*sol[2] + 3*sol[1] + 7*sol[2] + 1, 0)
   ),
 
+  /* --- TODO item 10: M = d*e - b*f = 0 is a union of LINES, not points. --- */
+
+  /* 3xy + 4x + 9y + 12: M = 4*9 - 3*12 = 0.  mod(e,b) = mod(9,3) = 0 gives
+     the line x = -e/b = -3; mod(d,b) = mod(4,3) = 1 gives no second line. */
+  check("item 10: 3xy+4x+9y+12 is one line",
+        _solve_xy_only([0, 3, 0, 4, 9, 12], [x, y]),
+        [[fixed_v1, -3]]),
+
+  /* 7xy + 7x + 12y + 12: M = 7*12 - 7*12 = 0.  mod(e,b) = mod(12,7) = 5 gives
+     nothing; mod(d,b) = mod(7,7) = 0 gives the line y = -d/b = -1. */
+  check("item 10: 7xy+7x+12y+12 is one line",
+        _solve_xy_only([0, 7, 0, 7, 12, 12], [x, y]),
+        [[fixed_v2, -1]]),
+
+  /* xy + x + y + 1 = (x+1)(y+1): M = 1 - 1 = 0 and BOTH guards pass, so both
+     lines are emitted.  This is the only one of the three that exercises the
+     two-line case. */
+  check("item 10: xy+x+y+1 is two lines",
+        _solve_xy_only([0, 1, 0, 1, 1, 1], [x, y]),
+        [[fixed_v1, -1], [fixed_v2, -1]]),
+
+  /* 4xy + 2x + 2y + 1: M = 4 - 4 = 0 but neither guard passes
+     (mod(2,4) = 2), so the lines x = -1/2, y = -1/2 carry no lattice points.
+     M = 0 with an EMPTY result is a real, soluble-looking-but-insoluble case. */
+  check("item 10: 4xy+2x+2y+1 has no integer line",
+        _solve_xy_only([0, 4, 0, 2, 2, 1], [x, y]),
+        []),
+
   print("")
 )$
 test_pell_fundamental() := block([sol, u, v, D],
