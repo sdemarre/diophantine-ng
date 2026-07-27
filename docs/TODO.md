@@ -32,12 +32,16 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > **Items 10–15 come from an ad-hoc test-case sweep** (originally collected in
 > `testcases.md`) and were each re-measured against the library before being
 > written here — every reproducer, timing and hot-spot attribution below is
-> observed, not inferred. Two of them are silent wrong answers on the *public*
-> API, so read them alongside item 9: **item 10** (`solve_diophantine` returns
-> `[]` for equations with infinitely many solutions, because the clean-form
-> converter drops a solution shape the solver did produce) and **item 14**
-> (`infinite_p = true` plus a recurrence for an equation whose entire solution
-> set is one point). Items 11–13 are the performance findings; item 11 is the
+> observed, not inferred.
+> Two of them were silent wrong answers on the *public* API and are now
+> **both RESOLVED** together, since they were one defect seen from opposite
+> sides: **item 10** (`solve_diophantine` returned `[]` for equations with
+> infinitely many solutions) and **item 14** (`infinite_p = true` plus a
+> recurrence for an equation whose entire solution set is one point).
+> `infinite_p` is now derived from the equation's conic class — see the
+> HOUSE RULE in `diophantine_solver.mac`'s header. **Item 9 remains the
+> open silent-wrong-answer item; read it first.**
+> Items 11–13 are the performance findings; item 11 is the
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
 
@@ -719,10 +723,34 @@ as a substitute. The fifth reproducer should be pinned the same way — as a
 class-*count* assertion, since its lost points are far outside any box a
 brute-force oracle can search.
 
-## 10. xy-only degenerate factorization: infinitely many solutions reported as `[]`
+## 10. xy-only degenerate factorization: infinitely many solutions reported as `[]` — RESOLVED
 
-**Status: open. Correctness, and the worst kind — a silent wrong answer on the
-default public API, with no error and no warning.**
+**Resolved** by the `infinite_p` contract work
+(`docs/superpowers/specs/2026-07-26-infinite-p-contract-design.md`,
+implemented per
+`docs/superpowers/plans/2026-07-26-infinite-p-contract-impl.md`).
+`_solve_xy_only`'s `M = 0` branch now emits `_solve_linear`'s
+`[fixed_v1, k]` / `[fixed_v2, k]` tags instead of a bespoke shape with an
+English sentence in it, `%solve_diophantine_full`'s xy-only branch carries
+`solution_form` when `M = 0`, and `solution_set` renders it. All three
+reproducers below now return their families; `test_xy_lines_item10`
+substitutes `t = −3…3` into every emitted family and checks the equation
+vanishes, because a shape assertion cannot tell a correct family from a
+plausible wrong one.
+
+Two notes for the record. The struct was **already self-contradictory** —
+`xy+x+y+1` reported `soluble = true` alongside a clean output of `[]` — so
+this was slightly worse than filed. And the fix direction's claim that
+`solution_set`'s existing clause would need "no new code" was half right:
+the tag vocabulary is shared, but `_solve_linear` produces a *single* form
+while `_solve_xy_only` produces a *list* of them, like the parabolic
+branch, so a small clause that iterates was required.
+
+The `infinite_p` question this item raised is settled by the case table in
+the design doc, and by the HOUSE RULE now in `diophantine_solver.mac`'s
+header. Item 14 was fixed with it, as this item asked.
+
+The rest of this entry is the original report.
 
 **Where:** the `M = 0` branch of `_solve_xy_only` (`diophantine_solver.mac:348`)
 and the finite-points filter in `solution_set` (`diophantine_solver.mac:2325`).
@@ -974,11 +1002,32 @@ Also note `%solve_elliptic`'s float-widened bounds (`diophantine_solver.mac:505`
 are item 5's other flagged correctness-adjacent site; if this loop is touched,
 fix the bounds to exact arithmetic at the same time.
 
-## 14. A one-point solution set is reported as infinite, with a meaningless recurrence
+## 14. A one-point solution set is reported as infinite, with a meaningless recurrence — RESOLVED
 
-**Status: open. Correctness of the `infinite_p` classification, plus an output
--shape defect. Low severity — the emitted set is not *wrong*, just mislabelled —
-but it is the mirror image of item 10 and the two want one consistent rule.**
+**Resolved** with item 10, by the same work. `%solve_hyperbolic_legendre`
+partitions its class representatives with the new `%orbit_degenerate_p` and
+returns the finite shape when all of them are fixed points of their own
+class map, so `x² − 1621y²` now returns `[[x = 0, y = 0]]` with
+`infinite_p = false` and no recurrence at all. Pinned by
+`test_degenerate_orbit_item14`, whose load-bearing assertion is the
+**absence** of the `recurrence` key — `infinite_p` alone would pass on a
+result that still carried the 78-digit matrix.
+
+**The fix is smaller than this entry proposed**, because the two conditions
+turned out to be one. "Seed is a fixed point of `(Pm, sh)`" and "`n = 0`"
+are the same condition: `Pm` has determinant 1 and `|trace| > 2`, so 1 is
+not an eigenvalue, `(I − Pm)v = sh` has the conic's centre as its unique
+solution, and the centre lies on the conic exactly when `n` vanishes. So
+the `n = 0` branch needed no special-casing — it produces the centre, the
+partition classifies it as degenerate, and the finite shape falls out. A
+mixed partition is a loud `error()`, since it would contradict that
+derivation.
+
+Both of this entry's "two things to decide" are settled: `infinite_p` is
+now derived from a case table over the conic class rather than set by the
+producing path, and a degenerate class is never emitted with a recurrence.
+
+The rest of this entry is the original report.
 
 **Where:** the `n = 0` branch of `%solve_hyperbolic_legendre`
 (`diophantine_solver.mac:1624`), which produces the single candidate `[0,0]` and
@@ -1530,3 +1579,117 @@ stable equivalent — but it argues for keeping the blast radius small:
   assertion — bind `integer : 12`, then check the accessor still yields a `%z`
   symbol with the integer feature — since that is the failure the manual warns
   about and it is silent.
+
+## 18. Bare data symbols: the tag vocabulary and some `assoc` keys are still unquoted
+
+**Status: open. Pre-existing HOUSE RULE gap, shared by `_solve_linear`,
+`_solve_xy_only` and `solution_set`, plus a handful of `assoc` reads in the
+test suite. Deliberately not fixed here — see "Why this was not fixed"
+below.**
+
+**Where:** two halves of the same gap.
+
+1. **The tag vocabulary.** `all`, `fixed_v1`, `fixed_v2`, `param` are used
+   bare on both the produce and consume sides. Produced bare in
+   `_solve_linear` (`diophantine_solver.mac:352,360,368,415,417`),
+   `_solve_xy_only`'s `M = 0` branch (`:414-417`, added by this plan's
+   Task 3), and the parabolic path (`:675,698,716,718,720,734,752`).
+   Consumed bare by comparisons against the same symbols in
+   `%parabolic_from_linear`, which translates `_solve_linear`'s tags into
+   the parabolic path's own (`form[1] = all`/`fixed_v1`/`fixed_v2` and
+   `= parametric` at `:713,714,717,719`), and again in `solution_set`'s
+   xy-only, linear and parabolic branches (`br[1] = fixed_v1`/`fixed_v2` at
+   `:2583,2585`; `form[1] = all`/`fixed_v1`/`fixed_v2` at `:2597,2600,2602`;
+   `br[1] = all` at `:2190,2619`).
+2. **Bare `assoc` keys in test helpers.** `%points_in_box`
+   (`test_diophantine_solver.mac:2022-2054`) reads `assoc(classes, res)`,
+   `assoc(recurrence_matrix, cc)`, `assoc(shift, cc)` and `assoc(seed, cc)`
+   bare, against constructions in the library that *are* quoted. That
+   function now has mixed quoting: the two reads Task 5 added to
+   discriminate the finite/infinite shape (`member('classes, ...)`,
+   `assoc('solutions, res)` at `:2024-2025`) are quoted, the pre-existing
+   reads below them are not, and the comment at
+   `test_diophantine_solver.mac:2005-2012` says exactly that and points here.
+
+**Issue.** Same shape as item 16 vector A. Per the HOUSE RULE at
+`diophantine_solver.mac:22-53`: "Both halves are required and fixing only
+one is worse than fixing neither: with bare keys on both sides a caller's
+`classes : [1,2,3]` corrupts the key symmetrically and the lookup still
+matches by accident, so quoting only the reads breaks solves that used to
+work." Quoting `solution_set`'s tag comparisons without also quoting the
+tags `_solve_linear`/`_solve_xy_only`/the parabolic path construct — or
+quoting `%points_in_box`'s remaining bare `assoc` reads without quoting the
+library's constructions they read — would each break exactly the solves
+that currently work by the same accidental cancellation item 16 found.
+
+**Why this was deliberately not fixed here.** A partial fix is worse than
+none, which is exactly why this needs one sweep across every producer and
+consumer of a given symbol rather than an opportunistic fix at whichever
+site is noticed next. This item was filed rather than fixed during the
+`infinite_p` contract work because that work's scope was the `infinite_p`
+classification (items 10 and 14 above), not symbol hygiene, and because
+`%points_in_box` already carries the comment recording this gap and
+pointing at a TODO item — this is that item.
+
+**Fix direction.** Apply item 16's already-established convention (quote
+`assoc` keys and tag comparisons on both the construction and the read
+side, per the file header) to the tag vocabulary and to the four remaining
+bare `assoc` reads in `%points_in_box`, in one sweep. Re-run the full suite
+afterward — as item 16 found, quoting can turn a previously-passing
+accidental match into a genuine failure that then needs its own
+investigation, not just a search-and-replace.
+
+**Related:** item 16 (RESOLVED) is the sibling of this problem — same root
+cause, same HOUSE RULE, a different symbol set.
+
+## 19. `check_bool`/`check_not` silently no-op on a non-boolean argument
+
+**Status: open. Defect in the test harness itself, in
+`test_diophantine_solver.mac`'s assertion primitives. Discovered during
+Task 5 of the `infinite_p` contract work and confirmed by isolated
+reproduction.**
+
+**Where:** `check_bool` (`test_diophantine_solver.mac:25`) and `check_not`
+(`test_diophantine_solver.mac:37`).
+
+**Issue.** Both are built on `if actual then <pass> else <fail>` (`check_not`
+negates first). Maxima's `prederror` defaults to `false` (item 5 already
+flags this file-wide), so `if <non-boolean> then A else B` takes **neither**
+branch — it raises nothing and prints nothing. Passing either primitive a
+non-boolean therefore makes the assertion vanish: no PASS, no FAIL, no
+output, and `tests_passed`/`tests_failed` are both left untouched. It fires
+on an undefined function's noun form and on a plain string alike. Reproduced:
+
+```
+check_not("undefined fn", %undefined_fn([1,2]))$      -> no PASS, no FAIL, no output
+check_bool("undefined fn bool", %undefined_fn([1,2]))$ -> same
+check_not("string arg", "hello")$                      -> same
+counters: 0 0
+```
+
+**Why it matters.** The suite has **no total-count assertion**, so an
+assertion that stops evaluating to a boolean simply lowers `tests_passed`
+while the suite still reports "0 failed" — there is nothing to notice.
+Concretely, during this plan's Task 5 RED phase, five of that task's
+nineteen assertions never ran at all and nothing indicated it: the run
+reported 511 passed, 2 failed, and the five were simply absent rather than
+counted as failures. Any `check_bool`/`check_not` call anywhere in the
+current suite could be silently dead right now, and a green "0 failed"
+run would not show it.
+
+**Fix direction (reviewer's minimal fix, not applied here).** Give both
+primitives an explicit third arm instead of a bare `if`/`else`:
+
+```maxima
+if actual = true then (tests_passed : tests_passed + 1, print("  PASS: ", test_name))
+elseif actual = false then (tests_failed : tests_failed + 1, print("  FAIL: ", test_name))
+else (tests_failed : tests_failed + 1, print("  FAIL (non-boolean): ", test_name, actual))
+```
+
+(`check_not` compares the negated sense the same way.) Landing this fix may
+surface currently-vanishing assertions as new failures — that is the point,
+not a regression, and each one should be investigated rather than
+suppressed. A total-count assertion on `tests_passed + tests_failed` against
+the number of `check`/`check_bool`/`check_not` calls actually made would be
+a complementary guard, catching the same class of silent loss by a different
+route.
