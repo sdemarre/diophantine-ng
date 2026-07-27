@@ -2265,14 +2265,17 @@ _pell_fundamental(D) := block(
  * result[key] (integer-indexing does not do a symbolic lookup here).
  *
  * Common fields on every result: equation, coefficients, type,
- * discriminant, soluble, obstruction, method.
+ * discriminant, soluble, obstruction, infinite_p, method.  infinite_p is on
+ * EVERY result, including the local-obstruction early return, and it is
+ * derived here rather than written by a branch — see the HOUSE RULE in the
+ * file header and %answer_infinite_p's case table.
  * Case-specific fields:
  *   linear/parabolic : solution_form
  *   elliptic          : solutions, solution_count
  *   xy-only           : solution_form when M = d*e-b*f = 0 (a union of
  *                        lines); solutions, solution_count otherwise
- *   hyperbolic        : infinite_p, solution_data, and — when
- *                        infinite_p=false — solutions, solution_count
+ *   hyperbolic        : solution_data, and — when infinite_p=false —
+ *                        solutions, solution_count
  *                        (mirroring xy-only/elliptic) */
 %solve_diophantine_full(eqn) := block([
   classified, type_str, D, coeffs, vars,

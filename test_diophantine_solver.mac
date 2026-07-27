@@ -943,11 +943,16 @@ test_hyperbolic_solver() := block([r],
     check("case8 all seeds valid", allok, true)
   ),
 
-  /* C2: an equation with no integer solutions must NOT claim infinitude */
+  /* C2: an equation with no integer solutions must NOT claim infinitude.
+     SHAPE, NOT infinite_p: sub-solvers no longer emit the key (file-header
+     HOUSE RULE), so `assoc(infinite_p, res)` would read an ABSENT key, get
+     false, and pass identically if %solve_hyperbolic returned []. Claiming
+     infinitude is emitting 'classes, so that is what this asserts. */
   block([res],
     res : %solve_hyperbolic(3*x^2 + 5*x*y - 7*y^2 + 2*x - 3*y - 11,
                             [3, 5, -7, 2, -3, -11], [x, y]),
-    check("C2 no-solution infinite_p=false", assoc(infinite_p, res), false)
+    check_not("C2 no-solution carries no classes",
+              member('classes, map(lhs, res)))
   ),
 
   /* structure: method label and automorph shape (replaces fundamental_unit) */
@@ -2367,9 +2372,14 @@ test_infinite_p_contract() := block([r],
   check("contract: elliptic insoluble x^2+y^2+1",
         assoc('infinite_p, solve_diophantine(x^2 + y^2 + 1, true)), false),
 
-  /* linear: a soluble two-variable linear equation is a full lattice line. */
+  /* linear: a soluble two-variable linear equation is a full lattice line.
+     The row is "true iff SOLUBLE", not "true" — the removed literal was an
+     unconditional 'infinite_p = true, so 2x+4y-1 (gcd(2,4) does not divide 1)
+     used to report infinitely many solutions for an equation with none. */
   check("contract: linear 3x+5y-1",
         assoc('infinite_p, solve_diophantine(3*x + 5*y - 1, true)), true),
+  check("contract: linear insoluble 2x+4y-1",
+        assoc('infinite_p, solve_diophantine(2*x + 4*y - 1, true)), false),
 
   /* parabolic: branches are polynomial families in t. */
   check("contract: parabolic x^2+2xy+y^2+x-y-2",
@@ -2494,24 +2504,40 @@ test_hyperbolic_sweep() := block(
  *                       %brute_points points: [-19,12], [0,1], [16,26].
  *   [-4,4,4,1,-2,-3]   emits 1 class (automorph_power=6) and loses 2 of 4:
  *                       [-51,83], [1,1].
- *   [-3,-6,6,1,1,0]    reports infinite_p = false (0 classes) and loses the
- *                       single brute-force point [0,0].
- *   [3,6,-6,1,1,0]     same: infinite_p = false, loses [0,0].
+ *   [-3,-6,6,1,1,0]    emits NO class at all — the finite shape, `solutions
+ *                       = []` — and so loses the single brute-force point
+ *                       [0,0].
+ *   [3,6,-6,1,1,0]     same: no class, empty solutions, loses [0,0].
  *
  * The last two are the WORST SHAPE this defect can take: a soluble equation
  * (it has at least the solution [0,0]) reported as INSOLUBLE. That is why
- * their assertions check `infinite_p = false` and `solutions = []` rather
- * than a class count — there is no `classes` key in the result at all when
- * infinite_p is false (see %solve_hyperbolic_legendre's early return).
+ * their assertions check the emitted SHAPE — `solutions = []` and no
+ * `classes` key — rather than a class count: %solve_hyperbolic_legendre's
+ * early return emits `solutions` and omits `classes` entirely, so there is
+ * no count to compare.
+ *
+ * SHAPE, NOT infinite_p, throughout. infinite_p is derived once by
+ * %solve_diophantine_full and no sub-solver emits it (file-header HOUSE
+ * RULE), so a result from %solve_hyperbolic_legendre never carries the key.
+ * Which shape it returned is the observable: a live orbit carries 'classes,
+ * a finite answer carries 'solutions. (The two `assoc(infinite_p, r) = false`
+ * assertions on the last two equations survive only because assoc reads an
+ * absent key as false; they are vacuous and logged as a deferred minor. The
+ * `solutions = []` assertion beside each is the load-bearing one.)
  *
  * WHEN TODO ITEM 9 IS FIXED, UPDATE THESE ASSERTIONS to encode the corrected
- * behaviour instead of deleting the test:
+ * behaviour instead of deleting the test. State every expectation as a shape
+ * — the house rule forbids making the solver write infinite_p itself, so
+ * "should report infinite_p = true" is not an instruction anyone may follow:
  *   - [-6,-6,6,2,-2,-4] should emit 2 classes and lose none of the 6 points.
  *   - [-4,4,4,1,-2,-3]  should emit 2 classes and lose none of the 4 points.
- *   - [-3,-6,6,1,1,0]   should report infinite_p = true with at least one
- *                       class whose expansion covers [0,0].
- *   - [3,6,-6,1,1,0]    should likewise report infinite_p = true covering
- *                       [0,0].
+ *   - [-3,-6,6,1,1,0]   should emit the LIVE shape instead of the finite one
+ *                       — a 'classes key with at least one class whose
+ *                       expansion covers [0,0], and no 'solutions key.
+ *                       %answer_infinite_p's hyperbolic row then derives
+ *                       infinite_p = true from that shape, with no change to
+ *                       the solver or to this file needed for the key itself.
+ *   - [3,6,-6,1,1,0]    should likewise emit 'classes covering [0,0].
  *
  * EARLY EXIT: none. The four cases are four independent `block(...)` forms
  * run in sequence with no shared loop; there is no `return`, `go`, or
