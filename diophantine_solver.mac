@@ -12,6 +12,7 @@
  *   diophantine_closed_form(sol)  — explicit x(n),y(n) per seed (hyperbolic)
  *   diophantine_instantiate_recurrence(rec_sol,n,i,j) — points x,y for index i..j per seed
  *   diophantine_instantiate_closed_form(cf_sol,n,i,j) — same, from the closed form (allows n<0)
+ *     (the `n` argument of both instantiators is ignored — see Section L)
  *   diophantine_verbose           — global trace switch (default false)
  *
  * Methods: purely algebraic (no brute-force bounded search)
@@ -66,12 +67,33 @@
  *
  * Regression tests: test_infinite_p_contract in test_diophantine_solver.mac.
  * ----------------------------------------------------------------------
+ * HOUSE RULE: every user-visible parameter this library emits is ALLOCATED
+ * by %param_sym, never chosen by name.
+ *
+ * The `t` of a parametric family, the `s` of a degenerate two-parameter one
+ * and the `n` of a recurrence or closed form all come from one memoized
+ * accessor.  Picking a plausible name and checking it against the unknowns
+ * (the retired %free_param) tested collision, never BOUNDNESS: a session with
+ * `n : 7` in it received x[n+1] = ..., correct as built and collapsing the
+ * moment the caller evaluated it.  Consequently no consumer may assume the
+ * index is `n` — read it off the object, as Section L's instantiators do.
+ *
+ * Regression tests: test_param_alloc_item17 in test_diophantine_solver.mac.
+ * ----------------------------------------------------------------------
  */
 display2d : false$
 
 /* solve_rec supplies the closed-form solver used by
  * diophantine_closed_form (Section K). Idempotent to load. */
 load("solve_rec")$
+
+/* to_poly_solve supplies new_variable, the allocator behind %param_sym —
+ * every user-visible parameter this library emits (TODO item 17).  Loaded
+ * UNCONDITIONALLY rather than on first parameter, so the allocator is
+ * available on every path with no load-on-demand branch to get wrong.  The
+ * cost is measured and accepted: library load goes from 0.022 s to ~0.3 s,
+ * paid once. */
+load("to_poly_solve")$
 
 /* Global verbosity switch. When false (default) solve_diophantine and
  * %solve_diophantine_full emit no trace; set true to see the step-by-step
@@ -2549,16 +2571,72 @@ solve_diophantine(eqn, [opt]) := block([full, details],
   if details then full else solution_set(full)
 )$
 
-/* Pick a parameter/index symbol that does not collide with a solution
- * variable. Prefer `want`; if it is one of the detected variables (or an
- * already-chosen symbol) in `avoid`, fall back to want1, want2, else a
- * gensym. */
-%free_param(avoid, want) := block([cands, found, c],
-  cands : [want, concat(want, 1), concat(want, 2)],
-  found : false,
-  for c in cands do
-    if found = false and not member(c, avoid) then found : c,
-  if found # false then found else gensym()
+/* ---------------------------------------------------------------------
+ * Emitted parameters (TODO item 17).
+ *
+ * Every user-visible parameter this library emits comes from here: the `t`
+ * in [x = 5t+2, y = -3t-1], the `t` in a parabolic branch's A·t²+B·t+C, and
+ * the `n` in x[n+1] = 3·y[n] - 4·x[n] + 1.
+ *
+ * These are ALLOCATED by Maxima, not chosen by name.  The predecessor
+ * (%free_param) picked the first of t/t1/t2 that was not one of the
+ * unknowns.  That guard was real but insufficient: it asked whether the
+ * name collided, never whether it was BOUND.  With a global `n : 7` in the
+ * session the caller received x[n+1] = ..., correct as built and collapsing
+ * to x[8] = ... the moment their session evaluated it.  An allocated symbol
+ * cannot collide with anything, so the membership test is retired rather
+ * than tightened.
+ *
+ * THREE slots, not two.  The degenerate branches emit two parameters at
+ * once — solution_set's linear and parabolic `all` cases both return
+ * [[v1 = t, v2 = s]] — and a single slot would emit [x = %z1, y = %z1],
+ * collapsing a two-dimensional family onto a line.
+ *
+ * MEMOIZED, one allocation per slot per session.  This is not an
+ * optimisation: a bare new_variable per call would make two structurally
+ * identical answers stop comparing `=`, breaking every test that solves the
+ * same equation twice (and the (d,e)/(a,b) spectrum pins in
+ * test_symbol_hygiene_item16).  Memoization buys stability WITHIN a session;
+ * it does not make the symbol reproducible ACROSS sessions, since the %z
+ * counter is global to the session.  A test asserting a literal emitted
+ * parameter must normalise first.
+ *
+ * All three slots are 'integer, never 'natural_number.  The recurrence index
+ * ranges over Z and that is load-bearing: orbits are bi-infinite and seeds
+ * sit mid-orbit, so the negative indices carry genuine solutions that
+ * forward-only iteration never reaches (item 7's third bug, and the reason
+ * diophantine_instantiate_recurrence learned to walk backward).  `t` and `s`
+ * range over Z too — the parabolic branches are quadratic in t, so negative
+ * t yields distinct points rather than repeats.
+ *
+ * QUOTE THE TYPE: new_variable('integer), never new_variable(integer).
+ * This is the file's HOUSE RULE applied to a Maxima API — a bare symbol used
+ * as data in a dynamically scoped language.  Measured with `integer : 12`
+ * bound: the quoted form gives %z with featurep(·, 'integer) true, the
+ * unquoted form does NOT error, it silently returns %g of type `general` and
+ * the emitted parameter quietly loses its integrality declaration.
+ *
+ * new_variable is flagged EXPERIMENTAL upstream, so it is called from this
+ * one place only: a signature change touches one function.  The properties
+ * relied on (freshness, unboundness, integer feature) are pinned in
+ * test_param_alloc_item17 so an upstream change fails there first.
+ *
+ * Callers wanting readable output should use nicedummies, with one caveat
+ * worth knowing: it renames a dummy only where the dummy occurs outside a
+ * subscript somewhere in the expression, so it is a NO-OP on the emitted
+ * recurrence, whose index appears in subscripts and nowhere else.  Use
+ * subst(theSymbol = n, rec) for that shape.
+ * --------------------------------------------------------------------- */
+
+/* slot symbol -> allocated symbol; populated on first use of each slot. */
+%param_cache : []$
+
+%param_sym(slot) := block([hit],
+  hit : assoc(slot, %param_cache),
+  if hit # false then return(hit),
+  hit : new_variable('integer),
+  %param_cache : cons(slot = hit, %param_cache),
+  hit
 )$
 
 /* Public transformer: detailed struct (from %solve_diophantine_full) -> the
@@ -2602,7 +2680,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
     return(
       block([form, tt, res, br],
         form : assoc('solution_form, result),
-        tt : %free_param([v1, v2], 't),
+        tt : %param_sym('t),
         res : [],
         for br in form do (
           if br[1] = fixed_v1 then
@@ -2618,9 +2696,9 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
     return(
       block([form, tt, ss, res],
         form : assoc('solution_form, result),
-        tt : %free_param([v1, v2], 't),
+        tt : %param_sym('t),
         if form[1] = all then (
-          ss : %free_param([v1, v2, tt], 's),
+          ss : %param_sym('s),
           res : [[v1 = tt, v2 = ss]]
         ) else if form[1] = fixed_v1 then
           res : [[v1 = form[2], v2 = tt]]
@@ -2638,11 +2716,11 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
     return(
       block([form, tt, ss, res, br],
         form : assoc('solution_form, result),
-        tt : %free_param([v1, v2], 't),
+        tt : %param_sym('t),
         res : [],
         for br in form do (
           if br[1] = all then (
-            ss : %free_param([v1, v2, tt], 's),
+            ss : %param_sym('s),
             res : endcons([v1 = tt, v2 = ss], res)
           ) else
             /* br = [param, [xA,xB,xC], [yA,yB,yC]] : v = A*t^2 + B*t + C */
@@ -2666,7 +2744,7 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
         sh  : assoc('shift, c0),
         pp : mat[1][1], qq : mat[1][2], rr : mat[2][1], sss : mat[2][2],
         kk : sh[1], ll : sh[2],
-        idx : %free_param([v1, v2], 'n),
+        idx : %param_sym('n),
         xn  : arraymake(v1, [idx]),   yn  : arraymake(v2, [idx]),
         xn1 : arraymake(v1, [idx+1]), yn1 : arraymake(v2, [idx+1]),
         rx : pp*xn + qq*yn,  if kk # 0 then rx : rx + kk,
@@ -2819,7 +2897,13 @@ diophantine_closed_form(sol) := block(
   cx : (P - (tr-1))*K + Q*L,
   cy : R*K + (S - (tr-1))*L,
 
-  n : 'n,                              /* index symbol of the closed form */
+  /* Index symbol of the closed form.  Allocated, not the literal `n` it used
+     to be (TODO item 17): this is a user-visible emitted parameter like any
+     other, and a caller with `n : 7` bound used to receive a closed form in
+     their own bound symbol.  Same slot as the recurrence index — it is the
+     same conceptual index, and sharing the slot keeps the two shapes
+     talking about the same thing. */
+  n : %param_sym('n),
   out : [],
   for sd in seeds do (
     a  : rhs(sd[1]),  b : rhs(sd[2]),
@@ -2841,6 +2925,12 @@ diophantine_closed_form(sol) := block(
  * returns the concrete integer points for indices i..j (inclusive),
  * one nested sublist per seed. The seed is the index-0 point.
  *
+ * The `n` argument is IGNORED and retained only for signature compatibility
+ * (TODO items 17 and 21c). It used to name the index symbol to substitute
+ * for, which worked only while that symbol was the literal `n` %free_param
+ * picked. Index symbols are allocated now, so a caller cannot name one, and
+ * the index is read off rec_sol itself. Pass anything; `'n` reads best.
+ *
  * Orbits are BI-INFINITE and seeds sit mid-orbit, so negative indices are not a
  * nicety: with one canonical seed per orbit, forward-only iteration reaches 6 of
  * the anchor's 11 smallest solutions (details §7). The inverse map is computed
@@ -2848,14 +2938,14 @@ diophantine_closed_form(sol) := block(
  * never invert per step.
  *
  * Arithmetic on the forward leg is delegated to Maxima's substitution engine, as
- * before: at index k the next point is subst(current, subst(n = k, recurrence)).
+ * before: at index k the next point is subst(current, subst(nidx = k, recurrence)).
  *
  * Early exit: none. Both `for` loops (the per-seed loop and the two walking
  * loops inside it) run to completion every time; there is no return/throw in
  * this body.
  */
 diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
-  [rec, seeds, v1, v2, idx, xn, yn, P, Q, K, R, S, L, inv, Pmi, shi,
+  [rec, seeds, v1, v2, idx, nidx, xn, yn, P, Q, K, R, S, L, inv, Pmi, shi,
    out, sd, cur, k, pts, start],
   rec   : assoc('recurrence, rec_sol),
   seeds : assoc('seeds, rec_sol),
@@ -2870,11 +2960,15 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
           ", j = ", j),
 
   v1 : op(lhs(rec[1])),  v2 : op(lhs(rec[2])),
+  /* The index symbol is READ OFF the recurrence, never taken from the caller
+     (TODO item 17).  It is an allocated symbol now, so `n` is not something a
+     caller could supply even if they wanted to. */
+  nidx : first(args(lhs(rec[1]))) - 1,
   start : min(i, 0),
 
   /* the inverse, built once, only when we actually walk backward */
   if start < 0 then (
-    idx : first(args(lhs(rec[1]))) - 1,
+    idx : nidx,
     xn : arraymake(v1, [idx]),  yn : arraymake(v2, [idx]),
     P : ratcoeff(rhs(rec[1]), xn),  Q : ratcoeff(rhs(rec[1]), yn),
     K : subst([xn = 0, yn = 0], rhs(rec[1])),
@@ -2897,9 +2991,9 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
       if k >= i then pts : endcons([v1 = cur[1], v2 = cur[2]], pts),
       if k < j then
         cur : [ratsimp(subst([arraymake(v1, [k]) = cur[1], arraymake(v2, [k]) = cur[2]],
-                             subst(n = k, rhs(rec[1])))),
+                             subst(nidx = k, rhs(rec[1])))),
                ratsimp(subst([arraymake(v1, [k]) = cur[1], arraymake(v2, [k]) = cur[2]],
-                             subst(n = k, rhs(rec[2]))))]
+                             subst(nidx = k, rhs(rec[2]))))]
     ),
     out : endcons(pts, out)
   ),
@@ -2910,24 +3004,36 @@ diophantine_instantiate_recurrence(rec_sol, n, i, j) := block(
  * diophantine_instantiate_closed_form(cf_sol, n, i, j) substitutes each
  * concrete index k in i..j into the per-seed closed forms produced by
  * diophantine_closed_form, ratsimp-ing every value to a plain integer.
- * Returns one nested sublist per seed. `n` is the index symbol appearing
- * in the closed form (n by default). Negative indices are allowed and
+ * Returns one nested sublist per seed. Negative indices are allowed and
  * walk the backward orbit.
+ *
+ * The `n` argument is IGNORED, exactly as in
+ * diophantine_instantiate_recurrence above and for the same reason: the
+ * closed form's index is allocated, so it is read off cf_sol rather than
+ * supplied. It is still consulted for a degenerate closed form with no free
+ * symbol at all, where the substitution is a no-op either way.
  */
 diophantine_instantiate_closed_form(cf_sol, n, i, j) := block(
-  [out, entry, pts, k, xe, ye],
+  [out, entry, pts, k, xe, ye, nidx, vs],
   if not listp(cf_sol) or cf_sol = [] then
     error("diophantine_instantiate_closed_form: expected a non-empty list of ",
           "per-seed [v1 = f(n), v2 = g(n)] closed forms; got: ", cf_sol),
   if not integerp(i) or not integerp(j) then
     error("diophantine_instantiate_closed_form: i and j must be integers; got: ",
           i, " ", j),
+  /* The index symbol is READ OFF the closed form, never taken from the caller
+     (TODO item 17): diophantine_closed_form allocates it, so the caller has no
+     way to name it.  A closed form with no free symbol at all is degenerate
+     rather than malformed — the substitution is then a no-op either way, so
+     fall back to the argument instead of erroring. */
+  vs : listofvars(rhs(first(cf_sol)[1])),
+  nidx : if vs = [] then n else first(vs),
   out : [],
   for entry in cf_sol do (
     pts : [],
     for k : i thru j do (
-      xe : ratsimp(subst(n = k, rhs(entry[1]))),
-      ye : ratsimp(subst(n = k, rhs(entry[2]))),
+      xe : ratsimp(subst(nidx = k, rhs(entry[1]))),
+      ye : ratsimp(subst(nidx = k, rhs(entry[2]))),
       pts : endcons([lhs(entry[1]) = xe, lhs(entry[2]) = ye], pts)
     ),
     out : endcons(pts, out)

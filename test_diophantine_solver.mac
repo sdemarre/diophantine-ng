@@ -1258,21 +1258,24 @@ test_solution_set() := block([r, cs, s, ok],
   cs : solution_set(r),
   check_bool("solution_set Pell: has recurrence", listp(assoc(recurrence, cs))),
   check_bool("solution_set Pell: has seeds", listp(assoc(seeds, cs))),
-  block([rec, sd, k, xr, yr, s0, x0, y0, x1, y1],
+  block([rec, sd, k, xr, yr, s0, x0, y0, x1, y1, ni],
     rec : assoc(recurrence, cs),
     sd  : assoc(seeds, cs),
+    /* The index is ALLOCATED (item 17), so read it off the recurrence rather
+       than writing the literal `n` this used to assume. */
+    ni  : %tst_rec_index(rec),
     /* homogeneous: shift is zero, so recurrence RHS has no constant term */
     xr : rhs(rec[1]), yr : rhs(rec[2]),
     check("solution_set Pell: zero shift omitted (x)",
-          subst([subvar(x, n) = 0, subvar(y, n) = 0], xr), 0),
+          subst([arraymake(x, [ni]) = 0, arraymake(y, [ni]) = 0], xr), 0),
     check("solution_set Pell: zero shift omitted (y)",
-          subst([subvar(x, n) = 0, subvar(y, n) = 0], yr), 0),
+          subst([arraymake(x, [ni]) = 0, arraymake(y, [ni]) = 0], yr), 0),
     /* each seed satisfies the equation, and its forward image does too */
     check_bool("solution_set Pell: has >=1 seed", is(length(sd) >= 1)),
     s0 : sd[1], x0 : rhs(s0[1]), y0 : rhs(s0[2]),
     check("solution_set Pell: seed valid", x0^2 - 2*y0^2 - 1, 0),
-    x1 : subst([subvar(x, n) = x0, subvar(y, n) = y0], xr),
-    y1 : subst([subvar(x, n) = x0, subvar(y, n) = y0], yr),
+    x1 : subst([arraymake(x, [ni]) = x0, arraymake(y, [ni]) = y0], xr),
+    y1 : subst([arraymake(x, [ni]) = x0, arraymake(y, [ni]) = y0], yr),
     check("solution_set Pell: forward image valid", ratsimp(x1^2 - 2*y1^2 - 1), 0)
   ),
 
@@ -1450,7 +1453,7 @@ test_instantiate_backward() := block(
  * the later clean solve_diophantine() re-solve. Keep struct-key symbols out of
  * this block's locals. */
 test_anchor_case() := block([F, r, sdata, cls_list, mats, shifts, cs, sd, cl,
-                             rec, xr, yr, ok, a, b, x1, y1, sds, pts, p],
+                             rec, xr, yr, ok, a, b, x1, y1, sds, pts, p, ni],
   print("--- Anchor case: single shared recurrence ---"),
   F(xa, ya) := -3*xa^2 + xa*ya + ya^2 + 2*xa - ya + 1,
 
@@ -1499,12 +1502,14 @@ test_anchor_case() := block([F, r, sdata, cls_list, mats, shifts, cs, sd, cl,
   /* correctness: every seed and its forward image satisfy F = 0 */
   rec : assoc(recurrence, cs),
   xr : rhs(rec[1]), yr : rhs(rec[2]),
+  /* index read off the recurrence, not assumed to be `n` (item 17) */
+  ni : %tst_rec_index(rec),
   ok : true,
   for sd in assoc(seeds, cs) do (
     a : rhs(sd[1]), b : rhs(sd[2]),
     if ratsimp(F(a, b)) # 0 then ok : false,
-    x1 : subst([subvar(x, n) = a, subvar(y, n) = b], xr),
-    y1 : subst([subvar(x, n) = a, subvar(y, n) = b], yr),
+    x1 : subst([arraymake(x, [ni]) = a, arraymake(y, [ni]) = b], xr),
+    y1 : subst([arraymake(x, [ni]) = a, arraymake(y, [ni]) = b], yr),
     if ratsimp(F(x1, y1)) # 0 then ok : false
   ),
   check_bool("anchor: seeds and forward images satisfy F=0", ok),
@@ -2737,6 +2742,163 @@ test_symbol_hygiene_item16() := block([E, clean],
   print("")
 )$
 
+/* ========== TODO item 17: emitted parameters are ALLOCATED, not named ========== */
+
+/* The one free symbol of an emitted parametric family [v1 = ex, v2 = ey].
+ * Read off the expression rather than assumed to be `t`, since after item 17
+ * it is an allocated %z symbol whose number depends on what else has run. */
+%tst_family_param(fam) := block([vs],
+  vs : listofvars([rhs(first(fam)), rhs(second(fam))]),
+  if vs = [] then false else first(vs))$
+
+/* The index symbol of an emitted recurrence [v1[i+1] = ..., v2[i+1] = ...].
+ * listofvars sees the SUBSCRIPTED names (x[n+1], x[n], ...) and not the index
+ * itself, so reach through args() to the subscript first. */
+%tst_rec_index(rec) := first(listofvars(first(args(lhs(first(rec))))))$
+
+/* Is `sym` bound in this session?  Maxima has no `boundp`; the system list
+ * `values` holds every symbol that has been assigned, and drops them again on
+ * kill().  Predicates that look like they should work do not: `is(ev(s) = s)`
+ * is true even for a bound symbol, because `is` evaluates both sides. */
+%tst_bound(sym) := member(sym, values)$
+
+test_param_alloc_item17() := block([s1, s2, fam, rec],
+  print("--- TODO item 17: emitted parameters are allocated, not chosen by name ---"),
+
+  /* --- The upstream contract this item leans on ------------------------
+   * `new_variable` is flagged EXPERIMENTAL in the manual ("its specifications
+   * might change"), and we depend on exactly three of its properties.  Assert
+   * them directly so an upstream change fails HERE, loudly, rather than
+   * reaching a caller as a silently differently-typed parameter. */
+  block([u, v],
+    u : new_variable('integer),
+    v : new_variable('integer),
+    check_bool("item 17: successive new_variable('integer) calls differ", u # v),
+    check_not("item 17: an allocated symbol is unbound", %tst_bound(u)),
+    check_bool("item 17: an allocated symbol carries the integer feature",
+               featurep(u, 'integer))),
+
+  /* The quoting hazard, which is item 16's defect inside a Maxima API: with a
+   * global `integer : 12` bound, new_variable(integer) does not error — it
+   * silently allocates a %g symbol of type `general`, losing the integrality
+   * declaration that is half the point of adopting new_variable.  Measured:
+   * quoted -> %z with featurep true, unquoted -> %g with featurep false. */
+  block([u],
+    integer : 12,
+    u : new_variable('integer),
+    check_bool("item 17: quoted new_variable survives a caller's global `integer`",
+               featurep(u, 'integer)),
+    kill(integer)),
+
+  /* Every slot the accessor hands out is an integer-typed symbol.  This reads
+   * the CACHED symbol (allocation happened on first use, possibly in an
+   * earlier test), which is why the allocation-time quoting hazard needs the
+   * direct assertion above as well — the two together cover it. */
+  check_bool("item 17: the t slot is integer-typed", featurep(%param_sym('t), 'integer)),
+  check_bool("item 17: the s slot is integer-typed", featurep(%param_sym('s), 'integer)),
+  check_bool("item 17: the n slot is integer-typed", featurep(%param_sym('n), 'integer)),
+
+  /* Never 'natural_number: the recurrence index ranges over Z and that is
+     load-bearing.  Orbits are bi-infinite and seeds sit mid-orbit, so the
+     negative indices carry genuine solutions — declaring the index a natural
+     number would hand the caller `is(n >= 0) = true` and re-assert exactly the
+     restriction item 7's backward walk removed. */
+  check_not("item 17: the n slot is NOT a natural number",
+            featurep(%param_sym('n), 'natural_number)),
+
+  /* --- Memoization: one symbol per slot per session --------------------
+   * The assertion that a bare (unmemoized) new_variable would fail.  Without
+   * it, two structurally identical answers would stop comparing `=`, and the
+   * (d,e)/(a,b) spectrum pins in test_symbol_hygiene_item16 would break. */
+  s1 : solve_diophantine(3*x + 5*y - 1),
+  s2 : solve_diophantine(7*x + 11*y - 1),
+  check("item 17: two solves in one session emit the SAME parameter symbol",
+        %tst_family_param(first(s1)), %tst_family_param(first(s2))),
+  check("item 17: the emitted linear parameter IS the t slot",
+        %tst_family_param(first(s1)), %param_sym('t)),
+
+  /* --- Three slots, not two --------------------------------------------
+   * The degenerate `all` branches emit TWO parameters at once.  A single
+   * t-slot would return [x = %z1, y = %z1], collapsing a two-dimensional
+   * family onto a line.  Neither branch is reachable from solve_diophantine
+   * (d = e = f = 0 leaves no variables to detect), so solution_set is called
+   * on the struct directly — the only way in. */
+  fam : first(solution_set(['soluble = true, 'variables = [x, y],
+                            'type = "linear",
+                            'solution_form = [all, "all pairs"]])),
+  check_bool("item 17: linear `all` emits two DISTINCT parameters",
+             rhs(first(fam)) # rhs(second(fam))),
+  check("item 17: linear `all` uses the t and s slots",
+        [rhs(first(fam)), rhs(second(fam))], [%param_sym('t), %param_sym('s)]),
+
+  fam : first(solution_set(['soluble = true, 'variables = [x, y],
+                            'type = "parabolic",
+                            'solution_form = [[all]]])),
+  check_bool("item 17: parabolic `all` emits two DISTINCT parameters",
+             rhs(first(fam)) # rhs(second(fam))),
+
+  /* --- The defect itself: a bound global no longer reaches the answer ---
+   * With `t : 3` in the session, %free_param saw `t` was not one of the
+   * unknowns and handed it back, so the caller received [x = 5*t+2, ...] —
+   * correct as built, and collapsing to [x = 17, ...] the moment their
+   * session evaluated it.  Nothing in the suite bound a global over a solve
+   * before item 16's vector-A checks; this is the parameter-side analogue. */
+  block([],
+    t : 3,
+    fam : first(solve_diophantine(3*x + 5*y - 1)),
+    check_not("item 17: emitted linear parameter is unbound under a global `t`",
+              %tst_bound(%tst_family_param(fam))),
+    kill(t)),
+
+  block([],
+    n : 7,
+    rec : assoc('recurrence, solve_diophantine(x^2 - 2*y^2 - 1)),
+    check_not("item 17: emitted recurrence index is unbound under a global `n`",
+              %tst_bound(%tst_rec_index(rec))),
+    kill(n)),
+
+  /* The `avoid` guard %free_param existed for is retired, not preserved: an
+     allocated symbol cannot collide with an unknown, so unknowns named `n`
+     and `t` need no special handling.  Solving n^2 - 2t^2 - 1 emitted
+     `n[n1+1] = 4*t[n1] + 3*n[n1]` before; now the index is allocated and the
+     answer must match the same equation solved in (x, y) modulo renaming. */
+  check("item 17: unknowns named `n` and `t` agree with the (x, y) answer",
+        solve_diophantine(n^2 - 2*t^2 - 1),
+        subst([x = n, y = t], solve_diophantine(x^2 - 2*y^2 - 1))),
+
+  /* --- The instantiation API DERIVES the index, it is not told it -------
+   * Both instantiators used to take the index symbol as argument 2, and it
+   * had to be the literal `n` that %free_param happened to pick.  An
+   * allocated index is not something a caller can know, so each now reads it
+   * off its own input; the argument is retained for signature compatibility
+   * and ignored.  Passing a deliberately wrong symbol must not change the
+   * answer — that is what makes "derived" a contract rather than a
+   * coincidence that holds only while the default still matches. */
+  block([sol, cf, ref],
+    sol : solve_diophantine(x^2 - 2*y^2 - 1),
+    /* the two orbits of x^2 - 2y^2 = 1 through (-+1, 0), walked forward:
+       (1,0) -> (3,2) -> (17,12) under [x,y] -> [3x+4y, 2x+3y] */
+    ref : [[[x = -1, y = 0], [x = -3, y = -2], [x = -17, y = -12]],
+           [[x = 1, y = 0], [x = 3, y = 2], [x = 17, y = 12]]],
+    check("item 17: instantiate_recurrence still walks the orbit",
+          diophantine_instantiate_recurrence(sol, 'n, 0, 2), ref),
+    check("item 17: instantiate_recurrence ignores the index argument",
+          diophantine_instantiate_recurrence(sol, 'no_such_symbol, 0, 2), ref),
+
+    /* diophantine_closed_form emitted a hard-coded `n` — a sixth emitted
+       parameter, and one %free_param never guarded at all.  Same slot as the
+       recurrence index: it is the same conceptual index. */
+    cf : diophantine_closed_form(sol),
+    check("item 17: the closed form's index IS the n slot",
+          first(listofvars(rhs(first(first(cf))))), %param_sym('n)),
+    check("item 17: instantiate_closed_form still walks the orbit",
+          diophantine_instantiate_closed_form(cf, 'n, 0, 2), ref),
+    check("item 17: instantiate_closed_form ignores the index argument",
+          diophantine_instantiate_closed_form(cf, 'no_such_symbol, 0, 2), ref)),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -2783,6 +2945,7 @@ run_all_tests() := block([],
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),
+  test_param_alloc_item17(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

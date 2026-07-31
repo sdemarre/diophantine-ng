@@ -46,8 +46,9 @@ Let the equation be `a·x² + d·x + f = 0`.
 - `d ≠ 0`: unique rational root `x = −f/d`. Integer iff `d | f`. Return
   `[[v = −f/d]]` if integral, else `[]`.
 - `d = 0`, `f = 0`: the equation is `0 = 0` — **every** integer is a solution.
-  Return the parametric family `[[v = t]]` (`t` a free parameter via
-  `%free_param`).
+  Return the parametric family `[[v = t]]` (`t` a free parameter from
+  `%param_sym('t)` — emitted parameters are allocated, never chosen by name;
+  see TODO item 17 and the HOUSE RULE in `diophantine_solver.mac`'s header).
 - `d = 0`, `f ≠ 0`: no solution → `[]`.
 
 ### Quadratic (`a ≠ 0`)

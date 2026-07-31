@@ -56,9 +56,18 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > `assoc` keys, and the user's own variable names — in a language whose block
 > locals are *dynamically scoped*, so those symbols meant whatever the caller
 > last bound them to. Both vectors are fixed and pinned by
-> `test_symbol_hygiene_item16`; the suite is **469 passed, 0 failed** (458
-> before, plus 11 new). See item 16 below for what the fix turned up that the
-> original analysis had missed.
+> `test_symbol_hygiene_item16`; the suite was **469 passed, 0 failed** at that
+> point (458 before, plus 11 new). See item 16 below for what the fix turned up
+> that the original analysis had missed.
+
+> **Item 17 is RESOLVED**, and it was item 16's fourth vector: the emitted
+> parameters (`t`, `s`, and the recurrence/closed-form index `n`) were chosen
+> by name, with a guard that tested collision against the unknowns but never
+> *boundness*. They are allocated by `%param_sym` now — see the third HOUSE
+> RULE in `diophantine_solver.mac`'s header — and no consumer may assume the
+> index is `n`. Suite: **541 passed, 0 failed**. The implementation turned up
+> a sixth emitted parameter the analysis had missed and left one follow-up,
+> item 21(c).
 
 ## 1. LMM extra-period branch is a stub (correctness for untested inputs)
 
@@ -1319,7 +1328,15 @@ unchanged at **458 passed, 0 failed**, identical to the unpatched baseline. This
 is a mechanical, behaviour-preserving substitution and is the natural first
 thing to land from this item.
 
-### Related weakness: `%free_param` checks names, not bindings
+### Related weakness: `%free_param` checks names, not bindings — RESOLVED as item 17
+
+**Superseded and resolved.** Split out as item 17 and fixed there by retiring
+`%free_param` altogether: an allocated symbol cannot collide, so the `member`
+test below is redundant rather than merely insufficient. Two claims in this
+section did not survive contact — the "guard works and should be kept"
+conclusion was reversed on purpose, and the suggested `not boundp`-style test
+is not writable, because **Maxima has no `boundp`** (use `member(sym, values)`
+if you ever need one). Kept for the analysis that led to item 17.
 
 `%free_param(avoid, want)` (`diophantine_solver.mac`, just above `solution_set`)
 picks the first of `want, want1, want2` that is not in `avoid`, then falls back
@@ -1370,12 +1387,41 @@ why 458 tests pass over a defect that a two-line caller exposes. Add:
   cases. The first currently errors for an unrelated reason (item 2's `a=0` gap),
   so it can only be pinned once that lands — note it there.
 
-## 17. Emitted parameters (`t`, `n`) are picked by name, not allocated — use `new_variable`
+## 17. Emitted parameters (`t`, `n`) are picked by name, not allocated — use `new_variable` — RESOLVED
 
-**Status: open, but the design is DECIDED — see "Fix direction" below; what
-remains is implementation. Robustness of the returned answer. Split out of item
-16, whose "Related weakness: `%free_param` checks names, not bindings" is the
-same defect; this item supersedes that note.**
+**Status: RESOLVED.** Implemented as designed below: `to_poly_solve` loads
+unconditionally, `%param_sym` is the single memoized allocator with three
+`'integer` slots (`t`, `s`, `n`), and `%free_param` is retired along with all
+five of its call sites. Regression tests: `test_param_alloc_item17`.
+
+Two things the plan above did not anticipate, both found by running it:
+
+- **A sixth emitted parameter.** `diophantine_closed_form` set its index with
+  a bare `n : 'n` — not a `%free_param` call site, so it was not in the
+  inventory of five, and it never had even the `avoid` guard. It now uses the
+  same `n` slot as the recurrence, which is the same conceptual index.
+- **Consumers of the index broke.** Both instantiators took the index symbol
+  as argument 2 and substituted it by name; that works only while the symbol
+  is the literal `n` `%free_param` happened to pick. An allocated index is not
+  something a caller can name, so each now READS the index off its own input.
+  The argument is retained for signature compatibility and ignored — see item
+  21(c) for retiring it. Three tests in the existing suite made the same
+  assumption (`subvar(x, n)`) and were changed to read the index off the
+  recurrence.
+
+The "**Tests**" section below also claimed `%free_param`'s `avoid` behaviour
+was "currently pinned"; it was not — no test solved `n² − 2t² − 1`. There is
+one now, asserting the new contract (the answer matches the `(x, y)` answer
+modulo renaming, the unknowns' names being irrelevant).
+
+One assertion could not be written as the plan implies. Maxima has **no
+`boundp`**, and the obvious substitutes do not discriminate — `is(ev(s) = s)`
+is true even for a bound symbol, because `is` evaluates both sides. The
+working predicate is `member(sym, values)`: `values` is the system list of
+every assigned symbol, and `kill` removes them from it. Worth knowing before
+writing any future "is this symbol free?" assertion. Note also that the first
+attempt (`check_not(..., boundp(u))`) printed **nothing at all** rather than
+failing — item 19's silent no-op, observed live.
 
 **Where:** `%free_param` (`diophantine_solver.mac:2328`) and its five call sites,
 all in `solution_set` — the parametric parameter for the linear branch
@@ -1847,13 +1893,13 @@ is the other open silent wrong answer.
 
 ---
 
-## 21. Two follow-ups the `infinite_p` contract review deferred
+## 21. Follow-ups deferred from the `infinite_p` contract and item 17 work
 
-Both were raised during task review of the `infinite_p`-contract branch,
-triaged by the whole-branch review as "real, but not merge-blocking", and are
-recorded here so they do not vanish with that branch's scratch ledger. Neither
-produces a wrong answer today; both are traps for the next person to touch the
-area.
+(a) and (b) were raised during task review of the `infinite_p`-contract branch
+and triaged by the whole-branch review as "real, but not merge-blocking";
+(c) was created by item 17 and deferred for the same reason. All are recorded
+here so they do not vanish with a branch's scratch ledger. None produces a
+wrong answer today; all are traps for the next person to touch the area.
 
 ### (a) `%answer_infinite_p` falls through to a silent `false`
 
@@ -1905,7 +1951,32 @@ the surrounding comment says "THROUGH the dispatcher" and is wrong too. Nothing
 depends on the label, but it is how a reader concludes the key is covered
 end-to-end when it is not.
 
+### (c) The instantiators' vestigial index argument
+
+`diophantine_instantiate_recurrence(rec_sol, n, i, j)` and
+`diophantine_instantiate_closed_form(cf_sol, n, i, j)` both still take an index
+symbol as argument 2, and both now **ignore** it: item 17 made the index an
+allocated symbol, which a caller cannot name, so each reads it off its own
+input instead. The argument was kept so existing callers and tests would not
+break in the same change that introduced the allocator.
+
+An argument that is accepted and silently discarded is a trap — a caller who
+passes the wrong symbol gets the right answer and learns nothing, and a caller
+who reads the signature reasonably concludes the symbol matters.
+
+**Fix:** drop it, making both three-argument functions, and update the four
+call sites in the suite plus the two docstrings and the header API list. Small
+and mechanical; deferred only because it is a public signature change and
+nothing depends on it being done now. Note `diophantine_instantiate_closed_form`
+still consults the argument in one place — the fallback for a degenerate closed
+form with no free symbol — where the substitution is a no-op either way, so the
+fallback goes with it.
+
 **Related:** item 18 (bare data symbols) and item 19
 (`check_bool`/`check_not` silently no-op) are the other two follow-ups filed
 from the same branch. Item 19 is the reason (b) is worth caring about: a suite
-with no total-count assertion cannot tell a vacuous pass from a real one.
+with no total-count assertion cannot tell a vacuous pass from a real one — and
+item 17's implementation hit exactly that: a `check_not(..., boundp(u))`
+assertion printed nothing at all instead of failing, because Maxima has no
+`boundp` and a non-boolean condition makes the `if` in `check_not` evaluate to
+neither branch.
