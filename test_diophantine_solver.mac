@@ -2752,7 +2752,9 @@ test_coset_closure_item9() := block([M0, pts, out, ok, p],
   pts : [[1, 0], [3, 2]],
 
   /* k = 1 is the identity — this is what makes the fix a no-op for every
-     primitive form and for every equation whose ladder stops at rung 1 */
+     equation whose ladder stops at rung 1.  NOT the same set as "every
+     primitive form": spec case 10 ([1,0,-7,3,-2]) is primitive with k = 2 and
+     the closure runs on it. */
   check("coset closure k=1 is the identity", %form_coset_closure(pts, M0, 1),
         pts),
 
@@ -2789,10 +2791,13 @@ test_coset_closure_item9() := block([M0, pts, out, ok, p],
  *
  * These four equations were the reproducers for item 9, the library's last
  * known silent wrong answer: %solve_hyperbolic_legendre dropped a whole
- * solution class whenever automorph_power k > 1, because the lift congruence
- * is invariant under ⟨±M0^k⟩ but not under ⟨±M0⟩, so each orbit splits into k
+ * solution class whenever automorph_power k > 1, because the lift gate is
+ * invariant under ⟨Pm⟩ — of index 2k in ⟨±M0⟩, since the gate is not
+ * −I-invariant either — but not under ⟨±M0⟩, so each orbit splits into 2k
  * cosets and %form_norm1_seeds returned whichever ones its two-period PQa scan
- * reached. %form_coset_closure now supplies the rest.
+ * reached. %form_coset_closure supplies the k POWER cosets; the signs come
+ * from %form_norm1_seeds' own negation append, which is a precondition of the
+ * fix rather than something the closure made redundant.
  *
  * THIS TEST NOW PINS CORRECT BEHAVIOUR, not a defect. It was
  * test_known_class_loss_item9 and deliberately encoded the wrong answers; the

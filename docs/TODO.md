@@ -21,10 +21,11 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > correct class counts. **Item 9 — the last one, and the worst-shaped: two
 > equations reported `infinite_p = false` when they have infinitely many
 > solutions — was fixed by the sub-orbit closure**; see that item for the
-> measurements. What remains open on this path is item 1 (the LMM extra-period
-> stub, which drops a class *if reached* and has no guard proving it is not)
-> and item 2 (perfect-square-discriminant cases that error loudly rather than
-> solve). **A green suite is now evidence about the cases the suite covers —
+> measurements. What remains open on this path is item 1 — both the LMM
+> extra-period stub, which drops a class *if reached* and has no guard proving
+> it is not, and the live path's PQa **depth** question, which item 9 held as a
+> placeholder and which moved to item 1 when item 9 resolved — and item 2
+> (perfect-square-discriminant cases that error loudly rather than solve). **A green suite is now evidence about the cases the suite covers —
 > which, per item 9's fifth reproducer, is not the same as every case.**
 
 > **Items 10–15 come from an ad-hoc test-case sweep** (originally collected in
@@ -68,7 +69,7 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > a sixth emitted parameter the analysis had missed and left one follow-up,
 > item 21(c).
 
-## 1. LMM extra-period branch is a stub (correctness for untested inputs)
+## 1. PQa depth: the LMM extra-period stub, and the live path's class-enumeration depth
 
 **Where:** `diophantine_solver.mac:955` (`/* TODO extra-period branch */`),
 inside the LMM class-representative enumeration (`diophantine_solver.mac:899`).
@@ -91,11 +92,28 @@ path (`%solve_hyperbolic_old_path`), not from `%solve_hyperbolic`'s dispatch,
 so the stub's blast radius shrank, but the branch is exactly as
 unimplemented as before.
 
+**Second question, now owned here: is a two-period PQa scan sufficient for
+CLASS ENUMERATION in the *live* Legendre path?** This is distinct from the stub
+above — the stub is dead code off `%solve_hyperbolic_old_path`, whereas
+`%form_norm1_seeds` (`%pqa_periods(…, D, 2)`) runs on every dispatched
+hyperbolic solve. Item 9's sub-orbit closure made depth 2 sufficient for
+*sub-orbit* coverage within a class, and proved `kpow` exact for that; it says
+nothing about a scan missing a whole `⟨±M0⟩`-orbit, which no closure can
+recover. Item 9 held that risk as a placeholder and is now RESOLVED, so it is
+recorded here instead — this item is the one place PQa depth is tracked.
+Evidence, not proof, so far: running the closure together with an 8-period scan
+changes no class count across all five item 9 reproducers and 280 sampled
+`kpow > 1` tuples. What is missing is either a sufficiency argument for depth 2
+or a triggering case, and the design doc's brute-force oracle is the tool for
+the second.
+
 **Fix:** implement the extra-period class emission, or add an explicit
 error/guard if a case falls into this branch so the gap is loud rather than
 silent. Full design (doc §7 step 4, two-period PQa, triggering-case
 construction, brute-force oracle):
-[`lmm-extra-period-design.md`](lmm-extra-period-design.md).
+[`lmm-extra-period-design.md`](lmm-extra-period-design.md). The live-path depth
+question above needs no code change unless a triggering case is found; it needs
+an argument or a counterexample.
 
 **The old implementation does *not* help here — it has the identical hole.**
 `~/src/diophantine-old/dio_lisp_helpers.lisp:184` reaches the same fork and
@@ -667,12 +685,40 @@ implemented per
 between seed accumulation and the lift gate, where `M0` is `%form_automorph`'s
 new fourth return value — the form's fundamental matrix automorph.
 
-The lift congruence is invariant under `⟨±M0^kpow⟩`, not `⟨±M0⟩`, so each
-orbit splits into `kpow` cosets and `%form_norm1_seeds` returned whichever ones
-its two-period PQa scan reached. The closure gives every coset a candidate. It
-is sound by construction (`M0` preserves the form value, so it only ever adds
-genuine candidates and the gate still decides) and bounded by construction
-(`kpow−1` 2×2 multiplies per seed), and it is a **no-op when `kpow = 1`**.
+The lift gate is invariant under `⟨Pm⟩`, which has index **`2·kpow`** in
+`⟨±M0⟩` — not under `⟨±M0⟩`, and not under `−I` either, since the gate keeps
+`(X+α)/sc` and `(Y+β)/sc` integral and that survives negation only when
+`sc | 2α` and `sc | 2β` (false on all five reproducers: `[-6,-6,6,2,-2,-4]` has
+`α = 12, β = 36, sc = 180`). So each orbit splits into `2·kpow` cosets, with
+transversal `±M0^j` for `j = 0 … kpow−1`, and `%form_norm1_seeds` returned
+whichever ones its two-period PQa scan reached.
+
+**Both halves of the transversal are load-bearing.** The closure's `j`-walk
+supplies the `kpow` **power** cosets; the `kpow` **sign** cosets come from
+`%form_norm1_seeds`' pre-existing negation append (its SIGN CLOSURE note),
+which every seed rung preserves because each maps seeds linearly. Deleting that
+append as "now redundant" would silently reopen this item for half the cosets —
+measured, with the closure in place and the append removed, **66 of 464** sweep
+tuples change class count, **37** of them with `kpow > 1`; `[3,3,-4,1,1,0]`
+(`kpow = 2`) falls from 3 classes to **0**, a silent `solutions = []`.
+
+The closure is sound by construction (`M0` preserves the form value, so it only
+ever adds genuine candidates and the gate still decides) and bounded by
+construction (`kpow−1` 2×2 multiplies per seed), and it is a **no-op when
+`kpow = 1`**. That is *not* a statement about primitivity: spec case 10
+(`[1,0,-7,3,-2]`, `D = 28`) is primitive with `kpow = 2`, is in the pinned
+corpus, and the closure runs on it — it changes nothing there **by
+measurement**, not by construction. The mechanism depends only on `kpow`.
+
+**`kpow` is exactly the modulus, and that is provable.** If a class had an
+accepted point `p` and `M0^j·p` (`0 < j < kpow`) were accepted too, then the
+affine map `T_j(x) = M0^j·x + (I−M0^j)·x₀` (with `x₀ = −A⁻¹(d,e)` the conic's
+centre, and `α/sc = x₀` by construction of the homogenisation) would carry an
+integral solution to an integral solution, so its shift `(I−M0^j)·x₀` — a
+difference of integral vectors — would be integral. But the ladder reached rung
+`kpow` precisely because `%form_shift` returned `false` at every rung below it.
+Contradiction. This is stronger than the 8-period measurement below, which
+speaks only to depth.
 
 **Measured.** All five reproducers fixed, including the fifth, whose recovered
 seed is `[4611818748, 1224735049]` exactly as predicted below. Over 3,360
@@ -689,7 +735,11 @@ argument above, not a proof.
 
 **Scope.** This fixes sub-orbit coverage, not class-enumeration depth. If a
 two-period scan ever misses a whole `⟨±M0⟩`-orbit the closure cannot recover
-it — that is **item 1**, still open.
+it. This item was the placeholder for that question while it was open; since it
+is now RESOLVED, the question has been written into **item 1** explicitly, as
+"the live path's class-enumeration depth" — item 1's stub itself is reachable
+only from `%solve_hyperbolic_old_path`, so without that addition no open item
+would own the *live* path's depth risk.
 
 **Tests:** `test_coset_closure_item9` (the helper in isolation) and
 `test_class_coverage_item9` — the former `test_known_class_loss_item9`, whose
@@ -792,22 +842,22 @@ greenness says nothing either way about this defect.
 ### Fix direction
 
 Deepening the PQa scan to 8 periods is a *symptom* fix with an unknown
-sufficient depth — it was not shipped. The structural fix below is what landed.
-The structural fix is to make
-the candidate set closed under the primitive form's automorph before the lift
-gate runs: for each class representative, also push `M₀^j · rep` for
+sufficient depth — it was not shipped. What landed instead is the structural
+fix: make the candidate set closed under the primitive form's automorph before
+the lift gate runs: for each class representative, also push `M₀^j · rep` for
 `j = 1 … k−1` (with `M₀` the fundamental matrix automorph and `k` the ladder
 power), so every sub-orbit of the congruence-invariant subgroup gets a candidate.
 That is `k−1` extra 2×2 multiplies per representative and bounded by
 construction, unlike a period count.
 
-**Tests added:** the four grid equations above are pinned as a characterization test,
-`test_known_class_loss_item9` (`test_diophantine_solver.mac`; later rewritten
-and renamed `test_class_coverage_item9` — see the RESOLVED note above) — it
-asserts the *current, known-wrong* class count / `infinite_p` / lost-point
-values, with a comment stating what the correct values must become once this
-item is fixed. It exists so a change to the affected code path is noticed, not
-so the defect looks fixed.
+**Tests added, at the time:** the four grid equations above were pinned as a
+characterization test, `test_known_class_loss_item9`
+(`test_diophantine_solver.mac`) — it asserted the *then-current, known-wrong*
+class count / `infinite_p` / lost-point values, with a comment stating what the
+correct values must become once the item was fixed. It existed so a change to
+the affected code path would be noticed, not so the defect looked fixed. It has
+since been rewritten and renamed `test_class_coverage_item9`, and now pins the
+corrected values — see the RESOLVED note above.
 
 Widening `test_hyperbolic_sweep`'s grid to `|a|,|c| ≤ 4` was previously
 recommended here, but that recommendation **omitted `|b|`**: two of the four
@@ -1051,10 +1101,13 @@ Three angles, in increasing order of ambition:
    work per call~~ — **this prediction was wrong and is corrected here.**
    Item 9's structural fix (`%form_coset_closure`) costs `kpow−1` 2×2 integer
    multiplies per seed and is a **no-op when `kpow = 1`**, which every one of
-   this item's hot inputs is. Measured: `x²−1621y²−900900` 12.2 s → 9.8 s,
-   `9y²+42y−425x²+5100x−15226` unchanged at 1.30 s, the 149-case 0.005 s →
-   0.006 s; the largest overhead seen anywhere is +0.006 s, on the `kpow = 13`
-   fifth reproducer. **Item 9 and this item are independent** — the warning
+   this item's hot inputs is. Measured: `9y²+42y−425x²+5100x−15226` unchanged
+   at 1.30 s, the 149-case 0.005 s → 0.006 s; the largest overhead seen
+   anywhere is +0.006 s, on the `kpow = 13` fifth reproducer.
+   (`x²−1621y²−900900` was recorded as 12.2 s → 9.8 s. That is **run-to-run
+   variance, not an effect** — the equation has `kpow = 1`, so the closure is
+   a provable no-op on it and cannot buy 2.4 s. It is kept here only as a note
+   about how the number was produced.) **Item 9 and this item are independent** — the warning
    applied to the *rejected* deeper-PQa fix, not to what landed.
 
 Deepening the PQa scan from 2 periods to 8 — item 9's rejected symptom fix —
@@ -2058,9 +2111,14 @@ single row, and it has since been **observed, not just predicted**: item 20's
 parametric lines were exactly that third shape, and the row did derive `false`
 for them until it was extended. Item 2's remaining outputs are the fourth.
 
-### (b) Four vacuous `infinite_p = false` assertions on sub-solvers
+### (b) Vacuous `infinite_p = false` assertions on sub-solvers — two of four discharged, two open
 
-`test_diophantine_solver.mac:974`, `:1707`, `:2607`, `:2616`. Each asserts
+There were four, of which **two remain**: the assertions labelled
+`"dispatcher factorization infinite_p=false"` and
+`"legendre C2 infinite_p false"` in `test_diophantine_solver.mac`. The other two
+were deleted by item 9's rewrite (see the Fix paragraph below); their former
+line numbers no longer exist, so all four are described together in the past
+tense here and identified by label rather than by line. Each asserted
 `infinite_p = false` on a result produced by calling a *sub-solver* directly
 (`%solve_hyperbolic`, `%solve_hyperbolic_legendre`) rather than the dispatcher.
 Sub-solvers no longer write the key — deriving it is `%solve_diophantine_full`'s
@@ -2068,11 +2126,12 @@ job under the new contract — so `assoc` reads an ABSENT key, gets `false`, and
 the assertion passes for the wrong reason. Each would keep passing if the
 sub-solver's behaviour inverted entirely.
 
-They were harmless at the time: each had a load-bearing sibling on the same
-result that pins the real behaviour — `method = "factorization"` at `:975`,
-`solutions = []` at `:1708`, `:2609` and `:2618` — and
-`test_known_class_loss_item9`'s header (`:2543-2552`, since renamed
-`test_class_coverage_item9`) already documented the last two as vacuous by
+They were harmless: each has (or had) a load-bearing sibling on the same result
+that pins the real behaviour — `"dispatcher factorization method"` and
+`"legendre C2 no solutions"` for the two survivors, and a `solutions = []`
+assertion apiece for the two now deleted — and
+`test_known_class_loss_item9`'s header (since rewritten as
+`test_class_coverage_item9`) already documented the deleted two as vacuous by
 name. A fifth instance of the pattern had *no* sibling
 and was fixed during the branch. The neighbouring assertions that were
 converted read `member('classes, map(lhs, res))` instead, and that is the
@@ -2080,14 +2139,16 @@ correct form: presence, not value, because `assoc` cannot distinguish an absent
 key from a stored `false`.
 
 **Fix:** delete them, or convert them the same way if end-to-end coverage was
-the intent. **Two of the four are done:** `:2607` and `:2616` sat in the block
-item 9 rewrote, both on equations that now return the live shape, so they were
-deleted and replaced by shape assertions. **Two remain open** — the assertions
+the intent. **Two of the four are done:** both sat in the block item 9 rewrote
+(the last two equations of `test_class_coverage_item9`), on equations that now
+return the live shape, so they were deleted and replaced by shape assertions.
+**Two remain open** — the assertions
 labelled `"dispatcher factorization infinite_p=false"` and
 `"legendre C2 infinite_p false"`, each already sitting under a comment
 describing this exact absent-key hazard — and this item stays open with them.
 
-While here: `:974`'s label reads `"dispatcher factorization infinite_p=false"`
+While here: the first survivor's label reads
+`"dispatcher factorization infinite_p=false"`
 but the call on the line above it is `%solve_hyperbolic(...)`, a sub-solver —
 the surrounding comment says "THROUGH the dispatcher" and is wrong too. Nothing
 depends on the label, but it is how a reader concludes the key is covered
