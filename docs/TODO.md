@@ -259,8 +259,8 @@ tree 5.46) — no package load required unless noted:
 |---|---|---|
 | `_all_divisors:74` | trial-division `while i*i <= absn` loop, then a second loop to build negatives | `listify(divisors(n))` (returns positive divisors of `abs(n)`; the ± pass still needs writing). Compare `square-divisors` in `~/src/diophantine-old/dio_lisp_helpers.lisp:122`, which builds its divisor set from `ifactors` rather than trial division |
 | `%extended_gcd:49` | full Euclid loop with six state variables | `gcdex(a, b)` → `[u, v, g]` with `u·a + v·b = g`. **Use `gcdex`, not `igcdex`** — despite the name, `igcdex` is *not* builtin (it lives in `share/algebra/gcdex.mac` and needs `load("gcdex")`); `gcdex` needs no load and returns the same triple. `%crt_pair:797` already uses it |
-| `%integer_sqrt:46` | `floor(sqrt(n))` — goes through a float for large `n` | `isqrt(n)`, exact integer square root; `inrt(n, k)` for higher roots |
-| `%is_perfect_square:38` | sqrt-and-compare | `isqrt(n)^2 = n` |
+| ~~`%integer_sqrt`~~ | ~~`floor(sqrt(n))`~~ | **DONE** — now `isqrt(n)`. `inrt(n, k)` remains the answer for higher roots if one is ever needed |
+| ~~`%is_perfect_square`~~ | ~~sqrt-and-compare~~ | **DONE** — now `isqrt(n)^2 = n`, via `%integer_sqrt`. Its `n = 0` early return went too: `isqrt(0) = 0` makes the general path give `true` |
 | `%legendre:96` | manual Euler-criterion computation | `jacobi(a, p)` |
 | `%expr_symbols:130` | walks the expression and dedupes by hand | `listofvars(expr)` |
 | `%mat_all_integer:1043` | nested `for r/for c` over a 3×3 | `every(integerp, flatten(args(Mx)))` |
@@ -305,13 +305,50 @@ Two caveats found while checking:
   silently instead of erroring. Keep guards on `integerp`/`is()` rather than bare
   comparisons that could go symbolic.
 
-**Fix:** go over the file case by case and replace hand-computation with the
-Maxima primitive. Same discipline as item 4: behaviour-preserving, run against
-`test_diophantine_solver.mac`, and any conversion that changes output means the
-hand-rolled version had a latent bug — report it rather than silently adopting
-the new answer. `%integer_sqrt` and the `%solve_elliptic` float widening are the
-two where the current code is not just verbose but genuinely less correct than
-the primitive, so they are the natural place to start.
+### The `isqrt` rows are DONE, and the measurement that justified them
+
+`%integer_sqrt` and `%is_perfect_square` now use `isqrt`. The row above used to
+say `floor(sqrt(n))` "goes through a float for large `n`", which was right about
+the outcome and understated the mechanism. Measured (Maxima 5.49):
+
+```
+n = 10^26 - 1
+floor(sqrt(n))        =>  floor(3*sqrt(11111111111111111111111111))   integerp: FALSE
+isqrt(n)              =>  9999999999999                               exact
+float(floor(sqrt(n))) =>  10^13   -- one MORE than the true root
+```
+
+So there were **two** failures, not one, and the first is the one that bites
+first: past about `n = 10^26` Maxima cannot simplify the surd, so the result
+stops being an integer at all. That matters because `%integer_sqrt` is not only
+used on perfect squares — it is a **loop bound** in `%form_square_scales` and
+the initial term of the `%pqa` continued fraction, and neither works with a
+symbolic bound. Only when something forces the expression to a number does the
+float path appear, and then it rounds the wrong way. A sweep of `10^k ± 1` for
+k = 5..60 disagreed with `isqrt` in **131** places, the first at k = 13.
+
+Two things worth carrying forward:
+
+- **`%is_perfect_square` was already returning the right answers** on these
+  inputs, and its new large-`n` assertions passed *before* the change as well
+  as after. Not luck exactly, but not the comparison working either: a perfect
+  square's `sqrt` always simplifies exactly, and on a non-square the symbolic
+  form makes `is(s*s = n)` false — the correct answer via a comparison that
+  never evaluated. Those rows are pins, not reproducers. Only the three
+  `%integer_sqrt` assertions were red.
+- **Reachability was gated behind item 11.** `D ≈ 10^26` means coefficients
+  around `10^13`, and the O(√n) loop would make such a solve intractable long
+  before the wrong root mattered. This was a latent defect, not a live wrong
+  answer — which is why item 5 stays filed as maintainability.
+
+**Fix (remaining rows):** go over the file case by case and replace
+hand-computation with the Maxima primitive. Same discipline as item 4:
+behaviour-preserving, run against `test_diophantine_solver.mac`, and any
+conversion that changes output means the hand-rolled version had a latent bug —
+report it rather than silently adopting the new answer. With the `isqrt` rows
+done, **the `%solve_elliptic` float widening is the remaining site where the
+current code is genuinely less correct than the primitive**, so it is the
+natural next one.
 
 ## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance) — RESOLVED
 

@@ -60,6 +60,42 @@ test_utilities() := block([sol],
   check("integer_sqrt(49)", %integer_sqrt(49), 7),
   check("integer_sqrt(100)", %integer_sqrt(100), 10),
 
+  /* --- Large n: exact integer arithmetic, never a float round (item 5) ---
+   * `floor(sqrt(n))` breaks in two ways once n is past about 10^26, because
+   * Maxima cannot simplify the surd and leaves the expression symbolic:
+   * it stops being an INTEGER at all (integerp false, and %integer_sqrt
+   * feeds a loop bound at %form_square_scales and the PQa initial term),
+   * and forcing it numerically then rounds the wrong way — measured
+   * float(floor(sqrt(10^26-1))) = 10^13, one MORE than the true 9999999999999.
+   * isqrt is exact integer arithmetic and has neither problem. */
+  block([n, s],
+    n : 10^26 - 1,
+    s : %integer_sqrt(n),
+    check_bool("integer_sqrt(10^26-1) is an integer", integerp(s)),
+    check("integer_sqrt(10^26-1) is exact", s, 9999999999999),
+    check_bool("integer_sqrt(10^26-1) does not round up", is(s^2 <= n))),
+
+  /* The defining property, swept over the range where the float path fails:
+     s^2 <= n < (s+1)^2.  A shape assertion on one value cannot tell an exact
+     root from one that is off by one in the lucky direction. */
+  block([ok, k, r, n, s],
+    ok : true,
+    for k : 5 thru 40 do (
+      r : 10^k,
+      for n in [r^2 - 1, r^2, r^2 + 1, (r+1)^2 - 1] do (
+        s : %integer_sqrt(n),
+        if not (integerp(s) and s^2 <= n and (s+1)^2 > n) then ok : false)),
+    check_bool("integer_sqrt: s^2 <= n < (s+1)^2 for n up to 10^80", ok)),
+
+  check("is_perfect_square(10^26)", %is_perfect_square(10^26), true),
+  check("is_perfect_square(10^26-1)", %is_perfect_square(10^26 - 1), false),
+  check("is_perfect_square(10^26+1)", %is_perfect_square(10^26 + 1), false),
+  /* a large square with no round decimal structure to help the simplifier */
+  check("is_perfect_square(12345678901234567^2)",
+        %is_perfect_square(12345678901234567^2), true),
+  check("is_perfect_square(12345678901234567^2 - 1)",
+        %is_perfect_square(12345678901234567^2 - 1), false),
+
   check("extended_gcd(35,15)", %extended_gcd(35,15), [5,1,-2]),
   check("extended_gcd(6,9)", %extended_gcd(6,9), [3,-1,1]),
   check("extended_gcd(12,0)", %extended_gcd(12,0), [12,1,0]),

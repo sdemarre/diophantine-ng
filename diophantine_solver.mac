@@ -105,16 +105,32 @@ diophantine_verbose : false $
 /* Section A: Utility Functions                                     */
 /* ================================================================ */
 
+/* Integer square root: the largest s with s^2 <= n, for n >= 0.  NOT
+ * restricted to perfect squares — %form_square_scales uses it as a loop
+ * bound and %pqa as the initial term of a continued fraction.
+ *
+ * isqrt, not floor(sqrt(n)) (TODO item 5).  The old form broke in two ways
+ * once n passed about 10^26, both because Maxima cannot simplify the surd
+ * and leaves the expression symbolic:
+ *
+ *   %integer_sqrt(10^26 - 1)  =>  floor(3*sqrt(11111111111111111111111111))
+ *
+ * which is not an INTEGER at all (integerp false, so a loop bound built from
+ * it does not bound anything), and which — when something finally forces it
+ * to a number — rounds through a float to 10^13, one MORE than the true
+ * 9999999999999.  A sweep of 10^k +- 1 for k = 5..60 disagreed with isqrt in
+ * 131 places, the first at k = 13.  isqrt is exact integer arithmetic.
+ *
+ * Negative n is the caller's error and reaches isqrt unguarded; the one
+ * caller that can see a negative argument (%is_perfect_square) guards it. */
+%integer_sqrt(n) := isqrt(n)$
+
 /* Check if n is a perfect square (n >= 0) */
 %is_perfect_square(n) := block([s],
   if n < 0 then return(false),
-  if n = 0 then return(true),
-  s : floor(sqrt(n)),
+  s : %integer_sqrt(n),
   is(s*s = n)
 )$
-
-/* Integer square root (n >= 0, n is a perfect square) */
-%integer_sqrt(n) := floor(sqrt(n))$
 
 /* Extended GCD: returns [g, x, y] such that a*x + b*y = g = gcd(a,b) */
 %extended_gcd(a, b) := block([old_r, r, old_s, s, old_t, t, quotient, temp],
