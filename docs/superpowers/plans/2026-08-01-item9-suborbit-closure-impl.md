@@ -921,15 +921,15 @@ This came out of Task 4's review and was explicitly ruled a *file it, don't fix 
 ```markdown
 ## 22. `length(assoc(key, res))` kills the whole suite instead of failing one assertion
 
-**Status: open. Test-harness robustness, 17 sites in
+**Status: open. Test-harness robustness, 18 sites in
 `test_diophantine_solver.mac`. Filed during the item 9 work; deliberately not
-fixed there, because fixing 5 of 17 sites leaves the same trap everywhere else
+fixed there, because fixing 5 of 18 sites leaves the same trap everywhere else
 while making the suite look repaired.**
 
-**Where:** every `length(assoc(<key>, <res>))` read in the suite — 12
-pre-existing (`:717`, `:1574`, `:1751`, `:1760`, `:1769`, `:1779`, `:1781`,
-`:1940`, `:1947`, `:1951`, `:2228`, `:2255`, `:2263`) plus 5 added by the item
-9 work (`:2831`, `:2846`, `:2864`, `:2878`, `:2905`).
+**Where:** every `length(assoc(<key>, <res>))` read in the suite — 18 lines
+carrying 19 reads, since `:2228` has two. Thirteen pre-existing, five added by
+the item 9 work. Verify with `grep -n "length(assoc(" test_diophantine_solver.mac`
+rather than trusting the numbers, which drift.
 
 **Issue.** `assoc` returns `false` for an absent key, and `length(false)` is a
 hard Maxima error, not a value. So an assertion that *should* report "expected
