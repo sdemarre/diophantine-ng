@@ -2807,7 +2807,8 @@ test_coset_closure_item9() := block([M0, pts, out, ok, p],
  * assertions that used to sit on the last two equations are deleted here, not
  * converted: both equations now return the live shape, so the shape assertions
  * are their correct replacement. That discharges two of TODO item 21(b)'s
- * four; :974 and :1707 remain.)
+ * four; the "dispatcher factorization infinite_p=false" and "legendre C2
+ * infinite_p false" assertions remain.)
  *
  * The last two equations are the ones that mattered most: each has the
  * solution [0,0] and was reported INSOLUBLE — `solutions = []`, from which
