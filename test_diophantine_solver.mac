@@ -193,6 +193,34 @@ test_linear_solver() := block([result, coeffs, sol],
       5*sol[1]*sol[2] + 3*sol[1] + 7*sol[2] + 1, 0)
   ),
 
+  /* --- TODO item 10: M = d*e - b*f = 0 is a union of LINES, not points. --- */
+
+  /* 3xy + 4x + 9y + 12: M = 4*9 - 3*12 = 0.  mod(e,b) = mod(9,3) = 0 gives
+     the line x = -e/b = -3; mod(d,b) = mod(4,3) = 1 gives no second line. */
+  check("item 10: 3xy+4x+9y+12 is one line",
+        _solve_xy_only([0, 3, 0, 4, 9, 12], [x, y]),
+        [[fixed_v1, -3]]),
+
+  /* 7xy + 7x + 12y + 12: M = 7*12 - 7*12 = 0.  mod(e,b) = mod(12,7) = 5 gives
+     nothing; mod(d,b) = mod(7,7) = 0 gives the line y = -d/b = -1. */
+  check("item 10: 7xy+7x+12y+12 is one line",
+        _solve_xy_only([0, 7, 0, 7, 12, 12], [x, y]),
+        [[fixed_v2, -1]]),
+
+  /* xy + x + y + 1 = (x+1)(y+1): M = 1 - 1 = 0 and BOTH guards pass, so both
+     lines are emitted.  This is the only one of the three that exercises the
+     two-line case. */
+  check("item 10: xy+x+y+1 is two lines",
+        _solve_xy_only([0, 1, 0, 1, 1, 1], [x, y]),
+        [[fixed_v1, -1], [fixed_v2, -1]]),
+
+  /* 4xy + 2x + 2y + 1: M = 4 - 4 = 0 but neither guard passes
+     (mod(2,4) = 2), so the lines x = -1/2, y = -1/2 carry no lattice points.
+     M = 0 with an EMPTY result is a real, soluble-looking-but-insoluble case. */
+  check("item 10: 4xy+2x+2y+1 has no integer line",
+        _solve_xy_only([0, 4, 0, 2, 2, 1], [x, y]),
+        []),
+
   print("")
 )$
 test_pell_fundamental() := block([sol, u, v, D],
@@ -847,7 +875,12 @@ test_hyperbolic_solver() := block([r],
   /* case 1: classic Pell x²−2y²=1 */
   block([res, cls, sd, mat, sh, nx, ny],
     res : %solve_hyperbolic(x^2 - 2*y^2 - 1, [1, 0, -2, 0, 0, -1], [x, y]),
-    check("case1 infinite", assoc(infinite_p, res), true),
+    /* SHAPE, NOT infinite_p: sub-solvers no longer emit the key (file-header
+       HOUSE RULE — it is derived once, in %solve_diophantine_full). "Has a
+       live orbit" is "carries 'classes"; assert presence, since assoc reads
+       an absent key as false. */
+    check_bool("case1 infinite (carries classes)",
+               member('classes, map(lhs, res))),
     cls : assoc(classes, res),
     sd : assoc(seed, cls[1]),
     check("case1 seed valid", sd[1]^2 - 2*sd[2]^2, 1),
@@ -910,11 +943,16 @@ test_hyperbolic_solver() := block([r],
     check("case8 all seeds valid", allok, true)
   ),
 
-  /* C2: an equation with no integer solutions must NOT claim infinitude */
+  /* C2: an equation with no integer solutions must NOT claim infinitude.
+     SHAPE, NOT infinite_p: sub-solvers no longer emit the key (file-header
+     HOUSE RULE), so `assoc(infinite_p, res)` would read an ABSENT key, get
+     false, and pass identically if %solve_hyperbolic returned []. Claiming
+     infinitude is emitting 'classes, so that is what this asserts. */
   block([res],
     res : %solve_hyperbolic(3*x^2 + 5*x*y - 7*y^2 + 2*x - 3*y - 11,
                             [3, 5, -7, 2, -3, -11], [x, y]),
-    check("C2 no-solution infinite_p=false", assoc(infinite_p, res), false)
+    check_not("C2 no-solution carries no classes",
+              member('classes, map(lhs, res)))
   ),
 
   /* structure: method label and automorph shape (replaces fundamental_unit) */
@@ -1610,7 +1648,15 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* case 1: x²−2y²−1 */
   res : %solve_hyperbolic_legendre([1, 0, -2, 0, 0, -1], [x, y]),
-  check("legendre case1 infinite", assoc(infinite_p, res), true),
+  /* SHAPE, NOT infinite_p — the same reason %points_in_box's header gives.
+     infinite_p is now DERIVED by %solve_diophantine_full and no sub-solver
+     emits it (file-header HOUSE RULE), so `assoc(infinite_p, res)` would read
+     an absent key and get false. The property this line ever meant is "the
+     answer has a live orbit", which is exactly "it carries 'classes" — and
+     that is the test %answer_infinite_p's hyperbolic row makes. Presence, not
+     value: assoc cannot distinguish an absent key from a stored false. */
+  check_bool("legendre case1 infinite (carries classes)",
+             member('classes, map(lhs, res))),
   check("legendre case1 method", assoc(method, res), "legendre_congruence"),
   check("legendre case1 automorph", assoc(automorph, res), [3, 2]),
   check("legendre case1 automorph_power", assoc(automorph_power, res), 1),
@@ -1942,16 +1988,44 @@ test_legendre_non_primitive() := block(
  * steps for any sane box. Without a cap a pathological matrix would build
  * integers with astronomically many digits before anyone noticed.
  *
- * EARLY EXIT: exactly one — the top-level `return([])` when the result does
- * not claim an infinite solution set. It fires before any loop starts, so
- * there is no loop above it to escape and the loop-only-exit rule does not
- * apply. The `for cc in cls do (...)` outer loop and the two inner
- * `for i : 1 thru 100 unless (...)` loops all run to their own natural
- * stopping condition (list exhaustion, or both coordinates leaving the box);
- * none of them contains a `return` or `go`. */
-%points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls],
+ * SHAPE, NOT infinite_p (TODO item 14). Before item 14 every hyperbolic
+ * result with real points carried 'classes and infinite_p = true, even a
+ * one-point orbit; branching on infinite_p was a safe proxy for "has an
+ * expandable orbit". Item 14 broke that proxy: a degenerate orbit now
+ * reports the finite shape (a 'solutions key, no 'classes key) instead.
+ * The infinite_p-contract plan's Task 5 goes further and makes infinite_p a
+ * DERIVED value %solve_diophantine_full appends after the fact, so keying
+ * this helper on infinite_p's value would recouple the test suite to the
+ * very thing that plan is about to move. Branch on which key the result
+ * carries instead: an infinite result has 'classes, a finite one has
+ * 'solutions. That is also exactly the test Task 5's %answer_infinite_p
+ * makes for its hyperbolic row, so the helper and the library agree by
+ * construction rather than by coincidence.
+ *
+ * The 'classes/'solutions reads just below are QUOTED, matching the house
+ * rule (quote both construction and read): %solve_hyperbolic_legendre
+ * constructs both keys quoted ('classes = classes_out, 'solutions = reps).
+ * The bare reads further down in this same function — classes,
+ * recurrence_matrix, shift, seed — are a separate, PRE-EXISTING gap
+ * (construction quoted, read bare) that the infinite_p-contract plan's
+ * Global Constraints put out of scope for this task; a TODO item covering
+ * it is filed separately. Do not sweep them here.
+ *
+ * EARLY EXIT: exactly one — the top-level `return(sort(out))` in the
+ * finite-shape branch just below, replacing the old `return([])`. It fires
+ * before any loop starts, so there is no loop above it to escape and the
+ * loop-only-exit rule (TODO item 5) does not apply. The `for cc in cls do
+ * (...)` outer loop and the two inner `for i : 1 thru 100 unless (...)`
+ * loops all run to their own natural stopping condition (list exhaustion,
+ * or both coordinates leaving the box); none of them contains a `return`
+ * or `go`. */
+%points_in_box(res, box) := block([out, cc, Pm, sh, inv, Pmi, shi, cur, i, cls, p],
   out : [],
-  if assoc(infinite_p, res) # true then return([]),
+  if not member('classes, map(lhs, res)) then (
+    for p in assoc('solutions, res) do
+      if abs(p[1]) <= box and abs(p[2]) <= box and not member(p, out) then
+        out : endcons(p, out),
+    return(sort(out))),
   cls : assoc(classes, res),
   for cc in cls do (
     Pm : assoc(recurrence_matrix, cc),
@@ -2159,6 +2233,236 @@ test_hyperbolic_differential() := block(
  * bare counters read only after the loops finish, never in a loop condition,
  * so they correctly stop nothing. The per-equation `errcatch` is not an early
  * exit either — it converts an error into [] and execution continues. */
+
+/* ========== %orbit_degenerate_p (TODO item 14) ========== */
+test_orbit_degenerate() := block([Pm],
+  print("--- %orbit_degenerate_p (item 14) ---"),
+
+  /* A genuine automorph matrix of x^2 - 2y^2: [[3,4],[2,3]], det 1, trace 6. */
+  Pm : [[3,4],[2,3]],
+
+  /* Homogeneous case: the origin is the only fixed point of v -> Pm.v. */
+  check_bool("degenerate: [0,0] under Pm, zero shift",
+             %orbit_degenerate_p([0,0], Pm, [0,0])),
+
+  /* Any other seed moves, so its class is a genuine infinite orbit. */
+  check_not("live: [1,0] under Pm, zero shift",
+            %orbit_degenerate_p([1,0], Pm, [0,0])),
+  check_not("live: [3,2] under Pm, zero shift",
+            %orbit_degenerate_p([3,2], Pm, [0,0])),
+
+  /* Affine case: [1,1] is fixed by v -> Pm.v + [-6,-4]
+     (3*1+4*1-6 = 1, 2*1+3*1-4 = 1). */
+  check_bool("degenerate: [1,1] under Pm, shift [-6,-4]",
+             %orbit_degenerate_p([1,1], Pm, [-6,-4])),
+
+  /* Same shift, a seed that is NOT the fixed point. */
+  check_not("live: [2,1] under Pm, shift [-6,-4]",
+            %orbit_degenerate_p([2,1], Pm, [-6,-4])),
+
+  /* Only one coordinate matching is not enough:
+     [0,1] -> [3*0+4*1-4, 2*0+3*1-3] = [0, 0]; x matches, y does not. */
+  check_not("live: [0,1] under Pm, shift [-4,-3] (x matches, y does not)",
+            %orbit_degenerate_p([0,1], Pm, [-4,-3])),
+
+  print("")
+)$
+
+/* ========== TODO item 14: a one-point set is not infinite ========== */
+test_degenerate_orbit_item14() := block([r, clean],
+  print("--- item 14: degenerate orbit reported finite ---"),
+
+  /* x^2 - 1621 y^2 = 0.  1621 is a non-square, so x = +-y*sqrt(1621) forces
+     y = 0: the solution set is the single point (0,0).  Before this fix the
+     solver reported infinite_p = true and a 78-digit recurrence matrix
+     describing an orbit with one element. */
+  r : solve_diophantine(x^2 - 1621*y^2, true),
+
+  check("item 14: type", assoc('type, r), "hyperbolic"),
+  check("item 14: soluble", assoc('soluble, r), true),
+  check("item 14: infinite_p is false", assoc('infinite_p, r), false),
+  check("item 14: solution_count", assoc('solution_count, r), 1),
+  check("item 14: the one solution", assoc('solutions, r), [[0,0]]),
+
+  /* The load-bearing assertion.  infinite_p alone would pass on a result that
+     still carried the noise matrix, so pin that the recurrence is GONE. */
+  clean : solve_diophantine(x^2 - 1621*y^2),
+  check("item 14: clean output is the single point", clean, [[x = 0, y = 0]]),
+  check_not("item 14: clean output has no recurrence key",
+            assoc('recurrence, clean) # false),
+  check_not("item 14: detailed result has no classes key",
+            assoc('classes, assoc('solution_data, r)) # false),
+
+  print("")
+)$
+
+/* ========== TODO item 10: xy-only lines reach the public API ========== */
+test_xy_lines_item10() := block([r, s, ok, fam, pair],
+  print("--- item 10: xy-only M=0 lines ---"),
+
+  /* --- one line, fixed x --- */
+  r : solve_diophantine(3*x*y + 4*x + 9*y + 12, true),
+  check("item 10: 3xy+... type", assoc('type, r), "xy-only"),
+  check("item 10: 3xy+... infinite_p", assoc('infinite_p, r), true),
+  check_not("item 10: 3xy+... carries no solutions key",
+            assoc('solutions, r) # false),
+  s : solve_diophantine(3*x*y + 4*x + 9*y + 12),
+  check("item 10: 3xy+... one family", length(s), 1),
+  check_bool("item 10: 3xy+... x is pinned to -3",
+             length(s) = 1 and rhs(first(first(s))) = -3),
+
+  /* --- one line, fixed y --- */
+  s : solve_diophantine(7*x*y + 7*x + 12*y + 12),
+  check("item 10: 7xy+... one family", length(s), 1),
+  check_bool("item 10: 7xy+... y is pinned to -1",
+             length(s) = 1 and rhs(second(first(s))) = -1),
+
+  /* --- two lines --- */
+  s : solve_diophantine(x*y + x + y + 1),
+  check("item 10: xy+x+y+1 two families", length(s), 2),
+
+  /* THE load-bearing check: a shape assertion cannot tell a correct family
+     from a plausible wrong one, so substitute t = -3..3 into every emitted
+     family and demand ITS OWN equation vanish.  The free parameter is
+     whatever %free_param chose, so read it off the emitted expression
+     rather than assuming it is `t`.  Each family is checked only against
+     the equation it was produced from -- not "any of the three" -- so a
+     family wrongly borrowed from a different equation cannot slip past by
+     accidentally satisfying that other equation instead. */
+  ok : true,
+  for pair in [[3*x*y + 4*x + 9*y + 12, solve_diophantine(3*x*y + 4*x + 9*y + 12)],
+               [7*x*y + 7*x + 12*y + 12, solve_diophantine(7*x*y + 7*x + 12*y + 12)],
+               [x*y + x + y + 1, solve_diophantine(x*y + x + y + 1)]] do
+    for fam in pair[2] do
+      block([params, pv, k, xv, yv],
+        /* the family is [x = ex, y = ey]; its one free symbol is the parameter */
+        params : listofvars([rhs(first(fam)), rhs(second(fam))]),
+        pv : if params = [] then 't else first(params),
+        for k : -3 thru 3 do (
+          xv : subst(pv = k, rhs(first(fam))),
+          yv : subst(pv = k, rhs(second(fam))),
+          if not (ratsimp(subst([x = xv, y = yv], pair[1])) = 0) then ok : false
+        )
+      ),
+  check_bool("item 10: every emitted family satisfies its own equation at t=-3..3",
+             ok),
+
+  /* M # 0 is untouched: xy - 6 stays a finite 8-point enumeration. */
+  r : solve_diophantine(x*y - 6, true),
+  check("item 10: xy-6 still finite", assoc('infinite_p, r), false),
+  check("item 10: xy-6 still 8 points", assoc('solution_count, r), 8),
+  check_not("item 10: xy-6 carries no solution_form",
+            assoc('solution_form, r) # false),
+
+  print("")
+)$
+
+/* ========== The infinite_p contract (design section 1) ========== */
+test_infinite_p_contract() := block([r],
+  print("--- infinite_p contract ---"),
+
+  /* One assertion per row of the design's case table, so a future branch that
+     disagrees with the table fails HERE rather than in a caller's session. */
+
+  /* elliptic: D < 0 bounds the conic to a compact region.  Finitely many
+     lattice points is a theorem, not a count — so a solve that found 12
+     points and one that found none both report false for the SAME reason. */
+  check("contract: elliptic x^2+y^2-25",
+        assoc('infinite_p, solve_diophantine(x^2 + y^2 - 25, true)), false),
+  check("contract: elliptic insoluble x^2+y^2+1",
+        assoc('infinite_p, solve_diophantine(x^2 + y^2 + 1, true)), false),
+
+  /* linear: a soluble two-variable linear equation is a full lattice line.
+     The row is "true iff SOLUBLE", not "true" — the removed literal was an
+     unconditional 'infinite_p = true, so 2x+4y-1 (gcd(2,4) does not divide 1)
+     used to report infinitely many solutions for an equation with none. */
+  check("contract: linear 3x+5y-1",
+        assoc('infinite_p, solve_diophantine(3*x + 5*y - 1, true)), true),
+  check("contract: linear insoluble 2x+4y-1",
+        assoc('infinite_p, solve_diophantine(2*x + 4*y - 1, true)), false),
+
+  /* parabolic: branches are polynomial families in t. */
+  check("contract: parabolic x^2+2xy+y^2+x-y-2",
+        assoc('infinite_p,
+              solve_diophantine(x^2 + 2*x*y + y^2 + x - y - 2, true)), true),
+
+  /* The parabolic row is "true iff SOLUBLE", and its insoluble half is hard to
+     reach on purpose.  Every easy insoluble parabolic — (x+y)^2-2, (x+y)^2-3 —
+     is intercepted by the local-solubility test in %solve_diophantine_full and
+     returns method = "local_obstruction", so it exercises the predicate's
+     `soluble_p = false` FIRST clause and never reaches the parabolic row at
+     all.  The answer is right either way, which is why this went unnoticed.
+
+     (x+y)^2 - 3045 does reach it.  3045 is not a perfect square (55^2 = 3025,
+     56^2 = 3136), so u = x+y has no integer value with u^2 = 3045; but 3045 is
+     a quadratic residue mod every prime in test_solubility's list
+     (2,3,5,...,31), so no local obstruction is found and %solve_parabolic is
+     called and returns [] branches.  That is the only way the parabolic row's
+     own false is derived end-to-end.
+
+     Both facts in ONE assertion deliberately: pinning infinite_p alone would
+     still pass if a future change routed this back through the
+     local-obstruction short-circuit, which is exactly the coverage hole this
+     row exists to close.  Sibling reproducers, same construction:
+     (x+y)^2-3094, (x+y)^2-3705, (x+y)^2+341, (x+y)^2+1364, (x+y)^2+2261. */
+  r : solve_diophantine((x + y)^2 - 3045, true),
+  check("contract: parabolic insoluble (x+y)^2-3045 reaches the parabolic row",
+        [assoc('method, r), assoc('infinite_p, r)],
+        ["parabolic_branches", false]),
+
+  /* xy-only splits on M = d*e - b*f, and the split is INVISIBLE to a solution
+     count: xy-6 has 8 solutions and is finite, xy+x+y+1 has infinitely many. */
+  check("contract: xy-only M#0 xy-6",
+        assoc('infinite_p, solve_diophantine(x*y - 6, true)), false),
+  check("contract: xy-only M=0 xy+x+y+1",
+        assoc('infinite_p, solve_diophantine(x*y + x + y + 1, true)), true),
+
+  /* hyperbolic splits on which path ran, and this split is invisible to a
+     solution count too: x^2-y^2-15 is hyperbolic with EIGHT finite solutions,
+     so "hyperbolic is infinite unless it has 0 or 1 solutions" is wrong. */
+  check("contract: hyperbolic factored x^2-y^2-15",
+        assoc('infinite_p, solve_diophantine(x^2 - y^2 - 15, true)), false),
+  check("contract: hyperbolic legendre x^2-2y^2-1",
+        assoc('infinite_p, solve_diophantine(x^2 - 2*y^2 - 1, true)), true),
+  check("contract: hyperbolic degenerate x^2-1621y^2",
+        assoc('infinite_p, solve_diophantine(x^2 - 1621*y^2, true)), false),
+
+  /* The local-obstruction early return used to emit NO infinite_p key at all.
+     assoc gives false for an absent key, indistinguishable from a stored
+     false, so the right answer agreed with the accident and nothing broke.
+     Assert PRESENCE, not the value — asserting the value passes today for the
+     wrong reason.  Both equations verified to take that path. */
+  r : solve_diophantine(x^2 - 3*y^2 - 2, true),
+  check("contract: x^2-3y^2-2 takes the obstruction path",
+        assoc('method, r), "local_obstruction"),
+  check_bool("contract: x^2-3y^2-2 CARRIES the infinite_p key",
+             member('infinite_p, map(lhs, r))),
+  check("contract: x^2-3y^2-2 infinite_p value", assoc('infinite_p, r), false),
+
+  r : solve_diophantine(3*x^2 + y^2 - 2, true),
+  check("contract: 3x^2+y^2-2 takes the obstruction path",
+        assoc('method, r), "local_obstruction"),
+  check_bool("contract: 3x^2+y^2-2 CARRIES the infinite_p key",
+             member('infinite_p, map(lhs, r))),
+
+  /* %all_branches_constant, unit-tested directly: the parabolic row's
+     exception has never been observed on real input (design section 5), so it
+     would otherwise be untested. */
+  check_not("contract: real parabolic branches are not constant",
+            %all_branches_constant([[param, [-2,1,1], [2,1,-1]],
+                                    [param, [-2,-1,1], [2,3,0]]])),
+  check_not("contract: a linear-in-t branch is not constant",
+            %all_branches_constant([[param, [0,-1,0], [0,-1,-1]]])),
+  check_bool("contract: an all-constant branch list is constant",
+             %all_branches_constant([[param, [0,0,5], [0,0,7]]])),
+  check_not("contract: the `all` branch is never constant",
+            %all_branches_constant([[all]])),
+  check_not("contract: an empty branch list is not constant",
+            %all_branches_constant([])),
+
+  print("")
+)$
+
 test_hyperbolic_sweep() := block(
   [box, tris, t0, neq, bad_err, bad_miss, bad_bogus, npts, aa, bb, cc0, tr],
   print("--- Hyperbolic differential sweep ---"),
@@ -2224,24 +2528,40 @@ test_hyperbolic_sweep() := block(
  *                       %brute_points points: [-19,12], [0,1], [16,26].
  *   [-4,4,4,1,-2,-3]   emits 1 class (automorph_power=6) and loses 2 of 4:
  *                       [-51,83], [1,1].
- *   [-3,-6,6,1,1,0]    reports infinite_p = false (0 classes) and loses the
- *                       single brute-force point [0,0].
- *   [3,6,-6,1,1,0]     same: infinite_p = false, loses [0,0].
+ *   [-3,-6,6,1,1,0]    emits NO class at all — the finite shape, `solutions
+ *                       = []` — and so loses the single brute-force point
+ *                       [0,0].
+ *   [3,6,-6,1,1,0]     same: no class, empty solutions, loses [0,0].
  *
  * The last two are the WORST SHAPE this defect can take: a soluble equation
  * (it has at least the solution [0,0]) reported as INSOLUBLE. That is why
- * their assertions check `infinite_p = false` and `solutions = []` rather
- * than a class count — there is no `classes` key in the result at all when
- * infinite_p is false (see %solve_hyperbolic_legendre's early return).
+ * their assertions check the emitted SHAPE — `solutions = []` and no
+ * `classes` key — rather than a class count: %solve_hyperbolic_legendre's
+ * early return emits `solutions` and omits `classes` entirely, so there is
+ * no count to compare.
+ *
+ * SHAPE, NOT infinite_p, throughout. infinite_p is derived once by
+ * %solve_diophantine_full and no sub-solver emits it (file-header HOUSE
+ * RULE), so a result from %solve_hyperbolic_legendre never carries the key.
+ * Which shape it returned is the observable: a live orbit carries 'classes,
+ * a finite answer carries 'solutions. (The two `assoc(infinite_p, r) = false`
+ * assertions on the last two equations survive only because assoc reads an
+ * absent key as false; they are vacuous and logged as a deferred minor. The
+ * `solutions = []` assertion beside each is the load-bearing one.)
  *
  * WHEN TODO ITEM 9 IS FIXED, UPDATE THESE ASSERTIONS to encode the corrected
- * behaviour instead of deleting the test:
+ * behaviour instead of deleting the test. State every expectation as a shape
+ * — the house rule forbids making the solver write infinite_p itself, so
+ * "should report infinite_p = true" is not an instruction anyone may follow:
  *   - [-6,-6,6,2,-2,-4] should emit 2 classes and lose none of the 6 points.
  *   - [-4,4,4,1,-2,-3]  should emit 2 classes and lose none of the 4 points.
- *   - [-3,-6,6,1,1,0]   should report infinite_p = true with at least one
- *                       class whose expansion covers [0,0].
- *   - [3,6,-6,1,1,0]    should likewise report infinite_p = true covering
- *                       [0,0].
+ *   - [-3,-6,6,1,1,0]   should emit the LIVE shape instead of the finite one
+ *                       — a 'classes key with at least one class whose
+ *                       expansion covers [0,0], and no 'solutions key.
+ *                       %answer_infinite_p's hyperbolic row then derives
+ *                       infinite_p = true from that shape, with no change to
+ *                       the solver or to this file needed for the key itself.
+ *   - [3,6,-6,1,1,0]    should likewise emit 'classes covering [0,0].
  *
  * EARLY EXIT: none. The four cases are four independent `block(...)` forms
  * run in sequence with no shared loop; there is no `return`, `go`, or
@@ -2252,8 +2572,12 @@ test_known_class_loss_item9() := block([box],
 
   block([r],
     r : %solve_hyperbolic_legendre([-6,-6,6,2,-2,-4], [x, y]),
-    check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: infinite_p (correct value)",
-          assoc(infinite_p, r), true),
+    /* SHAPE, NOT infinite_p: %solve_hyperbolic_legendre no longer emits the
+       key (file-header HOUSE RULE). What this line pins is that the defect is
+       a LOST CLASS, not a lost answer — the solver still returns a live orbit,
+       just one class short. That is "carries 'classes". */
+    check_bool("KNOWN DEFECT [-6,-6,6,2,-2,-4]: carries classes (correct shape)",
+               member('classes, map(lhs, r))),
     check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: automorph_power",
           assoc(automorph_power, r), 4),
     check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: classes (should be 2 when fixed)",
@@ -2265,8 +2589,9 @@ test_known_class_loss_item9() := block([box],
 
   block([r],
     r : %solve_hyperbolic_legendre([-4,4,4,1,-2,-3], [x, y]),
-    check("KNOWN DEFECT [-4,4,4,1,-2,-3]: infinite_p (correct value)",
-          assoc(infinite_p, r), true),
+    /* SHAPE, NOT infinite_p — see the note on the equation above. */
+    check_bool("KNOWN DEFECT [-4,4,4,1,-2,-3]: carries classes (correct shape)",
+               member('classes, map(lhs, r))),
     check("KNOWN DEFECT [-4,4,4,1,-2,-3]: automorph_power",
           assoc(automorph_power, r), 6),
     check("KNOWN DEFECT [-4,4,4,1,-2,-3]: classes (should be 2 when fixed)",
@@ -2451,6 +2776,10 @@ run_all_tests() := block([],
   test_instantiate_backward(),
   test_anchor_case(),
   test_hyperbolic_differential(),
+  test_orbit_degenerate(),
+  test_degenerate_orbit_item14(),
+  test_xy_lines_item10(),
+  test_infinite_p_contract(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),
