@@ -2398,6 +2398,142 @@ test_xy_lines_item10() := block([r, s, ok, fam, pair],
   print("")
 )$
 
+/* ========== item 20: homogeneous perfect-square hyperbolic ========== */
+/* a*x^2+b*xy+c*y^2 = 0 with Δ = b^2-4ac a POSITIVE PERFECT SQUARE is a union
+   of two distinct lines through the origin, not a divisor problem: the
+   identity %hyperbolic_factored enumerates is
+   (2a·x+(b−k)y)(2a·x+(b+k)y) = 4a·n with n = −f, and n = 0 made that
+   `enumerate the divisors of 0`, which is [].  Every row below returned []
+   with soluble = false — an assertion of insolubility about an equation the
+   ORIGIN satisfies.
+
+   Each equation is checked both ways round, because a shape assertion alone
+   cannot tell a correct family from a plausible wrong one:
+     SOUND    — every emitted family satisfies ITS OWN equation at t = -4..4;
+     COMPLETE — every lattice point of that equation in a box is emitted by
+                some family at some t.  This is the half that fails if only
+                one of the two lines is emitted, which no soundness check
+                can see. */
+test_hyperbolic_lines_item20() := block(
+  [eqs, eq, r, s, box, ok_sound, ok_complete, emitted, brute, fam, br,
+   params, pv, k, xv, yv, xi, yi, tags],
+  print("--- item 20: homogeneous perfect-square hyperbolic lines ---"),
+
+  /* The last two are the c = 0 pair, where one of the two factors 2a·x+(b∓k)y
+     loses its y term and the line is the axis x = 0: b > 0 kills b−k, b < 0
+     kills b+k, so both signs are covered. */
+  eqs : [x^2 - y^2, x^2 - 4*y^2, 2*x^2 + 3*x*y + y^2, x^2 - 9*y^2,
+         3*x^2 - 3*y^2, 6*x^2 + 5*x*y + y^2, 4*x^2 - y^2,
+         x^2 + x*y, 5*x^2 - 5*x*y],
+  box : 6,
+
+  for eq in eqs do (
+    r : solve_diophantine(eq, true),
+    check(sconcat("item 20: ", string(eq), " type"),
+          assoc('type, r), "hyperbolic"),
+    /* the origin is on every homogeneous equation, so soluble = false was
+       never merely a missing family */
+    check(sconcat("item 20: ", string(eq), " soluble"),
+          assoc('soluble, r), true),
+    check(sconcat("item 20: ", string(eq), " infinite_p"),
+          assoc('infinite_p, r), true),
+    check_bool(sconcat("item 20: ", string(eq), " carries solution_form"),
+               member('solution_form, map(lhs, r))),
+    check_not(sconcat("item 20: ", string(eq), " carries no solutions key"),
+              member('solutions, map(lhs, r))),
+
+    s : solve_diophantine(eq),
+    /* k = sqrt(Δ) > 0, so the two lines are always distinct: never one
+       branch, never three */
+    check(sconcat("item 20: ", string(eq), " two families"), length(s), 2),
+
+    ok_sound : true,
+    emitted : [],
+    for fam in s do
+      block([params, pv, k, xv, yv],
+        params : listofvars([rhs(first(fam)), rhs(second(fam))]),
+        pv : if params = [] then 't else first(params),
+        for k : -box thru box do (
+          xv : subst(pv = k, rhs(first(fam))),
+          yv : subst(pv = k, rhs(second(fam))),
+          if not (ratsimp(subst([x = xv, y = yv], eq)) = 0) then ok_sound : false,
+          emitted : cons([xv, yv], emitted)
+        )
+      ),
+    check_bool(sconcat("item 20: ", string(eq), " every family satisfies it"),
+               ok_sound),
+
+    /* brute force is the oracle for completeness: no lattice point of the
+       equation inside the box may be missing from the emitted families */
+    brute : [],
+    for xi : -box thru box do
+      for yi : -box thru box do
+        if ratsimp(subst([x = xi, y = yi], eq)) = 0 then
+          brute : cons([xi, yi], brute),
+    ok_complete : true,
+    for k in brute do
+      if not member(k, emitted) then ok_complete : false,
+    check_bool(sconcat("item 20: ", string(eq), " emits every point in the box"),
+               ok_complete)
+  ),
+
+  /* The origin, called out on its own: it is the point that made soluble the
+     load-bearing wrong field, and it lies on BOTH lines. */
+  check_bool("item 20: (0,0) is emitted for x^2-y^2",
+             block([s, fam, params, pv, hits],
+               s : solve_diophantine(x^2 - y^2),
+               hits : false,
+               for fam in s do (
+                 params : listofvars([rhs(first(fam)), rhs(second(fam))]),
+                 pv : if params = [] then 't else first(params),
+                 if subst(pv = 0, rhs(first(fam))) = 0
+                    and subst(pv = 0, rhs(second(fam))) = 0 then hits : true
+               ),
+               hits)),
+
+  /* Direct call, so a dispatcher change cannot make this vacuous. */
+  r : %hyperbolic_factored([1, 0, -1, 0, 0, 0], [x, y]),
+  check("item 20: direct call gives two branches", length(r), 2),
+  check_bool("item 20: both branches carry _solve_linear's parametric tag",
+             is(r[1][1] = parametric) and is(r[2][1] = parametric)),
+
+  /* b = k collapses one line to a coordinate axis (x^2+xy: k=1, b−k=0, so
+     2a·x + 0·y = 0 is x = 0).  _solve_linear reports that as fixed_v1, not
+     as a parametric pair, so the branch list is MIXED and any consumer that
+     assumes one tag is wrong. */
+  r : %hyperbolic_factored([1, 1, 0, 0, 0, 0], [x, y]),
+  tags : map(first, r),
+  check_bool("item 20: x^2+xy emits a fixed_v1 branch (the line x = 0)",
+             member(fixed_v1, tags)),
+  /* same collapse, other sign of b, so the OTHER factor is the degenerate one */
+  r : %hyperbolic_factored([5, -5, 0, 0, 0, 0], [x, y]),
+  tags : map(first, r),
+  check_bool("item 20: 5x^2-5xy emits a fixed_v1 branch (the line x = 0)",
+             member(fixed_v1, tags)),
+
+  /* CONTROL: the gap is exactly f = 0.  Same form with f # 0 stays a finite
+     divisor enumeration — 8 points, infinite_p false, no solution_form. */
+  r : solve_diophantine(x^2 - y^2 - 15, true),
+  check("item 20: control x^2-y^2-15 still finite",
+        assoc('infinite_p, r), false),
+  check("item 20: control x^2-y^2-15 still 8 points",
+        assoc('solution_count, r), 8),
+  check_not("item 20: control x^2-y^2-15 carries no solution_form",
+            member('solution_form, map(lhs, r))),
+
+  /* Item 2's LOUD half is untouched: the other two guards still raise. */
+  check_bool("item 20: f=0 with linear terms still raises (item 2)",
+             block([bad], bad : errcatch(%hyperbolic_factored([1,0,-1,1,0,0],
+                                                              [x,y])),
+                   is(bad = []))),
+  check_bool("item 20: f=0 with a=0 still raises (item 2)",
+             block([bad], bad : errcatch(%hyperbolic_factored([0,1,1,0,0,0],
+                                                              [x,y])),
+                   is(bad = []))),
+
+  print("")
+)$
+
 /* ========== The infinite_p contract (design section 1) ========== */
 test_infinite_p_contract() := block([r],
   print("--- infinite_p contract ---"),
@@ -2463,6 +2599,15 @@ test_infinite_p_contract() := block([r],
      so "hyperbolic is infinite unless it has 0 or 1 solutions" is wrong. */
   check("contract: hyperbolic factored x^2-y^2-15",
         assoc('infinite_p, solve_diophantine(x^2 - y^2 - 15, true)), false),
+  /* Same form, same method string ("factorization"), opposite answer: f = 0
+     makes it homogeneous, a union of two lines (TODO item 20).  So the row
+     cannot be keyed on the method, and this pair is the reason. */
+  check("contract: hyperbolic homogeneous x^2-y^2",
+        assoc('infinite_p, solve_diophantine(x^2 - y^2, true)), true),
+  check("contract: both perfect-square shapes share a method string",
+        [assoc('method, solve_diophantine(x^2 - y^2 - 15, true)),
+         assoc('method, solve_diophantine(x^2 - y^2, true))],
+        ["factorization", "factorization"]),
   check("contract: hyperbolic legendre x^2-2y^2-1",
         assoc('infinite_p, solve_diophantine(x^2 - 2*y^2 - 1, true)), true),
   check("contract: hyperbolic degenerate x^2-1621y^2",
@@ -2977,6 +3122,7 @@ run_all_tests() := block([],
   test_orbit_degenerate(),
   test_degenerate_orbit_item14(),
   test_xy_lines_item10(),
+  test_hyperbolic_lines_item20(),
   test_infinite_p_contract(),
   test_hyperbolic_sweep(),
   test_known_class_loss_item9(),

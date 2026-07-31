@@ -1960,7 +1960,20 @@ _pell_fundamental(D) := block(
 )$
 
 /* Perfect-square discriminant: a·x²+b·xy+c·y² = n factors linearly.
- * Homogeneous case (d=e=0). Enumerate divisor pairs of the constant. */
+ * Homogeneous case (d=e=0). Enumerate divisor pairs of the constant.
+ *
+ * TWO RETURN SHAPES, chosen by n = −f:
+ *   n # 0  a list of integer POINTS [[x,y], ...] — the divisor enumeration;
+ *   n = 0  a list of _solve_linear BRANCH TAGS — a union of two lines.
+ * The caller (%solve_hyperbolic) makes the same n = 0 test to pick the key it
+ * files the answer under, exactly as %solve_diophantine_full and
+ * %answer_infinite_p both recompute xy-only's M = d·e−b·f rather than
+ * inferring the shape from each other's output.  Keep the two in step.
+ *
+ * EARLY EXIT: three top-level `return`s — the two unsupported-shape `error`s
+ * and the n = 0 union-of-lines answer. A `return` at the top level of a
+ * `block` does exit the block, which is what that line relies on; it is not
+ * inside the divisor loop below, so the loop-only-exit rule does not apply. */
 %hyperbolic_factored(coeffs, vars) := block(
   [a, b, c, d, e, f, k, n, sols, divs, d1, d2, xx, yy],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
@@ -1974,6 +1987,37 @@ _pell_fundamental(D) := block(
   k : %integer_sqrt(b^2 - 4*a*c),
   n : -f,                                   /* a·x²+b·xy+c·y² = n */
   sols : [],
+
+  if n = 0 then
+    /* (2a·x+(b−k)y)(2a·x+(b+k)y) = 0 is not a divisor problem at all — it is
+       "left factor = 0 OR right factor = 0", a union of two LINES through the
+       origin (TODO item 20).  Enumerating the divisors of zero gave [], and
+       _all_divisors(0) is [] by an explicit guard, so the loop below never ran
+       and an equation the ORIGIN satisfies came back insoluble.  Same defect
+       as item 10, one type over.
+
+       The two lines are ALWAYS DISTINCT: k = sqrt(Δ) > 0, since Δ = 0 is
+       parabolic and classified elsewhere.  So this returns two branches,
+       never one and never three.
+
+       Each line 2a·x + m·y = 0 is handed to _solve_linear rather than
+       parametrised here — it already reduces by gcd(2a, m) and already owns
+       the tag vocabulary.  It also handles m = 0 correctly and DIFFERENTLY:
+       that line is the axis x = 0, and comes back as [fixed_v1, 0] rather
+       than a parametric pair, so the branch list is MIXED and a consumer that
+       assumes one tag is wrong.  One of the two m vanishes exactly when
+       c = 0 (then k = |b|, so b − k = 0 for b > 0 and b + k = 0 for b < 0;
+       b = 0 with c = 0 is Δ = 0, parabolic).  x²+xy and 5x²−5xy are the
+       reproducers, one for each sign.
+       f = 0 always divides, so the [true, ...] flag needs no test.
+
+       Both branches pass through the origin, so t = 0 gives the same point
+       twice.  The duplicate is expected — a union of lines meeting at a point
+       is what the equation IS, and the output shape cannot say "t # 0".  Same
+       situation as xy+x+y+1 in _solve_xy_only. */
+    return([ second(_solve_linear([0, 0, 0, 2*a, b - k, 0], vars)),
+             second(_solve_linear([0, 0, 0, 2*a, b + k, 0], vars)) ]),
+
   /* (2a·x+(b−k)y)(2a·x+(b+k)y) = 4a·n ; enumerate divisor factorizations */
   divs : _all_divisors(4*a*n),
   for d1 in divs do (
@@ -2185,14 +2229,23 @@ _pell_fundamental(D) := block(
 )$
 
 /* Full solver for the hyperbolic case Δ = b²−4ac > 0.
- * Δ a perfect square → the form factors, finite solution list (unchanged).
+ * Δ a perfect square, f # 0 → the form factors, finite solution list.
+ * Δ a perfect square, f = 0 → homogeneous: a union of two lines through the
+ *   origin, filed under 'solution_form rather than 'solutions (TODO item 20).
  * Otherwise → the Legendre transform + modular-quadratic class enumeration.
  *
- * EARLY EXIT: exactly one — the top-level `return` for the perfect-square
- * branch. A `return` at the top level of a `block` does exit the block, which
- * is what that line relies on; it is not inside any loop (this body has none),
- * so the loop-only-exit rule does not apply. The non-square branch is the
- * block's final expression and needs no exit at all.
+ * THREE SHAPES, and every consumer must route on WHICH KEY IS PRESENT rather
+ * than on the method string: 'classes (a live automorph orbit), 'solutions (a
+ * finite point list) or 'solution_form (parametric lines).  method is
+ * "factorization" for both perfect-square shapes, so it does not discriminate.
+ * The f = 0 test is made here and again in %hyperbolic_factored, deliberately
+ * — see its header.
+ *
+ * EARLY EXIT: two — the top-level `return`s for the two perfect-square
+ * branches. A `return` at the top level of a `block` does exit the block, which
+ * is what those lines rely on; they are not inside any loop (this body has
+ * none), so the loop-only-exit rule does not apply. The non-square branch is
+ * the block's final expression and needs no exit at all.
  *
  * The former U²−D·V'²=M + LMM + orbit-walk pipeline is superseded but retained
  * in this file (%reduce_to_pell, %recover_from_UV, %hyp_recurrence,
@@ -2201,13 +2254,17 @@ _pell_fundamental(D) := block(
  * %recover_from_UV and %hyp_recurrence no longer do (dispatcher now uses
  * %solve_hyperbolic_legendre). Retiring the pipeline is a follow-up, once
  * the oracle is spent. */
-%solve_hyperbolic(eqn, coeffs, vars) := block([a, b, c, D],
-  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+%solve_hyperbolic(eqn, coeffs, vars) := block([a, b, c, f, D],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3], f : coeffs[6],
   D : b^2 - 4*a*c,
 
   if %is_perfect_square(D) then
-    return([ 'solutions = %hyperbolic_factored(coeffs, vars),
-             'method = "factorization" ]),
+    if f = 0 then
+      return([ 'solution_form = %hyperbolic_factored(coeffs, vars),
+               'method = "factorization" ])
+    else
+      return([ 'solutions = %hyperbolic_factored(coeffs, vars),
+               'method = "factorization" ]),
 
   %solve_hyperbolic_legendre(coeffs, vars)
 )$
@@ -2246,9 +2303,11 @@ _pell_fundamental(D) := block(
  *   xy-only    M = 0             M = d*e-b*f = 0 makes (bx+e)(by+d) = 0 a
  *                                union of LINES; otherwise divisor
  *                                enumeration, necessarily finite
- *   hyperbolic carries classes   perfect-square D factors into lines and
- *                                %hyperbolic_factored returns points; the
- *                                Legendre path returns automorph orbits
+ *   hyperbolic classes, or a      perfect-square D with f # 0 factors and
+ *              parametric         %hyperbolic_factored returns points; with
+ *              solution_form      f = 0 it is homogeneous and returns two
+ *                                 LINES through the origin; the Legendre
+ *                                 path returns automorph orbits
  *
  * TWO ROWS SPLIT WITHIN A TYPE, and both splits are invisible to a solution
  * count: x^2-y^2-15 is hyperbolic with EIGHT finite solutions and xy-6 is
@@ -2284,37 +2343,46 @@ _pell_fundamental(D) := block(
     return(is(d*e - b*f = 0))
   ),
 
-  if type_str = "hyperbolic" then
+  if type_str = "hyperbolic" then (
     /* THE DOCUMENTED EXCEPTION to "stated rather than inferred" above.  This
        row alone discriminates on the EMITTED SHAPE, and it does so because
        the hyperbolic type genuinely splits on data the conic class does not
        determine: Δ > 0 and non-square is a live automorph orbit, Δ a perfect
-       square factors into lines, and an orbit whose seed is its own fixed
-       point is a single point (TODO item 14).  The other four rows read only
-       type_str, coeffs and soluble_p — quantities fixed before any solver
-       ran — because for those types the class settles the answer.  Here it
-       does not, so the sub-solver's own finding is the input.
+       square with f # 0 factors into finitely many points, Δ a perfect square
+       with f = 0 is homogeneous and factors into two LINES, and an orbit
+       whose seed is its own fixed point is a single point (TODO item 14).
+       The other four rows read only type_str, coeffs and soluble_p —
+       quantities fixed before any solver ran — because for those types the
+       class settles the answer.  Here it does not, so the sub-solver's own
+       finding is the input.
 
        %solve_hyperbolic_legendre has already collapsed all-degenerate orbits
-       to a point list, and the perfect-square path never emitted classes, so
-       "still carries classes" is exactly "has a live orbit" across the two
+       to a point list, and the perfect-square path never emits classes, so
+       "carries classes" is exactly "has a live orbit", and "carries a
+       solution_form" is exactly "is a union of lines", across the three
        shapes that exist TODAY.  %orbit_degenerate_p is called once, in the
        solver, where the orbit data actually is.
 
-       A THIRD HYPERBOLIC SHAPE MUST EXTEND THIS ROW.  TODO item 2's
-       perfect-square-with-linear-terms branch is specified
+       THE solution_form CLAUSE IS THE THIRD SHAPE THIS ROW WARNED ABOUT, now
+       landed: %hyperbolic_factored's f = 0 case (TODO item 20) emits a
+       parametric union of lines and carries no classes, so the
+       classes-only test below derived FALSE for it — infinitely many
+       solutions reported as none.  A FOURTH SHAPE MUST EXTEND THIS ROW AGAIN.
+       TODO item 2's perfect-square-WITH-LINEAR-TERMS branch is specified
        (docs/perfect-square-linear-design.md:105-109) to emit a parametric
-       solution_form for its C = 0 / ρ = 0 degenerate-lines case — infinite,
-       and carrying no classes.  Under the test below that derives FALSE, the
-       wrong answer, and a branch author obeying the file-header HOUSE RULE
-       (which forbids writing 'infinite_p into a branch literal) cannot
-       correct it from the branch.  Presence-of-classes is NOT exhaustive;
-       treat it as the enumeration of the shapes that exist, and add the new
-       shape here when it lands.
+       solution_form for its C = 0 / ρ = 0 degenerate-lines case; it is the
+       same shape as item 20's and so is already covered by the clause below,
+       but item 2's OTHER outputs are not, and a branch author obeying the
+       file-header HOUSE RULE (which forbids writing 'infinite_p into a branch
+       literal) cannot correct a wrong derivation from the branch.  Presence
+       of these two keys is NOT exhaustive; treat it as the enumeration of the
+       shapes that exist, and add the new shape here when it lands.
 
        Key PRESENCE, not assoc's value: assoc returns false for an absent key,
        indistinguishable from a stored false (file-header HOUSE RULE). */
-    return(member('classes, map(lhs, payload))),
+    if member('solution_form, map(lhs, payload)) then return(true),
+    return(member('classes, map(lhs, payload)))
+  ),
 
   false)$
 
@@ -2337,12 +2405,16 @@ _pell_fundamental(D) := block(
  *   elliptic          : solutions, solution_count
  *   xy-only           : solution_form when M = d*e-b*f = 0 (a union of
  *                        lines); solutions, solution_count otherwise
- *   hyperbolic        : solution_data, and — when infinite_p=false —
- *                        solutions, solution_count
- *                        (mirroring elliptic) */
+ *   hyperbolic        : solution_data always, plus ONE of — solutions and
+ *                        solution_count when infinite_p=false (mirroring
+ *                        elliptic); solution_form when the form is
+ *                        homogeneous with perfect-square Δ (a union of two
+ *                        lines through the origin, TODO item 20); neither
+ *                        when the answer is a live automorph orbit, which
+ *                        lives entirely in solution_data */
 %solve_diophantine_full(eqn) := block([
   classified, type_str, D, coeffs, vars,
-  sol_result, obstr, sols, is_inf,
+  sol_result, obstr, sols, is_inf, lines,
   a, b, c, d, e, f,
   result
 ],
@@ -2520,13 +2592,34 @@ _pell_fundamental(D) := block(
      * internally; call it unconditionally and derive soluble/infinite_p
      * from what it actually reports rather than assuming success. */
     sol_result : %solve_hyperbolic(eqn, coeffs, vars),
-    /* Which shape the sub-solver returned.  A live answer carries classes; a
-       finite one (perfect-square factoring, or all-degenerate orbits per TODO
-       item 14) carries solutions.  This is the same test %answer_infinite_p
-       makes for the hyperbolic row, and it tests key PRESENCE because assoc
-       returns false for an absent key. */
+    /* Which of the THREE shapes the sub-solver returned.  A live answer
+       carries classes; a homogeneous perfect-square one (TODO item 20)
+       carries a parametric solution_form, the union of two lines through the
+       origin; a finite one (perfect-square factoring with f # 0, or
+       all-degenerate orbits per TODO item 14) carries solutions.  These are
+       the same tests %answer_infinite_p makes for the hyperbolic row, and
+       they test key PRESENCE because assoc returns false for an absent key.
+
+       Routing on the key rather than on the method string is required, not
+       stylistic: method is "factorization" for both perfect-square shapes. */
     is_inf : member('classes, map(lhs, sol_result)),
-    if is_inf = true then (
+    if member('solution_form, map(lhs, sol_result)) then (
+      lines : assoc('solution_form, sol_result),
+      if diophantine_verbose then
+        print("Hyperbolic case: ", length(lines), " parametric line(s)"),
+      result : [
+        'equation = eqn,
+        'coefficients = coeffs,
+        'variables = vars,
+        'type = "hyperbolic",
+        'discriminant = D,
+        'soluble = is(length(lines) > 0),
+        'obstruction = nil,
+        'solution_form = lines,
+        'solution_data = sol_result,
+        'method = assoc('method, sol_result)
+      ]
+    ) else if is_inf = true then (
       if diophantine_verbose then print("Hyperbolic case: infinite solutions (recurrence relations)"),
       result : [
         'equation = eqn,
@@ -2655,6 +2748,39 @@ solve_diophantine(eqn, [opt]) := block([full, details],
   hit
 )$
 
+/* A LIST of _solve_linear branch tags -> the clean [[v1=..,v2=..], ...] form,
+ * every branch sharing the one parameter `tt`.
+ *
+ * Two callers, two different unions of lines: xy-only with M = 0, where
+ * (bx+e)(by+d) = 0 (TODO item 10), and homogeneous perfect-square hyperbolic,
+ * where (2a·x+(b−k)y)(2a·x+(b+k)y) = 0 (TODO item 20).  The tag vocabulary is
+ * _solve_linear's, so it is the same walk in both; only which tags occur
+ * differs — xy-only emits fixed_v1/fixed_v2, hyperbolic emits parametric and
+ * (when b = k, i.e. c = 0) fixed_v1.
+ *
+ * Sharing ONE parameter across the branches is deliberate and matches the
+ * parabolic clause: the branches are alternatives, not simultaneous, so no
+ * caller can bind two of them at once and a second symbol would only suggest
+ * otherwise.  Where two lines meet, that point is emitted twice — expected;
+ * the output shape cannot express "t # 0".
+ *
+ * An unrecognised tag is skipped rather than guessed at, so a future branch
+ * that invents one loses a family LOUDLY (a missing line, caught by any
+ * completeness test) rather than emitting a wrong one. */
+%lines_solution_set(form, v1, v2, tt) := block([res, br],
+  res : [],
+  for br in form do (
+    if br[1] = fixed_v1 then
+      res : endcons([v1 = br[2], v2 = tt], res)
+    elseif br[1] = fixed_v2 then
+      res : endcons([v1 = tt, v2 = br[2]], res)
+    elseif br[1] = parametric then
+      /* [parametric, x_step, y_step, x0, y0] */
+      res : endcons([v1 = br[4] + br[2]*tt, v2 = br[5] + br[3]*tt], res)
+  ),
+  res
+)$
+
 /* Public transformer: detailed struct (from %solve_diophantine_full) -> the
  * clean solution-set form. Returns exactly one of:
  *   []                                        (no solutions)
@@ -2683,30 +2809,25 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
     return(pts)
   ),
 
-  /* xy-only with M = 0: one or two parametric LINES (TODO item 10).  Same tag
-     vocabulary as the linear branch, but a LIST of tags like the parabolic
-     branch, so this iterates rather than testing form[1] once.
+  /* Both unions of lines, which are the same walk over the same tag
+     vocabulary — see %lines_solution_set:
 
-     Both lines share one parameter, exactly as the parabolic branches share
-     theirs.  The two lines intersect at (-e/b, -d/b) — for xy+x+y+1 the point
-     (-1,-1) is in both families — and that duplicate is EXPECTED: overlapping
-     families are normal for a union of lines and the output shape cannot
-     express "t # -1". */
-  if type_str = "xy-only" then
-    return(
-      block([form, tt, res, br],
-        form : assoc('solution_form, result),
-        tt : %param_sym('t),
-        res : [],
-        for br in form do (
-          if br[1] = fixed_v1 then
-            res : endcons([v1 = br[2], v2 = tt], res)
-          elseif br[1] = fixed_v2 then
-            res : endcons([v1 = tt, v2 = br[2]], res)
-        ),
-        res
-      )
-    ),
+       xy-only with M = 0            one or two lines (TODO item 10); the pair
+                                     meets at (-e/b, -d/b), so for xy+x+y+1
+                                     the point (-1,-1) is in both families
+       hyperbolic, homogeneous       always two lines through the ORIGIN
+       perfect-square Δ              (TODO item 20), which they therefore
+                                     share at t = 0
+
+     A LIST of tags, like the parabolic branch, not a single tag like the
+     linear one, so it iterates rather than testing form[1] once.  The
+     hyperbolic clause must come BEFORE the recurrence clause below, which
+     would otherwise read a solution_data that carries no classes. */
+  if type_str = "xy-only"
+     or (type_str = "hyperbolic"
+         and member('solution_form, map(lhs, result))) then
+    return(%lines_solution_set(assoc('solution_form, result),
+                               v1, v2, %param_sym('t))),
 
   if type_str = "linear" then
     return(
@@ -2825,7 +2946,12 @@ print_solutions(result) := block([type_str, sols, fam],
       if listp(sol) and length(sol) = 2 then
         print("  (", sol[1], ", ", sol[2], ")")
   ) else if type_str = "hyperbolic" then (
-    if assoc('infinite_p, result) = true then (
+    /* The homogeneous perfect-square case is infinite WITHOUT a recurrence —
+       it is a union of lines and carries solution_form (TODO item 20), so it
+       must be tested before infinite_p, which is true for both shapes. */
+    if member('solution_form, map(lhs, result)) then
+      print("Parametric solution: ", assoc('solution_form, result))
+    else if assoc('infinite_p, result) = true then (
       print("Infinite solutions via recurrence relations"),
       print("See solution_data for seeds and recurrence parameters")
     ) else (

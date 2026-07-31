@@ -28,6 +28,16 @@ which code path produced the answer and never from `length(solutions)`.
 | xy-only | `M = 0` → **true**; `M ≠ 0` → **false** | `M = d·e − b·f`. `M = 0` makes `(bx+e)(by+d) = 0` a union of lines; otherwise the answer is a divisor enumeration, necessarily finite |
 | hyperbolic | `method = "factorization"` → **false**; `method = "legendre_congruence"` → **true** unless every emitted class has a degenerate orbit | perfect-square `D` factors into lines over ℚ and `%hyperbolic_factored` returns points; the Legendre path returns automorph orbits, and a degenerate orbit is one point (§2) |
 
+> **AMENDED by TODO item 20 (later).** The hyperbolic row above is wrong for
+> one input class it did not consider: `method = "factorization"` with `f = 0`.
+> A homogeneous form with perfect-square Δ is a union of two lines through the
+> origin — `infinite_p` **true**, and the row's "→ false" made
+> `solve_diophantine(x² − y²)` return `[]` with `soluble = false`. The row now
+> discriminates on the emitted key (`classes`, `solution_form`, `solutions`)
+> rather than on the method string, which does not separate the two
+> perfect-square shapes. The live table is `%answer_infinite_p`'s in
+> `diophantine_solver.mac`; this one is the design as first written.
+
 Two rows exist because a type splits internally, and both splits are invisible
 to a solution count: `x² − y² − 15` is hyperbolic with **8** finite solutions and
 `xy − 6` is xy-only with **8** finite solutions, while `x·y + x + y + 1` is

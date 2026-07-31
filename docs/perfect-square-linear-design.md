@@ -108,6 +108,22 @@ cannot be reused for `a = 0`; this direct linear-in-`x` reduction replaces it.
   `infinite_p = true` with the parametric `solution_form`, so `solution_set`
   and `print_solutions` render them as families, not points.
 
+  **This path now exists** — TODO item 20 built it for the homogeneous `f = 0`
+  case, which is the same union-of-lines shape one degenerate step earlier.
+  Reuse it rather than inventing a second one: `%hyperbolic_factored` returns a
+  list of `_solve_linear` branch tags when `n = 0`, `%solve_hyperbolic` files
+  that list under `'solution_form`, `%solve_diophantine_full`'s hyperbolic arm
+  routes on the presence of that key, `%answer_infinite_p`'s hyperbolic row
+  already answers `true` for it, and `solution_set`/`print_solutions` render it
+  via `%lines_solution_set`. Note `infinite_p` is DERIVED — the branch must not
+  write it (HOUSE RULE, `diophantine_solver.mac` header); what a new branch
+  owes is a row in `%answer_infinite_p`, not a literal.
+
+  One trap item 20 hit: hand a line to `_solve_linear` rather than
+  parametrising it in place. A degenerate line lands on a coordinate axis and
+  comes back as `fixed_v1`/`fixed_v2`, not `parametric`, so the branch list is
+  mixed.
+
 ## Testing
 
 - **Homogeneous regression:** existing `%hyperbolic_factored` cases stay green

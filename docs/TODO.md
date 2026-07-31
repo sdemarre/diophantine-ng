@@ -42,11 +42,11 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > HOUSE RULE in `diophantine_solver.mac`'s header. **No item in the 10–15
 > sweep is still an open silent wrong answer, and item 9 above remains the
 > one to read first.** That is a claim about *this sweep*, not about the
-> library: **item 20** was filed afterwards, while reviewing item 10's fix,
-> and is a live silent `[]` on the homogeneous perfect-square-discriminant
-> hyperbolic case — the same defect class as item 10, in a different solver
-> path. Read items 9 and 20 together for the current silent-wrong-answer
-> surface.
+> library: **item 20** was filed afterwards, while reviewing item 10's fix —
+> a silent `[]` on the homogeneous perfect-square-discriminant hyperbolic
+> case, the same defect class as item 10 in a different solver path. It is
+> now **RESOLVED** as well, which leaves **item 9 as the only open silent
+> wrong answer** in the library.
 > Items 11–13 are the performance findings; item 11 is the
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
@@ -129,8 +129,13 @@ square / shift variables before factoring) and the `a = 0` layout. Full design
 linear-in-`x` reduction): [`perfect-square-linear-design.md`](perfect-square-linear-design.md).
 
 **Reproducers** (each confirmed to raise the stated error, all in well under
-0.03 s — these are the *loud* half of the perfect-square gap; the silent half is
-item 20, the homogeneous `f = 0` case that returns `[]` instead of the lines):
+0.03 s — these are the *loud* half of the perfect-square gap; the silent half
+was item 20, the homogeneous `f = 0` case that returned `[]` instead of the
+lines, now RESOLVED. Item 20's fix is the precedent this item should follow for
+its own degenerate-lines output: `%hyperbolic_factored` already has an
+`n = 0` branch emitting `_solve_linear` tags, `%answer_infinite_p`'s hyperbolic
+row already covers a parametric `solution_form`, and `solution_set` already
+renders one through `%lines_solution_set`):
 
 | equation | `D` | error raised |
 |---|---|---|
@@ -1783,14 +1788,53 @@ the number of `check`/`check_bool`/`check_not` calls actually made would be
 a complementary guard, catching the same class of silent loss by a different
 route.
 
-## 20. Homogeneous perfect-square-discriminant hyperbolic: a union of lines reported as `[]`
+## 20. Homogeneous perfect-square-discriminant hyperbolic: a union of lines reported as `[]` — RESOLVED
 
-**Status: open. Silent wrong answer on the *public* API — the worst shape a
-defect can take. PRE-EXISTING, not introduced by the `infinite_p` contract
-work: the `'infinite_p = false` literal that work removed from this return
-gave the same answer. It is filed now because it is the same defect class as
-item 10, and item 10 — which used to be the entry pointing at that class —
-is RESOLVED. Found while reviewing the `infinite_p` contract branch.**
+**Status: RESOLVED.** `%hyperbolic_factored` has an `n = 0` branch,
+`%solve_hyperbolic` files its answer under `'solution_form`,
+`%solve_diophantine_full` and `solution_set` route on that key, and
+`%answer_infinite_p`'s hyperbolic row was extended — the third shape it had
+been warning about since the `infinite_p` contract landed. All eight
+reproducers below now return their two lines with `soluble = true` and
+`infinite_p = true`. Regression tests: `test_hyperbolic_lines_item20`, plus two
+rows in `test_infinite_p_contract` — the second of which pins the reason the
+row could not stay keyed on the method string: `x² − y² − 15` and `x² − y²`
+both report `method = "factorization"` and have opposite `infinite_p`. Suite:
+**634 passed, 0 failed** (550 before, plus 84 new).
+
+Four things worth keeping from the implementation.
+
+- **The branch list is MIXED, which the fix direction below did not predict.**
+  It derived `[parametric, −m/g, 2a/g, 0, 0]` by hand for every line, but one
+  of the two `m = b ∓ k` is **zero** exactly when `c = 0` (`b = ±k` ⟺
+  `b² = b² − 4ac`, and `a ≠ 0`; which of the two vanishes follows the sign of
+  `b`), and that line is the axis `x = 0`. Handing each line to
+  `_solve_linear([0,0,0,2a,m,0])` instead of parametrising it in place gets
+  that case right for free — `_solve_linear` returns `[fixed_v1, 0]` for it —
+  and reuses the gcd reduction rather than repeating it. `x² + xy` is the
+  reproducer; `5x² − 5xy` is another. Any consumer that assumes the branches
+  are all `parametric` is wrong, which is why the test asserts the mixed case
+  directly.
+- **The sign of the emitted parametrisation is not the one worked out below.**
+  `_solve_linear` returns `[parametric, e/g, −(d/g), …]`, giving
+  `x = −t, y = −t` and `x = t, y = −t` for `x² − y²` where the hand
+  derivation predicted `x = t, y = t` and `x = −t, y = t`. Same two lines,
+  opposite parameter direction — a family is a *set*, so this is not a
+  discrepancy to chase, but it is why the test checks membership rather than
+  literal equality against an expected form.
+- **`solution_set`'s two union-of-lines clauses were merged**, not duplicated.
+  The xy-only walk and this one differ only in which tags occur, so both now
+  call `%lines_solution_set(form, v1, v2, tt)`. The xy-only clause never had a
+  `parametric` arm — it could not produce one — so the shared helper gained
+  it.
+- **Completeness is the half a soundness check cannot see.** Every one of the
+  eight rows *passed* "every emitted family satisfies its own equation"
+  against the **unfixed** library, vacuously, because it emitted no families
+  at all. The test therefore also brute-forces every lattice point in a
+  ±6 box and demands each be emitted — that is the assertion that fails if
+  only one of the two lines is returned.
+
+The rest of this entry is the original report.
 
 **Where:** `%hyperbolic_factored` (`diophantine_solver.mac:1926`), reached
 unconditionally from `%solve_hyperbolic`'s perfect-square branch
@@ -1924,9 +1968,9 @@ defect with a separate severity and needs its own entry and its own
 regression test.
 
 **Related:** item 10 (RESOLVED) is the same defect — a degenerate product
-`= 0` treated as a divisor enumeration — in `_solve_xy_only`; its fix is the
+`= 0` treated as a divisor enumeration — in `_solve_xy_only`; its fix was the
 template. Item 2 is the missing-feature entry for the same function. Item 9
-is the other open silent wrong answer.
+is now the only open silent wrong answer.
 
 ---
 
@@ -1953,10 +1997,12 @@ printed.
 `error("%answer_infinite_p: no row for conic type ", type_str)`. The whole
 point of the contract is that infiniteness is *stated*; an unstated type
 should be loud, not defaulted. Note the related trap one row earlier: the
-hyperbolic row (`:2249-2279`) is the documented exception that reads emitted
-shape, and its comment records that a *third* hyperbolic shape — item 2's and
-item 20's parametric lines — must extend that row or it will silently derive
-`false` too. That is the same defect class inside a single row.
+hyperbolic row is the documented exception that reads emitted shape, and its
+comment records that a *third* hyperbolic shape must extend that row or it
+will silently derive `false` too. That is the same defect class inside a
+single row, and it has since been **observed, not just predicted**: item 20's
+parametric lines were exactly that third shape, and the row did derive `false`
+for them until it was extended. Item 2's remaining outputs are the fourth.
 
 ### (b) Four vacuous `infinite_p = false` assertions on sub-solvers
 

@@ -154,6 +154,26 @@ solve_diophantine(3*x + 5*y - 1);
   =>  [[x = 5*t + 2, y = -3*t - 1]]
 ```
 
+### Degenerate forms — a union of lines
+
+Some forms factor into two lines rather than a curve, and then the answer is one
+parametric family per line. A homogeneous form with a square discriminant is the
+clearest case: `x² − y²` is `(x−y)(x+y)`, so its integer points are exactly the
+two diagonals.
+
+```maxima
+solve_diophantine(x^2 - y^2);
+  =>  [[x = -t, y = -t], [x = t, y = -t]]
+```
+
+Both families pass through `(0, 0)`, so that point is emitted twice — a union of
+lines meets somewhere, and the shape cannot say otherwise. `x*y + x + y + 1`
+factors the same way (`(x+1)(y+1)`) and behaves likewise.
+
+The parameter is **allocated**, not named: the emitted symbol is a fresh
+`%z…`-style integer symbol, not the literal `t` used in this README's examples.
+Read it off the returned expression (`listofvars`) rather than assuming a name.
+
 ### No solutions
 
 ```maxima
@@ -172,7 +192,7 @@ print_solutions(sol);
 |-------|---------|
 | `[]` | No integer solutions. |
 | `[[v1=a, v2=b], ...]` | Finite set of integer points. |
-| `[[v1=f(t), v2=g(t)], ...]` | Infinite parametric family (linear / parabolic). |
+| `[[v1=f(t), v2=g(t)], ...]` | Infinite parametric family — one entry per branch (linear, parabolic, or a degenerate form that factors into lines). |
 | `[recurrence=[...], seeds=[...]]` | Infinite family given by a recurrence and seed points. |
 
 Pass `true` as the second argument (`solve_diophantine(eqn, true)`) to get the full detailed struct instead — an association list carrying the classification, coefficients, discriminant, solubility, and method-specific data. `solution_set(...)` converts that struct back to the clean form, and `print_solutions(...)` accepts either shape.
