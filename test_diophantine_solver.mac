@@ -2733,6 +2733,58 @@ test_hyperbolic_sweep() := block(
   print("")
 )$
 
+/* ========== TODO item 9: %form_coset_closure ==========
+ *
+ * The pure helper behind the sub-orbit closure. It knows nothing of forms,
+ * lifts or PQa — it maps a list of integer pairs through powers of a matrix —
+ * so it is tested in isolation here, and its effect on the solver is tested by
+ * test_class_coverage_item9 below.
+ *
+ * M0 = [[3,4],[2,3]] is the fundamental automorph of x²−2y² (det 1, and
+ * 3²−2·2² = 1), chosen because its orbit of [1,0] is hand-checkable:
+ *   M0·[1,0] = [3,2],  M0·[3,2] = [17,12],  and 17²−2·12² = 289−288 = 1.
+ *
+ * EARLY EXIT: none. Flat sequence of check calls plus one `for` over a list
+ * that always runs to completion. */
+test_coset_closure_item9() := block([M0, pts, out, ok, p],
+  print("--- TODO item 9: %form_coset_closure ---"),
+  M0 : [[3, 4], [2, 3]],
+  pts : [[1, 0], [3, 2]],
+
+  /* k = 1 is the identity — this is what makes the fix a no-op for every
+     primitive form and for every equation whose ladder stops at rung 1 */
+  check("coset closure k=1 is the identity", %form_coset_closure(pts, M0, 1),
+        pts),
+
+  /* k = 3 on a single point: the point and its next two images, in order */
+  out : %form_coset_closure([[1, 0]], M0, 3),
+  check("coset closure k=3 points", out, [[1, 0], [3, 2], [17, 12]]),
+
+  /* length is exactly k × input length, so nothing is dropped or duplicated */
+  check("coset closure k=4 length",
+        length(%form_coset_closure([[1, 0], [3, 2], [-1, 0]], M0, 4)), 12),
+
+  /* the soundness property the solver relies on: every emitted point still
+     satisfies the form, so the closure can only ever ADD genuine candidates */
+  ok : true,
+  for p in %form_coset_closure([[1, 0], [3, 2], [-1, 0]], M0, 4) do
+    if p[1]^2 - 2*p[2]^2 # 1 then ok : false,
+  check_bool("coset closure preserves the form value", ok),
+
+  /* the input list is prefixed, not reordered — the solver's dedup is
+     order-preserving and the first seed reached stays first */
+  check("coset closure prefixes the input unchanged",
+        rest(%form_coset_closure(pts, M0, 2), -length(pts)), pts),
+
+  /* a bad k is loud, not silently treated as 1 */
+  check_bool("coset closure errors on k = 0",
+             errcatch(%form_coset_closure(pts, M0, 0)) = []),
+  check_bool("coset closure errors on non-integer k",
+             errcatch(%form_coset_closure(pts, M0, 3/2)) = []),
+
+  print("")
+)$
+
 /* CHARACTERIZATION TEST for docs/TODO.md item 9 — non-primitive forms with
  * automorph_power > 1 (the shift-ladder power `k`) can lose a whole solution
  * class, because %form_norm1_seeds's %pqa_periods(...,D,2) scan depth can
@@ -3163,6 +3215,7 @@ run_all_tests() := block([],
   test_hyperbolic_lines_item20(),
   test_infinite_p_contract(),
   test_hyperbolic_sweep(),
+  test_coset_closure_item9(),
   test_known_class_loss_item9(),
   test_symbol_hygiene_item16(),
   test_param_alloc_item17(),

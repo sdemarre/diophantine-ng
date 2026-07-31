@@ -1523,6 +1523,57 @@ _pell_fundamental(D) := block(
         "a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " D=", D)
 ))$
 
+/* The candidate set closed under the form's FUNDAMENTAL matrix automorph:
+ * pts, followed by M0^j·p for every p in pts and every j = 1 … k−1.
+ *
+ * WHY (TODO item 9). %solve_hyperbolic_legendre's lift gate keeps the seeds
+ * whose affine lift is integral, and that congruence is invariant under
+ * ⟨±M0^k⟩ — k = automorph_power being, by construction, the LEAST power whose
+ * affine shift is integral — but NOT under ⟨±M0⟩. So each ⟨±M0⟩-orbit of the
+ * homogeneous form splits into k cosets of the congruence-invariant subgroup,
+ * and %form_norm1_seeds returns whichever cosets its two-period PQa scan
+ * happened to reach. If they are all rejected cosets the whole class is
+ * dropped, silently — the defect this closure fixes. Walking j = 1 … k−1 gives
+ * every coset a candidate.
+ *
+ * SOUND BY CONSTRUCTION: M0 preserves the form value, so every added point is
+ * a genuine solution of the homogeneous equation and the lift gate still
+ * decides integrality. The closure can only recover a missed class, never
+ * manufacture a wrong one. BOUNDED BY CONSTRUCTION: k−1 2×2 integer multiplies
+ * per point, k a computed quantity — unlike a PQa period count, which has no
+ * known sufficient value (which is why deepening the scan was rejected).
+ *
+ * NEGATION NEEDS NO HANDLING HERE: %form_norm1_seeds already closes its output
+ * under [X,Y] → [−X,−Y] (its SIGN CLOSURE note), so the cosets of ⟨±M0^k⟩ in
+ * ⟨±M0⟩ are covered by the j-walk alone.
+ *
+ * SCOPE: this fixes SUB-ORBIT coverage, not CLASS-ENUMERATION DEPTH. If a
+ * two-period scan ever misses a whole ⟨±M0⟩-orbit, no amount of closure
+ * recovers it — that is TODO item 1 (docs/lmm-extra-period-design.md), still
+ * open. Measured sufficiency of k: running this closure together with an
+ * 8-period scan changes no class count, across all five item 9 reproducers and
+ * 280 sampled k>1 tuples. That is evidence, not proof.
+ *
+ * k = 1 returns pts itself, so every primitive form and every rung-1 equation
+ * takes exactly the pre-item-9 path.
+ *
+ * EARLY EXIT: one top-level `return` for the k = 1 identity, which does exit
+ * the block. The two `for` loops have none — every point and every power
+ * contributes. Accumulates with cons + reverse, not endcons (TODO item 15). */
+%form_coset_closure(pts, M0, k) := block([out, p, q, j],
+  if not integerp(k) or k < 1 then
+    error("%form_coset_closure: k must be a positive integer, got ", k),
+  if k = 1 then return(pts),
+  out : [],
+  for p in pts do (
+    q : p,
+    for j : 1 thru k - 1 do (
+      q : [M0[1][1]*q[1] + M0[1][2]*q[2],
+           M0[2][1]*q[1] + M0[2][2]*q[2]],
+      out : cons(q, out))),
+  append(pts, reverse(out))
+)$
+
 /* Affine inverse of T(x,y) = (P·x+Q·y+K, R·x+S·y+L) with Pm=[[P,Q],[R,S]],
  * sh=[K,L]. The 2×2 block is a unit power so det = 1 and the inverse is
  * integral: Pm' = [[S,−Q],[−R,P]], sh' = −Pm'·sh.
