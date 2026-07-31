@@ -1405,6 +1405,16 @@ _pell_fundamental(D) := block(
  * original-coefficient formulation (fa,fb,fc,fD = a,b,c,D), so every primitive
  * form — the whole pinned corpus — is unaffected.
  *
+ * RETURNS FOUR ELEMENTS: [Pm, shift, k, M0]. The fourth, M0, is the ε_fD¹
+ * matrix — the form's FUNDAMENTAL matrix automorph — and satisfies
+ * Pm = ±M0^k. It is UNNEGATED even when the ladder negated (r,s) to obtain an
+ * integral shift, and it does not depend on which rung won. TODO item 9's
+ * sub-orbit closure needs the generator rather than the emitted power: the
+ * lift congruence is invariant under ⟨±M0^k⟩, not ⟨±M0⟩, so a class's orbit
+ * splits into k cosets and %form_coset_closure walks M0^1 … M0^(k−1) to reach
+ * the ones %form_norm1_seeds' PQa scan missed.
+ * Every existing consumer indexes [1]/[2]/[3], so appending is compatible.
+ *
  * WHY fD AND NOT D (TODO item 8; the same D-versus-scaled-D slip as
  * %pell_unit_4's D ≡ 0 mod 4 branch). Scaling a form does not change its
  * automorphism GROUP — MᵀAM = A and Mᵀ(A/cg)M = A/cg are the same condition —
@@ -1459,7 +1469,7 @@ _pell_fundamental(D) := block(
  *    tripping the guard is a loud error rather than a fallback.
  *  - error() unwinds through the error/errcatch channel, independent of both. */
 %form_automorph(a, b, c, d, e, D, kbound) := catch(block(
-  [cg, fa, fb, fc, fD, e4, cur, k, r, s, sh, idx, guard],
+  [cg, fa, fb, fc, fD, e4, cur, k, r, s, sh, idx, guard, M0],
   if D <= 0 or %is_perfect_square(D) then
     error("%form_automorph: D must be a positive non-square, got ", D),
   if not integerp(kbound) or kbound < 1 then
@@ -1467,6 +1477,20 @@ _pell_fundamental(D) := block(
   cg : gcd(gcd(a, b), c),
   fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
   e4 : %pell_unit_4(fD),
+
+  /* M0 — the FUNDAMENTAL matrix automorph of the PRIMITIVE form, ε_fD¹.
+     Returned as the fourth element for TODO item 9's sub-orbit closure.
+     Two properties the caller depends on, neither of which holds for Pm:
+       - UNNEGATED. The ladder below may flip (r,s) → (−r,−s) before building
+         Pm; M0 never is. So Pm = ±M0^k, and the closure needs the generator,
+         not the sign the shift happened to require.
+       - INDEPENDENT OF THE RUNG. It is always the ε_fD¹ matrix, whereas Pm is
+         the ε_fD^k one.
+     Same parametrisation as the ladder body below — primitive coefficients and
+     fD, never a,b,c and D (TODO item 8; see WHY fD AND NOT D above). */
+  M0 : block([r0, s0],
+    r0 : (e4[1] - fb*e4[2])/2,  s0 : e4[2],
+    [[r0, -fc*s0], [fa*s0, r0 + fb*s0]]),
 
   /* idx = [⟨ε_fD⟩ : ⟨ε_D⟩], i.e. ε_D = ε_fD^idx: the least j ≥ 1 whose u' is
      divisible by cg, since (t,u') with cg | u' is exactly (t, cg·u) with
@@ -1490,7 +1514,7 @@ _pell_fundamental(D) := block(
       if sh # false then (r : -r,  s : -s)
     ),
     if sh # false then
-      throw([ [[r, -fc*s], [fa*s, r + fb*s]], sh, k ]),
+      throw([ [[r, -fc*s], [fa*s, r + fb*s]], sh, k, M0 ]),
     cur : %automorph_mul(cur, e4, fD)
   ),
   error("%form_automorph: no integral affine shift within kbound = ", kbound,
