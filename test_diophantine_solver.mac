@@ -2832,7 +2832,9 @@ test_class_coverage_item9() := block([box],
     check("item9 [-6,-6,6,2,-2,-4]: no brute-force point lost",
           sublist(%brute_points([-6,-6,6,2,-2,-4], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
-          [])),
+          []),
+    check("item9 [-6,-6,6,2,-2,-4]: brute force finds 6 points (anchors the loss check)",
+          length(%brute_points([-6,-6,6,2,-2,-4], box)), 6)),
 
   block([r],
     r : %solve_hyperbolic_legendre([-4,4,4,1,-2,-3], [x, y]),
@@ -2845,7 +2847,9 @@ test_class_coverage_item9() := block([box],
     check("item9 [-4,4,4,1,-2,-3]: no brute-force point lost",
           sublist(%brute_points([-4,4,4,1,-2,-3], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
-          [])),
+          []),
+    check("item9 [-4,4,4,1,-2,-3]: brute force finds 4 points (anchors the loss check)",
+          length(%brute_points([-4,4,4,1,-2,-3], box)), 4)),
 
   /* the worst-shape pair: soluble equations formerly reported insoluble. The
      load-bearing assertions are the SHAPE ones — 'classes present and
@@ -2857,6 +2861,7 @@ test_class_coverage_item9() := block([box],
                member('classes, map(lhs, r))),
     check_not("item9 [-3,-6,6,1,1,0]: carries no solutions key",
               member('solutions, map(lhs, r))),
+    check("item9 [-3,-6,6,1,1,0]: classes", length(assoc('classes, r)), 1),
     check("item9 [-3,-6,6,1,1,0]: no brute-force point lost",
           sublist(%brute_points([-3,-6,6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
@@ -2870,12 +2875,53 @@ test_class_coverage_item9() := block([box],
                member('classes, map(lhs, r))),
     check_not("item9 [3,6,-6,1,1,0]: carries no solutions key",
               member('solutions, map(lhs, r))),
+    check("item9 [3,6,-6,1,1,0]: classes", length(assoc('classes, r)), 1),
     check("item9 [3,6,-6,1,1,0]: no brute-force point lost",
           sublist(%brute_points([3,6,-6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
           []),
     check("item9 [3,6,-6,1,1,0]: brute force still finds exactly [0,0]",
           %brute_points([3,6,-6,1,1,0], box), [[0, 0]])),
+
+  /* THE FIFTH REPRODUCER — 26x²−91xy−26y²−58x−59y−71, cg=13, D=10985,
+     D/cg²=65, k=13. It matters more than the four above for three reasons:
+     its content and ladder power are far outside anything a sweep grid
+     generates; its lost points are astronomically large, so NO brute-force
+     oracle can ever find them and the defect was invisible to every box search
+     in this suite; and its coefficients are small and ordinary, which is the
+     warning about how unremarkable the triggering shape is.
+
+     Hence a CLASS-COUNT assertion plus a direct substitution check, not a
+     %points_in_box comparison — %brute_points would have to search a box of
+     ~10^20 to see the second class at all. Measured cost ~0.06 s. */
+  block([r, cf, seeds, ok, p],
+    cf : [26, -91, -26, -58, -59, -71],
+    r : %solve_hyperbolic_legendre(cf, [x, y]),
+    check_bool("item9 fifth reproducer: carries classes",
+               member('classes, map(lhs, r))),
+    check("item9 fifth reproducer: automorph_power", assoc('automorph_power, r),
+          13),
+    check("item9 fifth reproducer: classes (was 1 — one whole class lost)",
+          length(assoc('classes, r)), 2),
+    seeds : map(lambda([u], assoc('seed, u)), assoc('classes, r)),
+    /* every emitted seed must actually solve the equation — a class count
+       alone cannot tell a recovered class from an invented one */
+    ok : true,
+    for p in seeds do
+      if cf[1]*p[1]^2 + cf[2]*p[1]*p[2] + cf[3]*p[2]^2
+         + cf[4]*p[1] + cf[5]*p[2] + cf[6] # 0 then ok : false,
+    check_bool("item9 fifth reproducer: every emitted seed solves the equation",
+               ok),
+    /* the recovered class, named so a regression is legible rather than a bare
+       count change. Every class carries the same (Pm, sh) and the emitted seeds
+       are already canonical under it, so canonicalising the known point must
+       land on one of them. */
+    check_bool("item9 fifth reproducer: recovered class holds [4611818748, 1224735049]",
+               member(%canonical_seed(
+                        [4611818748, 1224735049],
+                        assoc('recurrence_matrix, first(assoc('classes, r))),
+                        assoc('shift, first(assoc('classes, r)))),
+                      seeds))),
 
   print("")
 )$
