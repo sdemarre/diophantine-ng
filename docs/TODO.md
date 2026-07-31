@@ -1844,3 +1844,68 @@ regression test.
 `= 0` treated as a divisor enumeration — in `_solve_xy_only`; its fix is the
 template. Item 2 is the missing-feature entry for the same function. Item 9
 is the other open silent wrong answer.
+
+---
+
+## 21. Two follow-ups the `infinite_p` contract review deferred
+
+Both were raised during task review of the `infinite_p`-contract branch,
+triaged by the whole-branch review as "real, but not merge-blocking", and are
+recorded here so they do not vanish with that branch's scratch ledger. Neither
+produces a wrong answer today; both are traps for the next person to touch the
+area.
+
+### (a) `%answer_infinite_p` falls through to a silent `false`
+
+`diophantine_solver.mac:2281`. The case table covers the five type strings
+`%classify_full` (`:239-259`) can return, and then ends in a bare `false)$`.
+That fall-through is unreachable today precisely because `%classify_full` is
+exhaustive — but the function's own docstring (`:2216-2223`) promises that a
+new conic type "gets a row to fill in", and a silent `false` is the opposite
+of that. A sixth type added to `%classify_full` without a matching row here
+would report every instance of it as finite, with nothing raised and nothing
+printed.
+
+**Fix:** replace the trailing `false` with
+`error("%answer_infinite_p: no row for conic type ", type_str)`. The whole
+point of the contract is that infiniteness is *stated*; an unstated type
+should be loud, not defaulted. Note the related trap one row earlier: the
+hyperbolic row (`:2249-2279`) is the documented exception that reads emitted
+shape, and its comment records that a *third* hyperbolic shape — item 2's and
+item 20's parametric lines — must extend that row or it will silently derive
+`false` too. That is the same defect class inside a single row.
+
+### (b) Four vacuous `infinite_p = false` assertions on sub-solvers
+
+`test_diophantine_solver.mac:974`, `:1707`, `:2607`, `:2616`. Each asserts
+`infinite_p = false` on a result produced by calling a *sub-solver* directly
+(`%solve_hyperbolic`, `%solve_hyperbolic_legendre`) rather than the dispatcher.
+Sub-solvers no longer write the key — deriving it is `%solve_diophantine_full`'s
+job under the new contract — so `assoc` reads an ABSENT key, gets `false`, and
+the assertion passes for the wrong reason. Each would keep passing if the
+sub-solver's behaviour inverted entirely.
+
+They are harmless today: each has a load-bearing sibling on the same result
+that pins the real behaviour — `method = "factorization"` at `:975`,
+`solutions = []` at `:1708`, `:2609` and `:2618` — and
+`test_known_class_loss_item9`'s header (`:2543-2552`) already documents the
+last two as vacuous by name. A fifth instance of the pattern had *no* sibling
+and was fixed during the branch. The neighbouring assertions that were
+converted read `member('classes, map(lhs, res))` instead, and that is the
+correct form: presence, not value, because `assoc` cannot distinguish an absent
+key from a stored `false`.
+
+**Fix:** delete the four, or convert them the same way if end-to-end coverage
+was the intent. Two of them (`:2607`, `:2616`) sit in the block item 9 will
+rewrite, so those are worth doing *with* item 9 rather than before it.
+
+While here: `:974`'s label reads `"dispatcher factorization infinite_p=false"`
+but the call on the line above it is `%solve_hyperbolic(...)`, a sub-solver —
+the surrounding comment says "THROUGH the dispatcher" and is wrong too. Nothing
+depends on the label, but it is how a reader concludes the key is covered
+end-to-end when it is not.
+
+**Related:** item 18 (bare data symbols) and item 19
+(`check_bool`/`check_not` silently no-op) are the other two follow-ups filed
+from the same branch. Item 19 is the reason (b) is worth caring about: a suite
+with no total-count assertion cannot tell a vacuous pass from a real one.
