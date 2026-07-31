@@ -2785,114 +2785,96 @@ test_coset_closure_item9() := block([M0, pts, out, ok, p],
   print("")
 )$
 
-/* CHARACTERIZATION TEST for docs/TODO.md item 9 — non-primitive forms with
- * automorph_power > 1 (the shift-ladder power `k`) can lose a whole solution
- * class, because %form_norm1_seeds's %pqa_periods(...,D,2) scan depth can
- * return representatives that all land in the wrong sub-orbit of the
- * congruence-invariant subgroup once k > 1, and %solve_hyperbolic_legendre's
- * lift gate then silently drops the class those representatives should have
- * produced.
+/* ========== TODO item 9: class coverage when automorph_power > 1 ==========
  *
- * THIS TEST PINS KNOWN-WRONG OUTPUT. It is not a feature test and passing it
- * is not evidence the defect is fixed — it is evidence the defect has not
- * SILENTLY CHANGED. The four equations below are docs/TODO.md item 9's
- * reproducers, confirmed on this commit by direct measurement (not copied
- * from the doc without checking):
+ * These four equations were the reproducers for item 9, the library's last
+ * known silent wrong answer: %solve_hyperbolic_legendre dropped a whole
+ * solution class whenever automorph_power k > 1, because the lift congruence
+ * is invariant under ⟨±M0^k⟩ but not under ⟨±M0⟩, so each orbit splits into k
+ * cosets and %form_norm1_seeds returned whichever ones its two-period PQa scan
+ * reached. %form_coset_closure now supplies the rest.
  *
- *   [-6,-6,6,2,-2,-4]  emits 1 class (automorph_power=4) and its forward/
- *                       backward expansion in a box of 120 loses 3 of the 6
- *                       %brute_points points: [-19,12], [0,1], [16,26].
- *   [-4,4,4,1,-2,-3]   emits 1 class (automorph_power=6) and loses 2 of 4:
- *                       [-51,83], [1,1].
- *   [-3,-6,6,1,1,0]    emits NO class at all — the finite shape, `solutions
- *                       = []` — and so loses the single brute-force point
- *                       [0,0].
- *   [3,6,-6,1,1,0]     same: no class, empty solutions, loses [0,0].
- *
- * The last two are the WORST SHAPE this defect can take: a soluble equation
- * (it has at least the solution [0,0]) reported as INSOLUBLE. That is why
- * their assertions check the emitted SHAPE — `solutions = []` and no
- * `classes` key — rather than a class count: %solve_hyperbolic_legendre's
- * early return emits `solutions` and omits `classes` entirely, so there is
- * no count to compare.
+ * THIS TEST NOW PINS CORRECT BEHAVIOUR, not a defect. It was
+ * test_known_class_loss_item9 and deliberately encoded the wrong answers; the
+ * assertions below are the corrected values its own header specified.
  *
  * SHAPE, NOT infinite_p, throughout. infinite_p is derived once by
- * %solve_diophantine_full and no sub-solver emits it (file-header HOUSE
- * RULE), so a result from %solve_hyperbolic_legendre never carries the key.
- * Which shape it returned is the observable: a live orbit carries 'classes,
- * a finite answer carries 'solutions. (The two `assoc(infinite_p, r) = false`
- * assertions on the last two equations survive only because assoc reads an
- * absent key as false; they are vacuous and logged as a deferred minor. The
- * `solutions = []` assertion beside each is the load-bearing one.)
+ * %solve_diophantine_full and no sub-solver emits it (file-header HOUSE RULE),
+ * so a result from %solve_hyperbolic_legendre never carries the key and
+ * asserting on it would be vacuous — assoc reads an absent key as false. Which
+ * shape came back is the observable: a live orbit carries 'classes, a finite
+ * answer carries 'solutions. (The two vacuous `assoc(infinite_p, r) = false`
+ * assertions that used to sit on the last two equations are deleted here, not
+ * converted: both equations now return the live shape, so the shape assertions
+ * are their correct replacement. That discharges two of TODO item 21(b)'s
+ * four; :974 and :1707 remain.)
  *
- * WHEN TODO ITEM 9 IS FIXED, UPDATE THESE ASSERTIONS to encode the corrected
- * behaviour instead of deleting the test. State every expectation as a shape
- * — the house rule forbids making the solver write infinite_p itself, so
- * "should report infinite_p = true" is not an instruction anyone may follow:
- *   - [-6,-6,6,2,-2,-4] should emit 2 classes and lose none of the 6 points.
- *   - [-4,4,4,1,-2,-3]  should emit 2 classes and lose none of the 4 points.
- *   - [-3,-6,6,1,1,0]   should emit the LIVE shape instead of the finite one
- *                       — a 'classes key with at least one class whose
- *                       expansion covers [0,0], and no 'solutions key.
- *                       %answer_infinite_p's hyperbolic row then derives
- *                       infinite_p = true from that shape, with no change to
- *                       the solver or to this file needed for the key itself.
- *   - [3,6,-6,1,1,0]    should likewise emit 'classes covering [0,0].
+ * The last two equations are the ones that mattered most: each has the
+ * solution [0,0] and was reported INSOLUBLE — `solutions = []`, from which
+ * %answer_infinite_p derived infinite_p = false for an equation with
+ * infinitely many solutions. They must now return the LIVE shape.
  *
- * EARLY EXIT: none. The four cases are four independent `block(...)` forms
- * run in sequence with no shared loop; there is no `return`, `go`, or
- * loop-breaking flag anywhere in this body, so nothing here exits early. */
-test_known_class_loss_item9() := block([box],
-  print("--- TODO item 9: known class-loss characterization (pins a KNOWN DEFECT, not correct behaviour) ---"),
+ * EARLY EXIT: none. The blocks below are independent `block(...)` forms run in
+ * sequence with no shared loop; there is no `return`, `go`, or loop-breaking
+ * flag anywhere in this body. */
+test_class_coverage_item9() := block([box],
+  print("--- TODO item 9: class coverage when automorph_power > 1 ---"),
   box : 120,
 
   block([r],
     r : %solve_hyperbolic_legendre([-6,-6,6,2,-2,-4], [x, y]),
-    /* SHAPE, NOT infinite_p: %solve_hyperbolic_legendre no longer emits the
-       key (file-header HOUSE RULE). What this line pins is that the defect is
-       a LOST CLASS, not a lost answer — the solver still returns a live orbit,
-       just one class short. That is "carries 'classes". */
-    check_bool("KNOWN DEFECT [-6,-6,6,2,-2,-4]: carries classes (correct shape)",
+    check_bool("item9 [-6,-6,6,2,-2,-4]: carries classes",
                member('classes, map(lhs, r))),
-    check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: automorph_power",
-          assoc(automorph_power, r), 4),
-    check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: classes (should be 2 when fixed)",
-          length(assoc(classes, r)), 1),
-    check("KNOWN DEFECT [-6,-6,6,2,-2,-4]: lost brute-force points (should be [] when fixed)",
+    check("item9 [-6,-6,6,2,-2,-4]: automorph_power",
+          assoc('automorph_power, r), 4),
+    check("item9 [-6,-6,6,2,-2,-4]: classes",
+          length(assoc('classes, r)), 2),
+    check("item9 [-6,-6,6,2,-2,-4]: no brute-force point lost",
           sublist(%brute_points([-6,-6,6,2,-2,-4], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
-          [[-19, 12], [0, 1], [16, 26]])),
+          [])),
 
   block([r],
     r : %solve_hyperbolic_legendre([-4,4,4,1,-2,-3], [x, y]),
-    /* SHAPE, NOT infinite_p — see the note on the equation above. */
-    check_bool("KNOWN DEFECT [-4,4,4,1,-2,-3]: carries classes (correct shape)",
+    check_bool("item9 [-4,4,4,1,-2,-3]: carries classes",
                member('classes, map(lhs, r))),
-    check("KNOWN DEFECT [-4,4,4,1,-2,-3]: automorph_power",
-          assoc(automorph_power, r), 6),
-    check("KNOWN DEFECT [-4,4,4,1,-2,-3]: classes (should be 2 when fixed)",
-          length(assoc(classes, r)), 1),
-    check("KNOWN DEFECT [-4,4,4,1,-2,-3]: lost brute-force points (should be [] when fixed)",
+    check("item9 [-4,4,4,1,-2,-3]: automorph_power",
+          assoc('automorph_power, r), 6),
+    check("item9 [-4,4,4,1,-2,-3]: classes",
+          length(assoc('classes, r)), 2),
+    check("item9 [-4,4,4,1,-2,-3]: no brute-force point lost",
           sublist(%brute_points([-4,4,4,1,-2,-3], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
-          [[-51, 83], [1, 1]])),
+          [])),
 
+  /* the worst-shape pair: soluble equations formerly reported insoluble. The
+     load-bearing assertions are the SHAPE ones — 'classes present and
+     'solutions absent — because that is what %answer_infinite_p reads to
+     derive infinite_p = true. */
   block([r],
     r : %solve_hyperbolic_legendre([-3,-6,6,1,1,0], [x, y]),
-    check("KNOWN DEFECT [-3,-6,6,1,1,0]: infinite_p (WRONG — equation is soluble, worst-shape defect)",
-          assoc(infinite_p, r), false),
-    check("KNOWN DEFECT [-3,-6,6,1,1,0]: solutions (should include [0,0] when fixed)",
-          assoc(solutions, r), []),
-    check("KNOWN DEFECT [-3,-6,6,1,1,0]: brute-force confirms [0,0] is a real solution missed",
+    check_bool("item9 [-3,-6,6,1,1,0]: carries classes (was: reported insoluble)",
+               member('classes, map(lhs, r))),
+    check_not("item9 [-3,-6,6,1,1,0]: carries no solutions key",
+              member('solutions, map(lhs, r))),
+    check("item9 [-3,-6,6,1,1,0]: no brute-force point lost",
+          sublist(%brute_points([-3,-6,6,1,1,0], box),
+                  lambda([p], not member(p, %points_in_box(r, box)))),
+          []),
+    check("item9 [-3,-6,6,1,1,0]: brute force still finds exactly [0,0]",
           %brute_points([-3,-6,6,1,1,0], box), [[0, 0]])),
 
   block([r],
     r : %solve_hyperbolic_legendre([3,6,-6,1,1,0], [x, y]),
-    check("KNOWN DEFECT [3,6,-6,1,1,0]: infinite_p (WRONG — equation is soluble, worst-shape defect)",
-          assoc(infinite_p, r), false),
-    check("KNOWN DEFECT [3,6,-6,1,1,0]: solutions (should include [0,0] when fixed)",
-          assoc(solutions, r), []),
-    check("KNOWN DEFECT [3,6,-6,1,1,0]: brute-force confirms [0,0] is a real solution missed",
+    check_bool("item9 [3,6,-6,1,1,0]: carries classes (was: reported insoluble)",
+               member('classes, map(lhs, r))),
+    check_not("item9 [3,6,-6,1,1,0]: carries no solutions key",
+              member('solutions, map(lhs, r))),
+    check("item9 [3,6,-6,1,1,0]: no brute-force point lost",
+          sublist(%brute_points([3,6,-6,1,1,0], box),
+                  lambda([p], not member(p, %points_in_box(r, box)))),
+          []),
+    check("item9 [3,6,-6,1,1,0]: brute force still finds exactly [0,0]",
           %brute_points([3,6,-6,1,1,0], box), [[0, 0]])),
 
   print("")
@@ -3216,7 +3198,7 @@ run_all_tests() := block([],
   test_infinite_p_contract(),
   test_hyperbolic_sweep(),
   test_coset_closure_item9(),
-  test_known_class_loss_item9(),
+  test_class_coverage_item9(),
   test_symbol_hygiene_item16(),
   test_param_alloc_item17(),
   print(""),

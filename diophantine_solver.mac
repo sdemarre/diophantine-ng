@@ -1291,6 +1291,14 @@ _pell_fundamental(D) := block(
  * Two periods: solutions of the norm-1 equation need not appear in the first
  * (TODO item 1, docs/lmm-extra-period-design.md).
  *
+ * WHICH representatives of a class this returns is NOT under its control and
+ * callers must not assume they are complete under the form's automorph group:
+ * the scan returns whichever the expansion reaches. %solve_hyperbolic_legendre
+ * closes the result under M0^j afterwards (%form_coset_closure, TODO item 9),
+ * which is what makes depth 2 sufficient FOR SUB-ORBIT COVERAGE. Depth remains
+ * the open question for CLASS ENUMERATION — that is item 1's, above, and the
+ * closure does not touch it.
+ *
  * SIGN CLOSURE: Y is always row[6] = B_i, a continued-fraction denominator, so
  * Y ≥ 0 and the scan can only ever emit one member of each ± pair. But
  * a(−X)²+b(−X)(−Y)+c(−Y)² = aX²+bXY+cY², so [−X,−Y] is a solution whenever
@@ -1726,6 +1734,9 @@ _pell_fundamental(D) := block(
  *   2. %form_square_scales    per g with g²|n, solve n/g² primitively
  *   3. %form_class_roots      roots of a·T²+b·T+c ≡ 0 (mod |n'|)
  *   4. %form_norm1_seeds      X = T·Y − n'·k  ⇒  P·Y²+Q·Yk+R·k² = 1
+ *   4b. %form_coset_closure   close the candidates under M0^j, j = 1…kpow−1,
+ *                            so every coset of the congruence-invariant
+ *                            subgroup gets one (TODO item 9)
  *   5. %form_automorph        the (t,u) of t²−fD·u²=4 → matrix + shift
  *
  * `vars` is unused, and it is NOT kept for the differential oracle's benefit —
@@ -1764,7 +1775,7 @@ _pell_fundamental(D) := block(
 %solve_hyperbolic_legendre(coeffs, vars) := block(
   [a, b, c, d, e, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
    cg, fa, fb, fc, fD, raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc,
-   ndeg],
+   ndeg, M0],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5],
   D : b^2 - 4*a*c,
@@ -1798,7 +1809,7 @@ _pell_fundamental(D) := block(
      under either reading. fa and fc are never both zero (a = c = 0 makes
      D = b² a perfect square, which the dispatcher factors instead). */
   aut  : %form_automorph(a, b, c, d, e, D, %automorph_kbound),
-  Pm   : aut[1],  sh : aut[2],  kpow : aut[3],
+  Pm   : aut[1],  sh : aut[2],  kpow : aut[3],  M0 : aut[4],
   r    : Pm[1][1],
   s    : if fa # 0 then Pm[2][1]/fa else -Pm[1][2]/fc,
 
@@ -1859,6 +1870,20 @@ _pell_fundamental(D) := block(
                            g*(m2*p[1] + q2*p[2])], raw)
       )
     ),
+
+    /* STAGE 4b — SUB-ORBIT CLOSURE (TODO item 9).  The gate below is invariant
+       under ⟨±M0^kpow⟩, not under ⟨±M0⟩, so each orbit of the homogeneous form
+       splits into kpow cosets and the loop above emitted only whichever ones
+       the PQa scan reached.  Without this line a whole class is silently lost
+       whenever kpow > 1 — including, for two of the reproducers, every class,
+       yielding `solutions = []` for an equation with infinitely many.
+       A no-op when kpow = 1, which is every primitive form in the pinned
+       corpus and every one of TODO item 12's hot inputs — which is why this
+       fix does NOT carry the performance regression item 12 predicted.
+       Must sit HERE: after the gate the rejected candidates are already gone,
+       before the scale loop there is nothing to close. */
+    raw : %form_coset_closure(raw, M0, kpow),
+
     /* THE integrality gate — one congruence test per candidate seed */
     block([lifted, p],
       lifted : [],
