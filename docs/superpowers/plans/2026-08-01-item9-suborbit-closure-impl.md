@@ -597,8 +597,8 @@ Expected: `Results: 645 passed, 0 failed`.
 
 Then confirm nothing outside the item 9 block moved — the spec's sweep predicts zero other movement, so any other change is a finding to report, not to absorb:
 
-Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -c 'FAIL'`
-Expected: `0`
+Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -cE '^  FAIL: '`
+Expected: `0`. **Anchor the pattern** — a bare `grep -c 'FAIL'` returns 3 on a fully green run, because batch mode echoes the definitions of `check`, `check_bool` and `check_not` and each contains `FAIL:` in a `print`.
 
 - [ ] **Step 9: Commit**
 
@@ -684,6 +684,38 @@ Append this block inside `test_class_coverage_item9`, immediately **before** its
 
 ```
 
+- [ ] **Step 1b: Close two coverage gaps Task 3's review found**
+
+Both are in the four blocks Task 3 wrote, and both are cheap. They are folded in here because this is the task that hardens this test block.
+
+**(a) The two worst-shape equations pin shape but never class count.** An over-generating closure — one emitting spurious extra classes — would go uncaught on exactly the two equations that matter most. Add to the `[-3,-6,6,1,1,0]` block, after its `carries no solutions key` assertion:
+
+```maxima
+    check("item9 [-3,-6,6,1,1,0]: classes", length(assoc('classes, r)), 1),
+```
+
+and the matching line in the `[3,6,-6,1,1,0]` block:
+
+```maxima
+    check("item9 [3,6,-6,1,1,0]: classes", length(assoc('classes, r)), 1),
+```
+
+**(b) `no brute-force point lost` passes vacuously if the oracle returns `[]`.** The two worst-shape equations already anchor this with `brute force still finds exactly [0,0]`; the first two equations have no such anchor. Add to the `[-6,-6,6,2,-2,-4]` block:
+
+```maxima
+    check("item9 [-6,-6,6,2,-2,-4]: brute force finds 6 points (anchors the loss check)",
+          length(%brute_points([-6,-6,6,2,-2,-4], box)), 6),
+```
+
+and to the `[-4,4,4,1,-2,-3]` block:
+
+```maxima
+    check("item9 [-4,4,4,1,-2,-3]: brute force finds 4 points (anchors the loss check)",
+          length(%brute_points([-4,4,4,1,-2,-3], box)), 4),
+```
+
+The counts 6 and 4 come from the original defect report, which recorded 3 of 6 and 2 of 4 points lost. **If either count comes back different, do not adjust it to match** — report it, because the lost-point assertions above it were written against those same totals.
+
 - [ ] **Step 2: Run the suite to verify the fifth-reproducer assertions pass**
 
 This task's test is written *after* the fix, so it should pass immediately — that is expected, and it is a characterization pin rather than a TDD cycle. What must be verified is that it is **not vacuously passing**.
@@ -693,15 +725,17 @@ Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep 'fifth repr
 Expected: five `PASS:` lines, none missing. **A missing line is a failure, not a pass** — `check_bool` takes neither branch on a non-boolean and prints nothing at all (TODO item 19). Count them.
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -5`
-Expected: `Results: 650 passed, 0 failed`.
+Expected: `Results: 654 passed, 0 failed` — 645, plus this task's 5 fifth-reproducer assertions, plus the 4 added in Step 1b.
 
 - [ ] **Step 3: Verify the pin is load-bearing**
 
 Confirm the class-count assertion would have caught the defect. Temporarily comment out the `raw : %form_coset_closure(raw, M0, kpow),` line in `diophantine_solver.mac`, run:
 
-`maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -c 'FAIL'`
+`maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -E '^  FAIL: '`
 
-Expected: a non-zero count including the fifth reproducer's class assertion. Then **restore the line** and re-run to confirm `Results: 650 passed, 0 failed` before committing.
+**Anchor the pattern with `^  FAIL: `.** A bare `grep -c 'FAIL'` returns 3 on a *fully green* run — batch mode echoes the definitions of `check`, `check_bool` and `check_not`, each of which contains the string `FAIL:` in a `print`. It can never return 0, so it cannot distinguish pass from fail.
+
+Expected: real `FAIL:` lines including the fifth reproducer's class assertion. Then **restore the line** and re-run to confirm `Results: 654 passed, 0 failed` before committing.
 
 - [ ] **Step 4: Commit**
 
@@ -719,7 +753,7 @@ Its content and ladder power are both 13, far outside anything the sweep
 grid generates, which is what makes it the evidence that the closure
 reaches k beyond the tested range.
 
-Suite: 650 passed, 0 failed."
+Suite: 654 passed, 0 failed."
 ```
 
 ---
@@ -776,7 +810,7 @@ it — that is **item 1**, still open.
 `test_class_coverage_item9` — the former `test_known_class_loss_item9`, whose
 assertions encoded the known-wrong answers and now encode the correct ones,
 plus the fifth reproducer pinned as a class count with a substitution check on
-every emitted seed. Suite: **650 passed, 0 failed** (baseline 634).
+every emitted seed. Suite: **654 passed, 0 failed** (baseline 634).
 
 The rest of this entry is the original report, kept for the derivation.
 
@@ -853,8 +887,75 @@ In item 21(b), replace its **Fix** paragraph (`docs/TODO.md:2027-2029`) with:
 **Fix:** delete them, or convert them the same way if end-to-end coverage was
 the intent. **Two of the four are done:** `:2607` and `:2616` sat in the block
 item 9 rewrote, both on equations that now return the live shape, so they were
-deleted and replaced by shape assertions. **`:974` and `:1707` remain open**,
-and this item stays open with them.
+deleted and replaced by shape assertions. **Two remain open** — the assertions
+labelled `"dispatcher factorization infinite_p=false"` and
+`"legendre C2 infinite_p false"`, each already sitting under a comment
+describing this exact absent-key hazard — and this item stays open with them.
+```
+
+**Identify those two by their assertion labels, not by line number.** The
+numbers originally filed in this item (`:974`, `:1707`) had already drifted to
+`:1048` and `:1786` by the time this plan ran, which is precisely why the
+labels are the durable reference.
+
+- [ ] **Step 4b: Fix the stale cross-reference Task 3 introduced**
+
+Task 3's rewritten header comment in `test_diophantine_solver.mac` carries the
+same stale numbers, inherited from this plan. Find the line reading
+
+```
+ * four; :974 and :1707 remain.)
+```
+
+and replace it with
+
+```
+ * four; the "dispatcher factorization infinite_p=false" and "legendre C2
+ * infinite_p false" assertions remain.)
+```
+
+- [ ] **Step 4c: File a new item 22 for the unguarded `length(assoc(...))` crash**
+
+This came out of Task 4's review and was explicitly ruled a *file it, don't fix it* by the project owner, on the grounds that a partial fix is the hazard (item 18's rule). Append to `docs/TODO.md`, after item 21:
+
+```markdown
+## 22. `length(assoc(key, res))` kills the whole suite instead of failing one assertion
+
+**Status: open. Test-harness robustness, 17 sites in
+`test_diophantine_solver.mac`. Filed during the item 9 work; deliberately not
+fixed there, because fixing 5 of 17 sites leaves the same trap everywhere else
+while making the suite look repaired.**
+
+**Where:** every `length(assoc(<key>, <res>))` read in the suite — 12
+pre-existing (`:717`, `:1574`, `:1751`, `:1760`, `:1769`, `:1779`, `:1781`,
+`:1940`, `:1947`, `:1951`, `:2228`, `:2255`, `:2263`) plus 5 added by the item
+9 work (`:2831`, `:2846`, `:2864`, `:2878`, `:2905`).
+
+**Issue.** `assoc` returns `false` for an absent key, and `length(false)` is a
+hard Maxima error, not a value. So an assertion that *should* report "expected
+2 classes, got the finite shape" instead **aborts the batch run**: no
+`Results:` line is printed, and every test function scheduled after the crash
+point never runs at all. Observed live, not theorised — disabling item 9's
+closure to prove its pin was load-bearing crashed at `:2864` and silently
+skipped `test_symbol_hygiene_item16` and `test_param_alloc_item17`.
+
+**Why it matters.** The grading contract does catch it — a missing `Results:`
+line is defined as failure — but coarsely: one regression erases the pass/fail
+signal for every later test, so the run reports nothing about code the
+regression never touched. That is the opposite of what a suite is for.
+
+**Related — this is item 19's mirror image.** Item 19 is an assertion that
+*vanishes silently* on a non-boolean; this is an assertion that *takes the
+whole run down* on an absent key. Both stem from reading a value whose shape
+was not checked first, and both are invisible in a green run. Fix them
+together if either is picked up.
+
+**Fix direction.** A small helper — `%tst_nclasses(res)` returning `-1` (or a
+sentinel symbol) when `'classes` is absent — applied in one sweep, per item
+18's rule. The presence-test idiom the suite already uses in places,
+`member('classes, map(lhs, res))`, is the right guard; note that `assoc`
+cannot distinguish an absent key from a stored `false`, which is the same root
+cause item 21(b) records.
 ```
 
 - [ ] **Step 5: Verify the doc edits are internally consistent**
@@ -867,7 +968,7 @@ Read back the edited sections and confirm:
 - [ ] **Step 6: Run the suite one final time**
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -5`
-Expected: `Results: 650 passed, 0 failed`. Docs-only changes cannot move it; this is confirmation the working tree is clean and committable.
+Expected: `Results: 654 passed, 0 failed`. Docs-only changes cannot move it; this is confirmation the working tree is clean and committable.
 
 - [ ] **Step 7: Commit**
 
@@ -901,8 +1002,8 @@ items 18 and 21(b) without marking either done."
 | Task 1 | +2 | 636 |
 | Task 2 | +7 | 643 |
 | Task 3 | −14 old, +16 new | **645** (at RED: 635 passed / 10 failed) |
-| Task 4 | +5 | **650** |
-| Task 5 | docs only | 650 |
+| Task 4 | +5 fifth-reproducer, +4 from Task 3's review (Step 1b) | **654** |
+| Task 5 | docs only | 654 |
 
 **If an observed count differs, do not adjust expected values to match** — count the assertions actually written and report the discrepancy. The pass/fail split is what matters; the total is a cross-check on it.
 
