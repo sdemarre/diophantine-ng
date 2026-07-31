@@ -55,8 +55,8 @@
  * It states a property of the equation's conic class — see
  * %answer_infinite_p, which is the single place it is decided and carries
  * the case table with each row's justification.  A solver branch must NOT
- * put 'infinite_p into its result literal; %solve_diophantine_full appends
- * the derived value to every result it returns, including its early ones.
+ * put 'infinite_p into its result literal; %solve_diophantine_full DERIVES
+ * the value for every result it returns, including its early ones.
  *
  * Two reasons this is a rule and not a preference.  Setting it per branch is
  * exactly how TODO items 10 and 14 each got a wrong value in opposite
@@ -409,8 +409,12 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
        where the lines are at x,y = -1/2 and carry no lattice points) — an
        empty return here is a genuine "no integer solutions".
 
-       Built with cons and reversed, so the emitted order is fixed_v1 first;
-       solution_set and the tests depend on it. */
+       Built with two `cons` prepends written in REVERSE order — fixed_v2 is
+       consed first, fixed_v1 second and so ends up at the head — so the
+       emitted order is fixed_v1 first.  There is no reverse() call; the order
+       is an emergent effect of the guard order below.  Do not "tidy" the two
+       guards back into d-then-e reading order: solution_set and the tests
+       depend on the emitted order. */
     if mod(d, b) = 0 then
       solutions : cons([fixed_v2, -d/b], solutions),
     if mod(e, b) = 0 then
@@ -2243,11 +2247,32 @@ _pell_fundamental(D) := block(
   ),
 
   if type_str = "hyperbolic" then
-    /* %solve_hyperbolic_legendre has already collapsed all-degenerate orbits
-       to a point list (TODO item 14), and the perfect-square path never
-       emitted classes, so "still carries classes" is exactly "has a live
-       orbit".  %orbit_degenerate_p is called once, in the solver, where the
-       orbit data actually is.
+    /* THE DOCUMENTED EXCEPTION to "stated rather than inferred" above.  This
+       row alone discriminates on the EMITTED SHAPE, and it does so because
+       the hyperbolic type genuinely splits on data the conic class does not
+       determine: Δ > 0 and non-square is a live automorph orbit, Δ a perfect
+       square factors into lines, and an orbit whose seed is its own fixed
+       point is a single point (TODO item 14).  The other four rows read only
+       type_str, coeffs and soluble_p — quantities fixed before any solver
+       ran — because for those types the class settles the answer.  Here it
+       does not, so the sub-solver's own finding is the input.
+
+       %solve_hyperbolic_legendre has already collapsed all-degenerate orbits
+       to a point list, and the perfect-square path never emitted classes, so
+       "still carries classes" is exactly "has a live orbit" across the two
+       shapes that exist TODAY.  %orbit_degenerate_p is called once, in the
+       solver, where the orbit data actually is.
+
+       A THIRD HYPERBOLIC SHAPE MUST EXTEND THIS ROW.  TODO item 2's
+       perfect-square-with-linear-terms branch is specified
+       (docs/perfect-square-linear-design.md:105-109) to emit a parametric
+       solution_form for its C = 0 / ρ = 0 degenerate-lines case — infinite,
+       and carrying no classes.  Under the test below that derives FALSE, the
+       wrong answer, and a branch author obeying the file-header HOUSE RULE
+       (which forbids writing 'infinite_p into a branch literal) cannot
+       correct it from the branch.  Presence-of-classes is NOT exhaustive;
+       treat it as the enumeration of the shapes that exist, and add the new
+       shape here when it lands.
 
        Key PRESENCE, not assoc's value: assoc returns false for an absent key,
        indistinguishable from a stored false (file-header HOUSE RULE). */
@@ -2276,7 +2301,7 @@ _pell_fundamental(D) := block(
  *                        lines); solutions, solution_count otherwise
  *   hyperbolic        : solution_data, and — when infinite_p=false —
  *                        solutions, solution_count
- *                        (mirroring xy-only/elliptic) */
+ *                        (mirroring elliptic) */
 %solve_diophantine_full(eqn) := block([
   classified, type_str, D, coeffs, vars,
   sol_result, obstr, sols, is_inf,

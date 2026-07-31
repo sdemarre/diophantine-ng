@@ -2386,6 +2386,30 @@ test_infinite_p_contract() := block([r],
         assoc('infinite_p,
               solve_diophantine(x^2 + 2*x*y + y^2 + x - y - 2, true)), true),
 
+  /* The parabolic row is "true iff SOLUBLE", and its insoluble half is hard to
+     reach on purpose.  Every easy insoluble parabolic — (x+y)^2-2, (x+y)^2-3 —
+     is intercepted by the local-solubility test in %solve_diophantine_full and
+     returns method = "local_obstruction", so it exercises the predicate's
+     `soluble_p = false` FIRST clause and never reaches the parabolic row at
+     all.  The answer is right either way, which is why this went unnoticed.
+
+     (x+y)^2 - 3045 does reach it.  3045 is not a perfect square (55^2 = 3025,
+     56^2 = 3136), so u = x+y has no integer value with u^2 = 3045; but 3045 is
+     a quadratic residue mod every prime in test_solubility's list
+     (2,3,5,...,31), so no local obstruction is found and %solve_parabolic is
+     called and returns [] branches.  That is the only way the parabolic row's
+     own false is derived end-to-end.
+
+     Both facts in ONE assertion deliberately: pinning infinite_p alone would
+     still pass if a future change routed this back through the
+     local-obstruction short-circuit, which is exactly the coverage hole this
+     row exists to close.  Sibling reproducers, same construction:
+     (x+y)^2-3094, (x+y)^2-3705, (x+y)^2+341, (x+y)^2+1364, (x+y)^2+2261. */
+  r : solve_diophantine((x + y)^2 - 3045, true),
+  check("contract: parabolic insoluble (x+y)^2-3045 reaches the parabolic row",
+        [assoc('method, r), assoc('infinite_p, r)],
+        ["parabolic_branches", false]),
+
   /* xy-only splits on M = d*e - b*f, and the split is INVISIBLE to a solution
      count: xy-6 has 8 solutions and is finite, xy+x+y+1 has infinitely many. */
   check("contract: xy-only M#0 xy-6",
