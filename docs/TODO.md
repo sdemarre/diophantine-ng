@@ -121,7 +121,7 @@ linear-in-`x` reduction): [`perfect-square-linear-design.md`](perfect-square-lin
 
 **Reproducers** (each confirmed to raise the stated error, all in well under
 0.03 s — these are the *loud* half of the perfect-square gap; the silent half is
-item 10):
+item 20, the homogeneous `f = 0` case that returns `[]` instead of the lines):
 
 | equation | `D` | error raised |
 |---|---|---|
@@ -1825,12 +1825,12 @@ Three call-site consequences, all with precedent in the item 10 fix:
 the same function — linear terms (`d ≠ 0` or `e ≠ 0`) and `a = 0` — and
 presents itself explicitly as **the loud half** of the perfect-square gap:
 "each confirmed to raise the stated error … these are the *loud* half of the
-perfect-square gap; the silent half is item 10". Every one of its five
-reproducers `error()`s. This case raises nothing, passes every guard item 2
-names, and returns a wrong answer, so folding it into item 2 would falsify
-that item's own framing and hide a correctness defect inside a
-missing-feature entry. Item 2's pointer at the silent half now points at a
-RESOLVED item; it should point here instead.
+perfect-square gap". Every one of its five reproducers `error()`s. This case
+raises nothing, passes every guard item 2 names, and returns a wrong answer,
+so folding it into item 2 would falsify that item's own framing and hide a
+correctness defect inside a missing-feature entry. Item 2's pointer at the
+silent half used to name item 10; now that item 10 is RESOLVED it points
+here.
 
 The two items do share a fix site, and `perfect-square-linear-design.md`
 already anticipates this shape — its "Output shapes" section
