@@ -4019,6 +4019,37 @@ test_lisp_oracle_item25() := block(
   check("item 25: every lattice point, all coefficients zero",
         length(dio_brute_force(0, 0, 0, 0, 0, 0, 2)), 25),
 
+  /* 5. The opt-in fixnum path.  It must agree exactly with the default path
+     wherever it is allowed to run at all. */
+  for cf in [[1, 10, -11, -12, -1, -1],
+             [1, 0, -1, 0, 0, -24],
+             [0, 1, 0, 0, 0, -6]] do
+    check(sconcat("item 25: fixnum path = generic path for ", string(cf)),
+          dio_brute_force(cf[1], cf[2], cf[3], cf[4], cf[5], cf[6], box, true),
+          dio_brute_force(cf[1], cf[2], cf[3], cf[4], cf[5], cf[6], box)),
+
+  /* 6. The guard.  This is the whole reason the fixnum path is opt-in rather
+     than default: the same call WITHOUT the flag is correct (assertion 3
+     above), and with it the answer would silently wrap -- so it must raise
+     instead.  errcatch returns [] when its argument raised. */
+  check("item 25: fixnum path refuses a box that would overflow",
+        errcatch(dio_brute_force(10^18, 0, 10^18, 0, 0, -2*10^18, 2, true)),
+        []),
+
+  /* The guard must not be trigger-happy: an ordinary equation is fine. */
+  check_bool("item 25: fixnum path accepts an ordinary box",
+             is(dio_brute_force(1, 0, -1, 0, 0, -24, 12, true)
+                = dio_brute_force(1, 0, -1, 0, 0, -24, 12))),
+
+  /* The bound is on the ACCUMULATOR, not just the emitted values, and the
+     accumulator steps one past the box -- so a c*y^2 form with box 1 must be
+     refused even though |c| itself is under most-positive-fixnum.  This is
+     the case that the obvious bound (|a|+..+|e|)*box^2+|f| accepts and that
+     then overflows on the first incf. */
+  check("item 25: guard covers the difference term, not only the polynomial",
+        errcatch(dio_brute_force(0, 0, 4611686018427387000, 0, 0, 0, 1, true)),
+        []),
+
   true
 )$
 

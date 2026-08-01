@@ -43,6 +43,37 @@ The constant c + e is folded into a single literal."
     (if terms `(+ ,@(nreverse terms)) 0)))
 
 ;;; ---------------------------------------------------------------------------
+;;; Fixnum safety
+;;;
+;;; The old implementation (~/src/diophantine-old/dio_lisp_helpers.lisp:80)
+;;; declares fixnum under (safety 0), which WRAPS SILENTLY.  Silent wrong
+;;; answers are this project's recurring failure mode and an oracle is the last
+;;; place to accept one, so the fast path is opt-in and checked once here, at
+;;; construction -- never per lattice point.
+;;;
+;;; Two subtleties, both cases where the obvious bound
+;;; (|a|+|b|+|c|+|d|+|e|)*box^2 + |f| ACCEPTS a box that overflows:
+;;;
+;;;   1. The accumulator runs one step past the box.  The inner loop incf's fxy
+;;;      after processing y = box, so it transiently holds f(x, box+1).  Hence
+;;;      box+1 throughout.
+;;;   2. The difference term is not covered by the polynomial bound.  For c*y^2
+;;;      with box = 1 the polynomial bound is |c| while the increment c*(2y+1)
+;;;      reaches 3|c| -- so a c just under most-positive-fixnum passes and then
+;;;      overflows on the first incf.
+;;;
+;;; The two parts are SUMMED rather than maxed, which also bounds the
+;;; intermediate fxy + delta.  The result is loose; that is the safe direction.
+;;; ---------------------------------------------------------------------------
+
+(defun %oracle-fixnum-safe-p (a b c d e f box)
+  "True when no intermediate of the generated fixnum loop can leave fixnum range."
+  (let* ((n     (1+ box))
+         (poly  (+ (* (+ (abs a) (abs b) (abs c) (abs d) (abs e)) n n) (abs f)))
+         (delta (+ (* (+ (* 2 (abs c)) (abs b)) n) (abs c) (abs e))))
+    (< (+ poly delta) most-positive-fixnum)))
+
+;;; ---------------------------------------------------------------------------
 ;;; The oracle
 ;;; ---------------------------------------------------------------------------
 
@@ -51,19 +82,22 @@ The constant c + e is folded into a single literal."
 returns every integer solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 as a Maxima
 list of Maxima pairs, in ascending lexicographic order by (x, y).
 
-The closure is compiled with the coefficients baked in as literals.  Arithmetic
-is generic, so it promotes to bignum and is correct at any coefficient size."
-  (declare (ignore fixnump))            ; Task 2
+Arithmetic is generic by default, so it promotes to bignum and is correct at any
+coefficient size.  FIXNUMP requests the declared-fixnum fast path, which is
+refused with an error when the box could overflow -- see %oracle-fixnum-safe-p."
+  (when (and fixnump (not (%oracle-fixnum-safe-p a b c d e f box)))
+    (merror "dio_brute_force: fixnum path would overflow at box ~a; omit the fixnum flag" box))
   (compile nil
     `(lambda ()
-       (declare (optimize (speed 3) (safety 1)))
+       (declare (optimize (speed 3) (safety ,(if fixnump 0 1))))
        (let ((result '()))
-         (loop for x from ,(- box) to ,box do
+         (loop for x ,@(when fixnump '(fixnum)) from ,(- box) to ,box do
            ;; fxy starts at f(x, -box) and is stepped by the forward
            ;; difference, so the polynomial is evaluated once per ROW rather
            ;; than once per lattice point.
            (let ((fxy ,(%oracle-poly-form a b c d e f 'x (- box))))
-             (loop for y from ,(- box) to ,box do
+             ,@(when fixnump '((declare (type fixnum fxy))))
+             (loop for y ,@(when fixnump '(fixnum)) from ,(- box) to ,box do
                (when (zerop fxy)
                  (push (list '(mlist simp) x y) result))
                (incf fxy ,(%oracle-delta-form b c e 'x 'y)))))
