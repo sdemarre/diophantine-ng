@@ -5,10 +5,13 @@
 ;;; This file is TEST INFRASTRUCTURE.  Nothing in diophantine_solver.mac uses
 ;;; it and nothing in it is part of the library's public API.
 ;;;
-;;; The point is that the Maxima interpreter, not simplification, is what makes
-;;; the existing oracles slow: on x^2+10xy-11y^2-12x-y-1 over a +-300 box,
-;;; ratsimp(subst(...)) per point takes 1.30 s, hand-inlining the arithmetic
-;;; still in Maxima takes ~1.0 s, and this file takes 0.002 s -- about 650x.
+;;; For dio_brute_force below, the point is that the Maxima interpreter, not
+;;; simplification, is what makes the existing oracles slow: on
+;;; x^2+10xy-11y^2-12x-y-1 over a +-300 box, ratsimp(subst(...)) per point
+;;; takes 1.30 s, hand-inlining the arithmetic still in Maxima takes ~1.0 s,
+;;; and this file takes 0.002 s -- about 650x. dio-points-scan further down
+;;; this file tells a different story -- see its docstring and TODO item 25
+;;; ("Resolved") -- where the algorithm, not the interpreter, was decisive.
 
 (in-package :maxima)
 

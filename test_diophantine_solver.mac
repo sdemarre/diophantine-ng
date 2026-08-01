@@ -2355,12 +2355,13 @@ test_hyperbolic_differential() := block(
   check_bool("ground truth: anchor new path covers brute force",
              sublist(bf, lambda([p], not member(p, %points_in_box(res, 3000)))) = []),
 
-  /* %brute_points now bounds BOTH x and y to the box, matching
-   * %points_in_box's region exactly, so 300 is safe here for the same reason
-   * it is safe for the anchor above: box=100/200/300/500/1000/3000 were all
-   * checked directly and agree (bf is [[9,3],[9,118],[34,13]] at 300, nothing
-   * missing at any of those sizes — the x=34 row's second y-root, 433, is
-   * correctly excluded by both helpers alike at box=300, not just one). */
+  /* %fast_points now bounds BOTH x and y to the box, matching
+   * %points_in_box's region exactly, so 3000 is safe here for the same
+   * reason it is safe for the anchor above: %fast_points([5,-13,1,-4,-4,-15],
+   * 3000) is [[9,3],[9,118],[34,13],[34,433]] — the x=34 row's second
+   * y-root, 433, is now INSIDE the box (it was excluded at the box=300 this
+   * assertion used to run at) and is correctly covered by %points_in_box,
+   * which is the added value of raising the box to 3000. */
   res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
   bf  : %fast_points([5, -13, 1, -4, -4, -15], 3000),
   check_bool("ground truth: 149-case new path covers brute force",
@@ -2421,7 +2422,7 @@ test_hyperbolic_differential() := block(
  * divides by 2c, so c = 0 raised. The ground truth is %fast_points now, and
  * dio_points has a c = 0 branch, but the exclusion itself stays -- widening the
  * grid is a coverage change, not part of this conversion.
- * That is 576 equations and ~3000 verified points in ~4 s.
+ * That is 576 equations and ~5440 verified points in ~1.4 s.
  *
  * THREE ASSERTIONS, in decreasing severity:
  *   1. no equation raises — an error escaping the public path is a defect;
@@ -2855,7 +2856,7 @@ test_hyperbolic_sweep() := block(
   check("sweep: no equation raises", bad_err, 0),
   check("sweep: no brute-force point is lost", bad_miss, 0),
   check("sweep: no emitted point violates F=0", bad_bogus, 0),
-  check_bool("sweep: at least 2000 points verified", npts >= 2000),
+  check_bool("sweep: at least 5000 points verified", npts >= 5000),
   print("    ", neq, " equations, ", npts, " points, ",
         elapsed_real_time() - t0, " s"),
 
@@ -2878,7 +2879,7 @@ test_hyperbolic_sweep() := block(
  * The consequence is worth stating plainly, because it is the shape of bug
  * TODO item 9 was: THIS TEST CANNOT DETECT A LOST CLASS. Every point it sees
  * is correct; a whole missing class is invisible to it. A one-off completeness
- * run over this corpus (box 60, the same %brute_points/%points_in_box pair the
+ * run over this corpus (box 60, the same %fast_points/%points_in_box pair the
  * sweep uses) found 0 missing points across all 125 at the time the corpus
  * landed — see the commit that added hyperbolic_examples.mac — but that is a
  * measurement, not a standing assertion.
@@ -3037,6 +3038,11 @@ test_coset_closure_item9() := block([M0, pts, out, ok, p],
  * flag anywhere in this body. */
 test_class_coverage_item9() := block([box],
   print("--- TODO item 9: class coverage when automorph_power > 1 ---"),
+  /* box stays at 120 deliberately -- do not raise it. This block's "finds
+   * 6/4 points" and "still finds exactly [0,0]" assertions below pin
+   * brute-force OUTPUT, which is box-dependent by nature: box 60 breaks the
+   * former, box >= 300 breaks the latter on two infinite-family equations.
+   * See docs/TODO.md item 25, "Boxes raised", for the record of this. */
   box : 120,
 
   block([r],
@@ -4110,34 +4116,39 @@ test_lisp_oracle_item25() := block(
  * not written in Lisp).  %brute_points cannot do c = 0 -- it raises -- so those
  * rows compare the two Lisp oracles only. */
 test_fast_oracle_item25b() := block(
-  [box, cf, aa, bb, cc, ff, n, r1, r2, r3, ok, t0],
+  [box, aa, bb, cc, dd, ff, n, r1, ok, t0],
   print(""),
   print("=== Item 25 part 2: O(box) compiled oracle ==="),
 
   box : 12,
 
   /* 1. Three-way agreement over a coefficient grid.  The grid is kept small
-     because dio_brute_force is O(box^2) and is in the comparison. */
+     because dio_brute_force is O(box^2) and is in the comparison.
+     d ranges over {0, 1} (e stays pinned at -2) so homogeneous-in-d shapes
+     reach the grid too, rather than only through the two hand-picked
+     c=0-whole-column assertions below; this doubles the grid to 288
+     equations at box 12, costing milliseconds. */
   ok : true,
   n  : 0,
   for aa in [-3, -1, 0, 2] do
     for bb in [-3, 0, 1] do
       for cc in [-2, 0, 1, 3] do
-        for ff in [-6, 0, 5] do block([c6, s1, s2, s3],
-          c6 : [aa, bb, cc, 1, -2, ff],
-          s1 : %fast_points(c6, box),
-          s2 : dio_brute_force(aa, bb, cc, 1, -2, ff, box),
-          n : n + 1,
-          if s1 # s2 then (
-            ok : false,
-            print("    MISMATCH vs dumb sweep: ", c6, " fast ", s1, " dumb ", s2)),
-          if cc # 0 then (
-            s3 : %brute_points(c6, box),
-            if s1 # s3 then (
+        for dd in [0, 1] do
+          for ff in [-6, 0, 5] do block([c6, s1, s2, s3],
+            c6 : [aa, bb, cc, dd, -2, ff],
+            s1 : %fast_points(c6, box),
+            s2 : dio_brute_force(aa, bb, cc, dd, -2, ff, box),
+            n : n + 1,
+            if s1 # s2 then (
               ok : false,
-              print("    MISMATCH vs %brute_points: ", c6, " fast ", s1,
-                    " maxima ", s3)))),
-  check("item 25b: agreement grid size is pinned", n, 144),
+              print("    MISMATCH vs dumb sweep: ", c6, " fast ", s1, " dumb ", s2)),
+            if cc # 0 then (
+              s3 : %brute_points(c6, box),
+              if s1 # s3 then (
+                ok : false,
+                print("    MISMATCH vs %brute_points: ", c6, " fast ", s1,
+                      " maxima ", s3)))),
+  check("item 25b: agreement grid size is pinned", n, 288),
   check_bool("item 25b: dio_points agrees with both other oracles", ok),
 
   /* 2. c = 0 shapes.  %brute_points raises on these, so only the two Lisp
@@ -4184,6 +4195,22 @@ test_fast_oracle_item25b() := block(
              is(elapsed_real_time() - t0 < 2)),
   check("item 25b: box 20000 finds the four known points",
         length(r1), 4),
+
+  /* 6. Guard behaviours, mirroring dio_brute_force's own guard assertions
+     above (item 25: a float coefficient / float box / negative box raises,
+     :4074-4088). dio-points-scan carries the identical integerp and box>=0
+     guards (dio_oracle.lisp:166-169), and it is the oracle every other test
+     in this file is believed against, so an unguarded regression here would
+     be worse, not better, than the same hole in dio_brute_force. */
+  check("item 25b: a float coefficient raises instead of fabricating solutions",
+        errcatch(dio_points(1.0, 0, -1, 0, 0, 0, 3)),
+        []),
+  check("item 25b: a float box raises",
+        errcatch(dio_points(1, 0, -1, 0, 0, 0, 3.0)),
+        []),
+  check("item 25b: a negative box raises",
+        errcatch(dio_points(1, 0, -1, 0, 0, 0, -1)),
+        []),
 
   true
 )$
