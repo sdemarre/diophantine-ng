@@ -1,7 +1,8 @@
 # TODO item 25 — compiled Lisp brute-force oracle
 
-**Status:** design, approved. Implements the first half of `docs/TODO.md`
-item 25.
+**Status:** implemented 2026-08-01 per
+`docs/superpowers/plans/2026-08-01-lisp-brute-force-oracle-impl.md`. The
+conversion of existing oracles (§6) remains out of scope and undone.
 
 **Scope note:** this is **test infrastructure only**. It adds a new oracle
 beside the existing ones and converts none of them. Nothing in

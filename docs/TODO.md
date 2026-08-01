@@ -2785,11 +2785,39 @@ obstructs, rather than pinning the literal pair, so those assertions stay green
 across either fix. Fixing this item should add assertions that pin the first
 obstructing prime and `stringp` on the message.
 
-## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead
+## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead — PARTIALLY RESOLVED
 
 **Status: open. Test-infrastructure performance. Does not touch the library —
 only the oracles the suite checks it against — so it cannot change an answer,
 only what we can afford to check.**
+
+**The oracle is built and verified (2026-08-01); no oracle is converted yet.**
+`dio_oracle.lisp` provides `dio_brute_force(a,b,c,d,e,f,box[,fixnump])`, a
+compiled closure with the coefficients spliced in as literals and a
+forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
+**0.002 s at box 300**, against 1.30 s for the `ratsimp(subst(…))` loop — about
+**650×**. Verified against both incumbent oracles as exact list equality,
+including the `c = 0` shapes `%brute_points` raises on. Suite: **801 passed, 0
+failed** (783 before).
+
+**What remains open is the conversion**, and with it the only measurement that
+decides whether it is worth doing: **per-call compile cost**. The suite's cost
+is spread over many small oracles rather than one large one, so thousands of
+equations means thousands of `compile` calls, and that has still not been
+measured. Until it is, no suite runtime has improved.
+
+**Parked review finding, and an idea for it, from building the fixnum fast
+path.** The fixnum guard's bound is deliberately conservative, and one suite
+assertion pins it less tightly than its name suggests: `guard covers the
+difference term, not only the polynomial` uses a coefficient so large that the
+polynomial term alone already exceeds `most-positive-fixnum`, so it would pass
+even against a guard that dropped the difference term. The guard code itself
+is hand-verified sound — it never accepts a box that wraps. A discriminating
+constant, if the assertion is ever tightened, is `c = 6·10¹⁷` (polynomial term
+2.4·10¹⁸ accepts, `max` 3·10¹⁸ accepts, summed 5.4·10¹⁸ rejects). The stronger
+alternative, deferred as probably overkill: drop the closed-form bound
+entirely and compute the exact extremum — differentiate the polynomial, solve
+for its zeros in Maxima with bignums, and decide accept/reject exactly.
 
 **Where:** every brute-force oracle in `test_diophantine_solver.mac`. Two shapes:
 
