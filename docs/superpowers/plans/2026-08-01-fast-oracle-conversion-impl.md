@@ -442,6 +442,144 @@ neither is called by any other test now."
 
 ---
 
+### Task 2b: Drop `dio_points`' per-call compile
+
+**Added mid-execution, 2026-08-01, on the human's decision.** Task 2 measured
+the conversion as a **0.7 s regression**, not a saving. Cause: `dio_points`
+compiles a fresh lambda per call, and `test_hyperbolic_sweep` calls it 576 times
+with different coefficients, so nothing can be cached.
+
+**Measured over the 336-equation grid at box 60:**
+
+| | time |
+|---|---|
+| per-call `compile` with coefficients spliced as literals | **0.663 s** |
+| one generic function, coefficients as arguments, compiled at load | **0.001 s** |
+
+663×, identical results (1560 points). Literal-splicing amortises its ~0.85 ms
+compile only when the inner loop runs box² times. **This scan runs box times, so
+the compile is the entire cost** — the technique that made `dio_brute_force` fast
+makes `dio_points` slow.
+
+`dio_brute_force` **keeps** its per-call compile: its inner loop does run box²
+times. (Measured for the record: at box 60 the generic version wins, 0.000 s
+against 0.002 s; at box 300 the spliced one wins, 0.002 s against 0.003 s. The
+crossover is around box 300, and it is called only by the cross-check at box 12
+— so this is a follow-up worth considering, not a change made here.)
+
+**Files:**
+- Modify: `dio_oracle.lisp`
+
+**Interfaces:**
+- Consumes: nothing.
+- Produces: `dio_points(a, b, c, d, e, f, box)` — **unchanged signature and
+  unchanged behaviour**, different construction. `make-points-oracle` ceases to
+  exist.
+
+- [ ] **Step 1: Replace the constructor with a single function**
+
+Delete `%oracle-points-form-quadratic`, `%oracle-points-form-linear` and
+`make-points-oracle`. Replace with one plain function holding the same
+algorithm, coefficients as arguments:
+
+```lisp
+(defun dio-points-scan (a b c d e f box)
+  "Scan x in [-box, box], solving for y at each x.  Returns every integer
+solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 with both coordinates in the box, as
+a Maxima list of Maxima pairs, ascending lexicographic by (x, y).
+
+NOT built by splicing coefficients into a compiled lambda, unlike
+dio_brute_force above -- deliberately.  That technique amortises its ~0.85 ms
+compile over an inner loop running box^2 times.  This scan runs box times, so
+the compile IS the cost: measured over 336 equations at box 60, per-call compile
+took 0.663 s against 0.001 s for this version.  Same answers, 663x."
+  (declare (optimize (speed 3) (safety 1)))
+  (unless (every #'integerp (list a b c d e f box))
+    (merror "dio_points: a, b, c, d, e, f and box must all be integers; got a=~a b=~a c=~a d=~a e=~a f=~a box=~a" a b c d e f box))
+  (when (< box 0)
+    (merror "dio_points: box must not be negative, got ~a" box))
+  (let ((result '()))
+    (if (zerop c)
+        ;; Linear in y: (b*x+e)*y + (a*x^2+d*x+f) = 0.  Still O(box).
+        (loop for x from (- box) to box do
+          (let ((bb (+ (* b x) e))
+                (aa (+ (* a x x) (* d x) f)))
+            (if (zerop bb)
+                ;; No y term at this x: every y works, or none does.
+                (when (zerop aa)
+                  (loop for y from (- box) to box do
+                    (push (list '(mlist simp) x y) result)))
+                (multiple-value-bind (q r) (truncate (- aa) bb)
+                  (when (and (zerop r) (<= (abs q) box))
+                    (push (list '(mlist simp) x q) result))))))
+        ;; Quadratic in y: c*y^2 + (b*x+e)*y + (a*x^2+d*x+f) = 0, so the
+        ;; leading coefficient is C and the discriminant is as below.
+        (loop for x from (- box) to box do
+          (let* ((bb (+ (* b x) e))
+                 (dy (- (* bb bb) (* 4 c (+ (* a x x) (* d x) f)))))
+            (when (>= dy 0)
+              (let ((rt (isqrt dy)))
+                ;; isqrt truncates, so squaring back is the perfect-square test.
+                (when (= (* rt rt) dy)
+                  (let ((ys '()))
+                    ;; rt = 0 is a double root: emit it ONCE.
+                    (dolist (s (if (zerop rt) '(1) '(1 -1)))
+                      (multiple-value-bind (q r)
+                          (truncate (+ (- bb) (* s rt)) (* 2 c))
+                        ;; truncate's remainder is the exact-divisibility test.
+                        (when (and (zerop r) (<= (abs q) box))
+                          (push q ys))))
+                    ;; x ascends in the loop, so sorting WITHIN the row is what
+                    ;; makes the whole result ascending lexicographic.  Which
+                    ;; sign gives the larger y depends on the sign of c.
+                    (dolist (y (sort ys #'<))
+                      (push (list '(mlist simp) x y) result))))))))) 
+    (cons '(mlist simp) (nreverse result))))
+
+(defun $dio_points (a b c d e f box)
+  "Maxima entry point: dio_points(a, b, c, d, e, f, box).
+
+The working oracle.  dio_brute_force is retained as the reference it is checked
+against -- see test_fast_oracle_item25b."
+  (dio-points-scan a b c d e f box))
+```
+
+Leave `make-oracle`, `$dio_brute_force`, `%oracle-poly-form`,
+`%oracle-delta-form` and `%oracle-fixnum-safe-p` exactly as they are.
+
+- [ ] **Step 2: Run the suite**
+
+Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -30`
+
+Expected: `Results: 815 passed, 0 failed` — **unchanged**. This is a
+construction change with identical behaviour; every existing assertion,
+including the three-way agreement grid and the `box 20000` budget, must still
+pass untouched. A changed count means the algorithm was altered in the move.
+
+- [ ] **Step 3: Confirm the regression is gone**
+
+Run: `/usr/bin/time -f "SUITE_WALL=%e s" maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -3`
+
+Expected: **at or below 35.9 s**, the pre-conversion baseline — Task 2 measured
+36.7 s with the per-call compile. Record the number; Task 3 spends against it.
+
+- [ ] **Step 4: Commit**
+
+```bash
+git add dio_oracle.lisp
+git commit -m "perf: drop dio_points' per-call compile
+
+Splicing coefficients into a compiled lambda amortises its ~0.85 ms compile over
+an inner loop running box^2 times. dio_points' loop runs box times, so the
+compile was the entire cost -- and the sweep calls it 576 times with different
+coefficients, so nothing could be cached. Measured over 336 equations at box 60:
+0.663 s before, 0.001 s after, identical results.
+
+dio_brute_force keeps its per-call compile; its inner loop does run box^2 times."
+```
+
+---
+
 ### Task 3: Measure, then raise the boxes
 
 **Files:**
