@@ -46,7 +46,7 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > perfect-square-discriminant hyperbolic case, the same defect class as item
 > 10 in a different solver path. It is now **RESOLVED** as well, and with
 > item 9's resolution too, no known silent wrong answer remained in the
-> library. **That claim was falsified on 2026-08-01 by item 23** — terms above
+> library. **That claim was superseded on 2026-08-01 by item 23** — terms above
 > degree 2 were silently dropped by `%extract_coeffs`, so the solver answered a
 > different equation from the one it was given, unsound and incomplete at once.
 > It was found while scoping item 3, not by a failing test: no case in the
