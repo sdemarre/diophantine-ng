@@ -4,6 +4,12 @@ display2d : false$
 /* Load the solver library */
 load("diophantine_solver.mac")$
 
+/* Item 25: compiled brute-force oracle for the tests.  Test infrastructure
+   only -- the library does not use it.  Must be a separate .lisp file loaded
+   this way: `:lisp` in a batch file reads a single LINE, so a multi-line defun
+   written after it fails with `incorrect syntax` on line 2. */
+load("dio_oracle.lisp")$
+
 tests_passed : 0$
 tests_failed : 0$
 
@@ -3944,6 +3950,78 @@ test_single_variable_item3() := block([res],
   print("")
 )$
 
+/* ITEM 25 — compiled Lisp brute-force oracle.
+ *
+ * The oracle is what every other test is believed against, so it is verified
+ * against the incumbent Maxima oracles before anything is converted to use it.
+ * Agreement is asserted as exact LIST EQUALITY, not set equality: ascending
+ * lexicographic order is part of dio_brute_force's contract (see the design
+ * doc's section 3), and it is measured to equal sort(%brute_points(...)).
+ *
+ * Two oracles are compared against, because neither covers everything:
+ *   - %brute_points solves the quadratic in y, so it cannot do c = 0 at all
+ *     (it raises).
+ *   - the ratsimp(subst(...)) double loop handles any shape but is O(box^2)
+ *     in the Maxima interpreter, so the box must stay small.
+ */
+test_lisp_oracle_item25() := block(
+  [box, cf, bp, orc, eq, brute, xi, yi],
+  print(""),
+  print("=== Item 25: compiled Lisp brute-force oracle ==="),
+
+  box : 12,
+
+  /* 1. Agreement with %brute_points, on the c # 0 equations it can handle.
+     These are real equations from the suite: item 2's linear-terms
+     reproducer, x^2-y^2=24, the 149-case, and the regression anchor. */
+  for cf in [[1, 10, -11, -12, -1, -1],
+             [1, 0, -1, 0, 0, -24],
+             [5, -13, 1, -4, -4, -15],
+             [-3, 1, 1, 2, -1, 1]] do (
+    bp  : %brute_points(cf, box),
+    orc : dio_brute_force(cf[1], cf[2], cf[3], cf[4], cf[5], cf[6], box),
+    check(sconcat("item 25: oracle = %brute_points for ", string(cf)),
+          orc, bp)
+  ),
+
+  /* 2. Agreement with the ratsimp(subst(...)) loop, INCLUDING c = 0 shapes
+     that %brute_points raises on: x*y-6 and 3x^2+xy-x (item 2's f = 0 case). */
+  for cf in [[1, 10, -11, -12, -1, -1],
+             [0, 1, 0, 0, 0, -6],
+             [3, 1, 0, -1, 0, 0],
+             [0, 0, 0, 2, 0, -6]] do (
+    eq : cf[1]*x^2 + cf[2]*x*y + cf[3]*y^2 + cf[4]*x + cf[5]*y + cf[6],
+    brute : [],
+    for xi : -box thru box do
+      for yi : -box thru box do
+        if ratsimp(subst([x = xi, y = yi], eq)) = 0 then
+          brute : cons([xi, yi], brute),
+    brute : sort(brute),
+    orc : dio_brute_force(cf[1], cf[2], cf[3], cf[4], cf[5], cf[6], box),
+    check(sconcat("item 25: oracle = ratsimp loop for ", string(cf)),
+          orc, brute)
+  ),
+
+  /* 3. Bignum correctness.  Item 13's 11y^2+18xy+73x^2-4512273113 is the
+     motivating real case, but its solutions are (+-7299, -+15580) and the box
+     is symmetric about the origin, so reaching them needs 213 million points.
+     Large coefficients over a TINY box are the same arithmetic affordably:
+     intermediates here reach 8*10^18 against most-positive-fixnum 4.6*10^18. */
+  check("item 25: bignum coefficients, 10^18 x^2 + 10^18 y^2 = 2*10^18",
+        dio_brute_force(10^18, 0, 10^18, 0, 0, -2*10^18, 2),
+        [[-1, -1], [-1, 1], [1, -1], [1, 1]]),
+
+  /* 4. Degenerate shapes. */
+  check("item 25: box 0 scans exactly the origin",
+        dio_brute_force(1, 1, 1, 1, 1, 0, 0), [[0, 0]]),
+  check("item 25: no solutions gives the empty list",
+        dio_brute_force(1, 0, 1, 0, 0, -3, 5), []),
+  check("item 25: every lattice point, all coefficients zero",
+        length(dio_brute_force(0, 0, 0, 0, 0, 0, 2)), 25),
+
+  true
+)$
+
 /* ========== Harness primitives: items 19 and 22 ==========
  *
  * These test the INSTRUMENT, not the library, which is why they run first:
@@ -4088,6 +4166,7 @@ run_all_tests() := block([],
   test_perfect_square_linear_item2(),
   test_legendre_large_n_item11(),
   test_single_variable_item3(),
+  test_lisp_oracle_item25(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
