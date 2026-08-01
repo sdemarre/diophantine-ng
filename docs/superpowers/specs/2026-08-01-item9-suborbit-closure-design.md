@@ -16,10 +16,17 @@ Let `M₀` be the fundamental matrix automorph of the **primitive** form and
 construction the least power whose affine shift is integral. The emitted
 recurrence matrix is `Pm = ±M₀^k`.
 
-The lift congruence is invariant under `⟨±M₀^k⟩`, not under `⟨±M₀⟩`. So each
-`⟨±M₀⟩`-orbit of the homogeneous form splits into `k` cosets of the
-congruence-invariant subgroup, and the gate accepts only some of them. When
-`k = 1` the two groups coincide and nothing can go wrong. When `k > 1` and the
+The lift gate is invariant under `⟨Pm⟩`, not under `⟨±M₀⟩`. **Corrected after
+implementation:** an earlier draft of this section said `⟨±M₀^k⟩`, which is
+wrong — that group contains `−I`, and the gate is not `−I`-invariant, since it
+keeps `(X+α)/sc` and `(Y+β)/sc` integral and that survives `[X,Y] → [−X,−Y]`
+only when `sc | 2α` and `sc | 2β`, false on all five reproducers
+(`[-6,-6,6,2,-2,-4]`: `α = 12, β = 36, sc = 180`). `⟨Pm⟩` has index **`2k`** in
+`⟨±M₀⟩`, with transversal `±M₀^j`, `j = 0 … k−1`. So each `⟨±M₀⟩`-orbit of the
+homogeneous form splits into `2k` cosets of the gate-invariant subgroup, and
+the gate accepts only some of them. When `k = 1` the powers coincide and only
+the sign coset remains, which `%form_norm1_seeds` already covers, so nothing can
+go wrong. When `k > 1` and the
 representatives `%form_norm1_seeds` returns all land in rejected cosets, **the
 entire class is dropped** — no error, just a shorter class list, or
 `solutions = []` for an equation with infinitely many solutions.
@@ -36,9 +43,19 @@ Close the candidate set under `M₀` before the lift gate:
 raw ← raw ∪ { M₀^j · p : p ∈ raw, j = 1 … k−1 }
 ```
 
-Every coset of `⟨±M₀^k⟩` in `⟨±M₀⟩` then has a candidate, whichever one the PQa
-scan reached. Negation needs no separate handling: `%form_norm1_seeds` already
-closes under `[X,Y] → [−X,−Y]` (its SIGN CLOSURE note).
+Each of the `k` **power** cosets of `⟨Pm⟩` in `⟨±M₀⟩` then has a candidate,
+whichever one the PQa scan reached. The remaining `k` **sign** cosets are
+covered by `%form_norm1_seeds`, which already closes under `[X,Y] → [−X,−Y]`
+(its SIGN CLOSURE note) and whose downstream rungs preserve that closure because
+each maps seeds linearly.
+
+**Corrected after implementation:** an earlier draft said negation "needs no
+separate handling", which reads as though the `j`-walk subsumed it. It does not
+— the two halves cover disjoint halves of the transversal and **both are
+load-bearing**. Measured with this closure in place and the negation append
+removed: 66 of 464 sweep tuples change class count, 37 of them with `k > 1`;
+`[3,3,-4,1,1,0]` (`k = 2`) falls from 3 classes to 0. Do not delete the append
+as redundant.
 
 The closure is **sound by construction**: `M₀` preserves the form value, so
 every added point is a genuine solution of the homogeneous equation, and the
@@ -205,7 +222,10 @@ therefore touched:
 
 - **4** change class count — exactly the four known grid reproducers.
 - **0** primitive forms change, so spec case 10 (`D = 28`, `k = 2`) is
-  bit-for-bit unaffected.
+  bit-for-bit unaffected. Note the closure *runs* on case 10 — it is primitive
+  but `k = 2`, and per §1 the mechanism depends only on `k`. "No primitive form
+  changes" is a measurement over this sweep, not a structural guarantee, and a
+  re-validation must not skip primitive forms on the strength of it.
 - **0** newly emitted seeds fail to satisfy their equation.
 - **0** errors raised.
 
@@ -237,7 +257,9 @@ does not — that warning applies to the rejected deeper-PQa fix:
 | reproducer 5 | 13 | 0.056 s | 0.062 s |
 
 Every one of item 12's hot inputs has `k = 1`, where the closure is skipped
-entirely. Where `k > 1` the overhead is `k−1` 2×2 integer multiplies per seed.
+entirely. **The `12.2 s → 9.8 s` row is run-to-run variance, not a speedup** —
+`k = 1` makes the closure a provable no-op on that equation, so it cannot have
+bought 2.4 s. The load-bearing rows are the "unchanged" ones. Where `k > 1` the overhead is `k−1` 2×2 integer multiplies per seed.
 Item 12 must be corrected to say so; it stays open on its own merits.
 
 ### Baseline

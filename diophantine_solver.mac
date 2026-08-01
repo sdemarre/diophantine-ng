@@ -1291,6 +1291,16 @@ _pell_fundamental(D) := block(
  * Two periods: solutions of the norm-1 equation need not appear in the first
  * (TODO item 1, docs/lmm-extra-period-design.md).
  *
+ * WHICH representatives of a class this returns is NOT under its control and
+ * callers must not assume they are complete under the form's automorph group:
+ * the scan returns whichever the expansion reaches. %solve_hyperbolic_legendre
+ * closes the result under M0^j afterwards (%form_coset_closure, TODO item 9),
+ * which is what makes depth 2 sufficient FOR SUB-ORBIT COVERAGE. Depth remains
+ * the open question for CLASS ENUMERATION — that is TODO item 1's second
+ * question, "is a two-period PQa scan sufficient for class enumeration in the
+ * live Legendre path?", which item 9 used to carry as a placeholder and which
+ * item 1 now owns explicitly. The closure does not touch it.
+ *
  * SIGN CLOSURE: Y is always row[6] = B_i, a continued-fraction denominator, so
  * Y ≥ 0 and the scan can only ever emit one member of each ± pair. But
  * a(−X)²+b(−X)(−Y)+c(−Y)² = aX²+bXY+cY², so [−X,−Y] is a solution whenever
@@ -1300,6 +1310,14 @@ _pell_fundamental(D) := block(
  * [3,−5], [−18,−5], [87,−110], [−417,−110] all lift to genuine solutions.) So
  * the negations are appended before the dedup, which then folds away any pair
  * that was already symmetric.
+ *
+ * THE NEGATION APPEND IS ALSO HALF OF TODO ITEM 9'S FIX — do not delete it as
+ * redundant now that %form_coset_closure exists. The lift gate is invariant
+ * under ⟨Pm⟩, of index 2k in ⟨±M0⟩; the closure's j-walk covers the k POWER
+ * cosets and this append covers the SIGNS. All three seed rungs downstream map
+ * seeds linearly, so they preserve it. Measured with the closure in place and
+ * this append removed: 66 of 464 sweep tuples change class count, 37 of them
+ * with k > 1 — e.g. [3,3,−4,1,1,0] (k=2) falls from 3 classes to 0.
  *
  * Accumulates every hit, so no early exit — a `for … unless` would be wrong
  * here, we want them all. */
@@ -1405,6 +1423,22 @@ _pell_fundamental(D) := block(
  * original-coefficient formulation (fa,fb,fc,fD = a,b,c,D), so every primitive
  * form — the whole pinned corpus — is unaffected.
  *
+ * RETURNS FOUR ELEMENTS: [Pm, shift, k, M0]. The fourth, M0, is the ε_fD¹
+ * matrix — the form's FUNDAMENTAL matrix automorph — and satisfies
+ * Pm = ±M0^k. It is UNNEGATED even when the ladder negated (r,s) to obtain an
+ * integral shift, and it does not depend on which rung won. TODO item 9's
+ * sub-orbit closure needs the generator rather than the emitted power: the
+ * lift gate is invariant under ⟨Pm⟩, and under nothing larger. ⟨Pm⟩ has index
+ * 2k in ⟨±M0⟩ — NOT k, because −I is not a gate symmetry: the gate keeps
+ * (X+α)/sc and (Y+β)/sc integral, which survives [X,Y] → [−X,−Y] only when
+ * sc | 2α and sc | 2β, false on all five item 9 reproducers (e.g.
+ * [−6,−6,6,2,−2,−4] has α=12, β=36, sc=180). A transversal is ±M0^j for
+ * j = 0 … k−1, so %form_coset_closure walks M0^1 … M0^(k−1) for the POWERS
+ * while %form_norm1_seeds' negation append supplies the SIGNS. Both halves are
+ * load-bearing — see %form_coset_closure's header for what deleting either
+ * costs.
+ * Every existing consumer indexes [1]/[2]/[3], so appending is compatible.
+ *
  * WHY fD AND NOT D (TODO item 8; the same D-versus-scaled-D slip as
  * %pell_unit_4's D ≡ 0 mod 4 branch). Scaling a form does not change its
  * automorphism GROUP — MᵀAM = A and Mᵀ(A/cg)M = A/cg are the same condition —
@@ -1459,7 +1493,7 @@ _pell_fundamental(D) := block(
  *    tripping the guard is a loud error rather than a fallback.
  *  - error() unwinds through the error/errcatch channel, independent of both. */
 %form_automorph(a, b, c, d, e, D, kbound) := catch(block(
-  [cg, fa, fb, fc, fD, e4, cur, k, r, s, sh, idx, guard],
+  [cg, fa, fb, fc, fD, e4, cur, k, r, s, sh, idx, guard, M0],
   if D <= 0 or %is_perfect_square(D) then
     error("%form_automorph: D must be a positive non-square, got ", D),
   if not integerp(kbound) or kbound < 1 then
@@ -1467,6 +1501,20 @@ _pell_fundamental(D) := block(
   cg : gcd(gcd(a, b), c),
   fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
   e4 : %pell_unit_4(fD),
+
+  /* M0 — the FUNDAMENTAL matrix automorph of the PRIMITIVE form, ε_fD¹.
+     Returned as the fourth element for TODO item 9's sub-orbit closure.
+     Two properties the caller depends on, neither of which holds for Pm:
+       - UNNEGATED. The ladder below may flip (r,s) → (−r,−s) before building
+         Pm; M0 never is. So Pm = ±M0^k, and the closure needs the generator,
+         not the sign the shift happened to require.
+       - INDEPENDENT OF THE RUNG. It is always the ε_fD¹ matrix, whereas Pm is
+         the ε_fD^k one.
+     Same parametrisation as the ladder body below — primitive coefficients and
+     fD, never a,b,c and D (TODO item 8; see WHY fD AND NOT D above). */
+  M0 : block([r0, s0],
+    r0 : (e4[1] - fb*e4[2])/2,  s0 : e4[2],
+    [[r0, -fc*s0], [fa*s0, r0 + fb*s0]]),
 
   /* idx = [⟨ε_fD⟩ : ⟨ε_D⟩], i.e. ε_D = ε_fD^idx: the least j ≥ 1 whose u' is
      divisible by cg, since (t,u') with cg | u' is exactly (t, cg·u) with
@@ -1490,7 +1538,7 @@ _pell_fundamental(D) := block(
       if sh # false then (r : -r,  s : -s)
     ),
     if sh # false then
-      throw([ [[r, -fc*s], [fa*s, r + fb*s]], sh, k ]),
+      throw([ [[r, -fc*s], [fa*s, r + fb*s]], sh, k, M0 ]),
     cur : %automorph_mul(cur, e4, fD)
   ),
   error("%form_automorph: no integral affine shift within kbound = ", kbound,
@@ -1498,6 +1546,92 @@ _pell_fundamental(D) := block(
         " automorph powers; the shift-integrality ladder is exhausted. ",
         "a=", a, " b=", b, " c=", c, " d=", d, " e=", e, " D=", D)
 ))$
+
+/* The candidate set closed under the form's FUNDAMENTAL matrix automorph:
+ * pts, followed by M0^j·p for every p in pts and every j = 1 … k−1.
+ *
+ * WHY (TODO item 9). %solve_hyperbolic_legendre's lift gate keeps the seeds
+ * whose affine lift is integral, and that gate is invariant under ⟨Pm⟩ — the
+ * group generated by the EMITTED automorph Pm = ±M0^k, with k =
+ * automorph_power the LEAST power whose affine shift is integral. ⟨Pm⟩ has
+ * index 2k in ⟨±M0⟩, not k: the gate is not −I-invariant either, since it keeps
+ * (X+α)/sc and (Y+β)/sc integral and that survives [X,Y] → [−X,−Y] only when
+ * sc | 2α and sc | 2β — false on all five item 9 reproducers
+ * ([−6,−6,6,2,−2,−4] has α=12, β=36, sc=180). So each ⟨±M0⟩-orbit of the
+ * homogeneous form splits into 2k cosets of the gate-invariant subgroup, with
+ * transversal ±M0^j for j = 0 … k−1, and %form_norm1_seeds returns whichever
+ * cosets its two-period PQa scan happened to reach. If they are all rejected
+ * cosets the whole class is dropped, silently — the defect this closure fixes.
+ * Walking j = 1 … k−1 gives every POWER coset a candidate; the SIGN cosets are
+ * upstream's job — see THE UPSTREAM NEGATION below.
+ *
+ * k IS EXACTLY THE MODULUS, AND THAT IS PROVABLE, not merely measured. In the
+ * lifted coordinates the linear action of M0^j on (X,Y) is the affine map
+ * T_j(x) = M0^j·x + (I−M0^j)·x₀, where x₀ = −A⁻¹(d,e) is the conic's centre and
+ * α/sc = x₀ by construction of the homogenisation. Suppose a class had an
+ * accepted point p and M0^j·p, 0 < j < k, were accepted too. Then T_j carries
+ * the integral point (p+α)/sc to the integral point (M0^j·p+α)/sc, so its shift
+ * (I−M0^j)·x₀ — a difference of integral vectors, M0^j itself being integral —
+ * would be integral. But %form_automorph's ladder reached rung k precisely
+ * because %form_shift returned false at every rung below it: that shift is NOT
+ * integral. Contradiction. So no point and its M0^j-image with 0 < j < k both
+ * pass the gate, and the walk is neither too short (the defect above) nor
+ * wastefully long — j = k would only re-emit ⟨Pm⟩-translates of points the
+ * gate already decides identically.
+ *
+ * SOUND BY CONSTRUCTION: M0 preserves the form value, so every added point is
+ * a genuine solution of the homogeneous equation and the lift gate still
+ * decides integrality. The closure can only recover a missed class, never
+ * manufacture a wrong one. BOUNDED BY CONSTRUCTION: k−1 2×2 integer multiplies
+ * per point, k a computed quantity — unlike a PQa period count, which has no
+ * known sufficient value (which is why deepening the scan was rejected).
+ *
+ * THE UPSTREAM NEGATION IS A REQUIRED PRECONDITION, NOT A REDUNDANCY. The
+ * j-walk reaches only k of the 2k cosets — the powers. The other k, the signs,
+ * come from %form_norm1_seeds' negation append (its SIGN CLOSURE note), which
+ * all three seed rungs below the call site preserve because each maps seeds
+ * linearly. Deleting that append as "now covered by the closure" is a plausible
+ * future optimisation and it would silently reopen item 9 for half the cosets:
+ * measured, with this closure in place and the append removed, 66 of 464 sweep
+ * tuples change class count, 37 of them with k > 1 — [3,3,−4,1,1,0] (k = 2)
+ * falls from 3 classes to 0, i.e. back to a silent `solutions = []` on an
+ * equation with infinitely many solutions. Both halves are load-bearing.
+ *
+ * SCOPE: this fixes SUB-ORBIT coverage, not CLASS-ENUMERATION DEPTH. If a
+ * two-period scan ever misses a whole ⟨±M0⟩-orbit, no amount of closure
+ * recovers it — that is TODO item 1's second question, "is a two-period PQa
+ * scan sufficient for CLASS enumeration in the live Legendre path?"
+ * (docs/lmm-extra-period-design.md), still open. Item 9 carried that question
+ * as a placeholder until it was resolved; item 1 owns it now. Measured evidence
+ * that depth 2 plus this closure leaves nothing behind: running the closure
+ * together with an 8-period scan changes no class count, across all five item 9
+ * reproducers and 280 sampled k>1 tuples. That is evidence, not proof — unlike
+ * the exactness of k above, which is proved.
+ *
+ * k = 1 returns pts itself, so every rung-1 equation takes exactly the
+ * pre-item-9 path. That is NOT the same as "every primitive form" — primitivity
+ * does not bound k, and the mechanism depends only on k. The pinned spec case
+ * 10 ([1,0,−7,3,−2], D = 28) is primitive with k = 2, so the closure DOES run
+ * on it; the design's 3,360-tuple sweep measured that no primitive form changes
+ * class count, which is a measurement about the corpus, not a structural
+ * guarantee. Anyone re-validating this closure must include primitive forms.
+ *
+ * EARLY EXIT: one top-level `return` for the k = 1 identity, which does exit
+ * the block. The two `for` loops have none — every point and every power
+ * contributes. Accumulates with cons + reverse, not endcons (TODO item 15). */
+%form_coset_closure(pts, M0, k) := block([out, p, q, j],
+  if not integerp(k) or k < 1 then
+    error("%form_coset_closure: k must be a positive integer, got ", k),
+  if k = 1 then return(pts),
+  out : [],
+  for p in pts do (
+    q : p,
+    for j : 1 thru k - 1 do (
+      q : [M0[1][1]*q[1] + M0[1][2]*q[2],
+           M0[2][1]*q[1] + M0[2][2]*q[2]],
+      out : cons(q, out))),
+  append(pts, reverse(out))
+)$
 
 /* Affine inverse of T(x,y) = (P·x+Q·y+K, R·x+S·y+L) with Pm=[[P,Q],[R,S]],
  * sh=[K,L]. The 2×2 block is a unit power so det = 1 and the inverse is
@@ -1651,6 +1785,9 @@ _pell_fundamental(D) := block(
  *   2. %form_square_scales    per g with g²|n, solve n/g² primitively
  *   3. %form_class_roots      roots of a·T²+b·T+c ≡ 0 (mod |n'|)
  *   4. %form_norm1_seeds      X = T·Y − n'·k  ⇒  P·Y²+Q·Yk+R·k² = 1
+ *   4b. %form_coset_closure   close the candidates under M0^j, j = 1…kpow−1,
+ *                            so every coset of the congruence-invariant
+ *                            subgroup gets one (TODO item 9)
  *   5. %form_automorph        the (t,u) of t²−fD·u²=4 → matrix + shift
  *
  * `vars` is unused, and it is NOT kept for the differential oracle's benefit —
@@ -1689,7 +1826,7 @@ _pell_fundamental(D) := block(
 %solve_hyperbolic_legendre(coeffs, vars) := block(
   [a, b, c, d, e, D, hom, n, al, be, sc, aut, Pm, sh, kpow, r, s,
    cg, fa, fb, fc, fD, raw, g, pt, xv, yv, scales, uniq, reps, classes_out, cc,
-   ndeg],
+   ndeg, M0],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5],
   D : b^2 - 4*a*c,
@@ -1723,7 +1860,7 @@ _pell_fundamental(D) := block(
      under either reading. fa and fc are never both zero (a = c = 0 makes
      D = b² a perfect square, which the dispatcher factors instead). */
   aut  : %form_automorph(a, b, c, d, e, D, %automorph_kbound),
-  Pm   : aut[1],  sh : aut[2],  kpow : aut[3],
+  Pm   : aut[1],  sh : aut[2],  kpow : aut[3],  M0 : aut[4],
   r    : Pm[1][1],
   s    : if fa # 0 then Pm[2][1]/fa else -Pm[1][2]/fc,
 
@@ -1784,6 +1921,29 @@ _pell_fundamental(D) := block(
                            g*(m2*p[1] + q2*p[2])], raw)
       )
     ),
+
+    /* STAGE 4b — SUB-ORBIT CLOSURE (TODO item 9).  The gate below is invariant
+       under ⟨Pm⟩, which has index 2·kpow in ⟨±M0⟩ — not under ⟨±M0⟩, and not
+       under −I either, since the gate keeps (X+α)/sc and (Y+β)/sc integral.
+       So each orbit of the homogeneous form splits into 2·kpow cosets, with
+       transversal ±M0^j for j = 0 … kpow−1, and the loop above emitted only
+       whichever ones the PQa scan reached.  This line supplies the POWERS; the
+       SIGNS come from %form_norm1_seeds' negation append, and both are
+       load-bearing — see %form_coset_closure's header for the measurement of
+       what removing the append costs.  Without this line a whole class is
+       silently lost whenever kpow > 1 — including, for two of the reproducers,
+       every class, yielding `solutions = []` for an equation with infinitely
+       many.
+       A no-op when kpow = 1, which is every one of TODO item 12's hot inputs —
+       which is why this fix does NOT carry the performance regression item 12
+       predicted.  "kpow = 1" is not the same as "primitive": the pinned spec
+       case 10 ([1,0,−7,3,−2], D = 28) is primitive with kpow = 2, so the
+       closure runs there too and is measured — not guaranteed — to change
+       nothing.
+       Must sit HERE: after the gate the rejected candidates are already gone,
+       before the scale loop there is nothing to close. */
+    raw : %form_coset_closure(raw, M0, kpow),
+
     /* THE integrality gate — one congruence test per candidate seed */
     block([lifted, p],
       lifted : [],
