@@ -3656,6 +3656,171 @@ test_perfect_square_linear_item2() := block([r, s, pts, fam, tags, ok, t],
   elseif br[1] = fixed_v2 then [t, br[2]]
   else false)$
 
+/* ========== item 3: single-variable equations ==========
+ *
+ * One variable, integer polynomial of degree <= 2.  See
+ * docs/single-variable-design.md.  Everything here used to raise
+ * "equation must have exactly 2 variables". */
+test_single_variable_item3() := block([res],
+  print("--- item 3: single-variable equations ---"),
+
+  /* --- %auto_vars now admits one variable, still refuses 0 and >=3 --- */
+  check("item3: auto_vars finds the single variable", %auto_vars(2*y + 12), [y]),
+  check_bool("item3: auto_vars still refuses a variable-free expression",
+             block([e], e : errcatch(%auto_vars(7)), is(e = []))),
+  check_bool("item3: auto_vars still refuses three variables",
+             block([e], e : errcatch(%auto_vars(x + y + z)), is(e = []))),
+
+  /* --- %extract_coeffs_1var: [[a,d,f],[v]] for a*v^2 + d*v + f --- */
+  check("item3: coeffs of 7x^2-4x-3", %extract_coeffs_1var(7*x^2 - 4*x - 3),
+        [[7, -4, -3], [x]]),
+  check("item3: coeffs of a linear form carry a = 0",
+        %extract_coeffs_1var(2*y + 12), [[0, 2, 12], [y]]),
+  check("item3: coeffs of a FACTORED (q-3)*(q+5)",
+        %extract_coeffs_1var((q - 3)*(q + 5)), [[1, 2, -15], [q]]),
+
+  /* Item 23's residual guard applies here too: a one-variable cubic must
+     RAISE, not silently extract [0, 0, -1] and answer a different equation. */
+  check_bool("item3: a one-variable cubic raises rather than truncating",
+             block([e], e : errcatch(%extract_coeffs_1var(x^3 - 1)), is(e = []))),
+  check_bool("item3: solve_diophantine refuses a one-variable cubic",
+             block([e], e : errcatch(solve_diophantine(x^3 - 1)), is(e = []))),
+
+  /* --- classify_form: the library can now be ASKED about these shapes --- */
+  check("item3: classify 2y+12", classify_form(2*y + 12), ["linear-1var", 0]),
+  check("item3: classify 7x^2-4x-3 carries D = d^2-4af",
+        classify_form(7*x^2 - 4*x - 3), ["quadratic-1var", 100]),
+  check("item3: classify a one-variable equation given as A = B",
+        classify_form(q^2 = 4), ["quadratic-1var", 16]),
+
+  /* --- %solve_single_var: a list of ONE-element coordinate tuples, the
+         one-variable analogue of the [x, y] pairs the two-variable solvers
+         return, ascending and deduplicated. --- */
+  check("item3: linear with an integer root", %solve_single_var([0, 2, 12]),
+        [[-6]]),
+  check("item3: linear whose root is not an integer",
+        %solve_single_var([0, 19, -32]), []),
+  check("item3: quadratic with two integer roots, ascending",
+        %solve_single_var([1, 2, -15]), [[-5], [3]]),
+  check("item3: quadratic with one integer root and one rational",
+        %solve_single_var([7, -4, -3]), [[1]]),
+  check("item3: a DOUBLE root is emitted once, not twice",
+        %solve_single_var([1, -4, 4]), [[2]]),
+  check("item3: negative discriminant has no real root, let alone integer",
+        %solve_single_var([1, 0, 1]), []),
+  check("item3: non-square discriminant (x^2-2)",
+        %solve_single_var([1, 0, -2]), []),
+  /* The reason the 2a-divides-numerator test cannot be dropped: D = 16 is a
+     perfect square, so the roots are rational, and both are +-1/4. */
+  check("item3: square discriminant but NON-INTEGRAL roots (4x^2-1)",
+        %solve_single_var([4, 0, -1]), []),
+
+  /* --- end to end, the TODO item's own reproducer table --- */
+  check("item3: solve 2y+12", solve_diophantine(2*y + 12), [[y = -6]]),
+  check("item3: solve 3p-12", solve_diophantine(3*p - 12), [[p = 4]]),
+  check("item3: solve 19r-32", solve_diophantine(19*r - 32), []),
+  check("item3: solve the FACTORED (q-3)*(q+5)",
+        solve_diophantine((q - 3)*(q + 5)), [[q = -5], [q = 3]]),
+  check("item3: solve 7x^2-4x-3", solve_diophantine(7*x^2 - 4*x - 3), [[x = 1]]),
+  check("item3: solve x^2-5x+6", solve_diophantine(x^2 - 5*x + 6),
+        [[x = 2], [x = 3]]),
+  check("item3: the discovered variable is carried through, not assumed to be x",
+        solve_diophantine(w^2 = 49), [[w = -7], [w = 7]]),
+
+  /* --- exhaustive oracle over every degree-<=2 one-variable equation with
+         |a|,|d|,|f| <= 4.  Unlike the two-variable sweeps this is an EXACT
+         set comparison rather than a directional one: a real root of
+         a*x^2+d*x+f satisfies |x| <= (|d| + sqrt(d^2 + 4|a f|))/(2|a|) <= 5
+         for a # 0, and |f/d| <= 4 for the linear rows, so a box of 20 provably
+         contains every solution and the box search cannot be short. --- */
+  block([bad, aa, dd, ff, eqn, got, want, tt],
+    bad : [],
+    for aa : -4 thru 4 do
+      for dd : -4 thru 4 do
+        for ff : -4 thru 4 do
+          /* a = d = 0 leaves no variable at all: Maxima simplifies the
+             expression to the constant f, which is 0 variables and stays an
+             error by design. */
+          if aa # 0 or dd # 0 then (
+            eqn : aa*x^2 + dd*x + ff,
+            got : map(lambda([p], rhs(p[1])), solve_diophantine(eqn)),
+            want : [],
+            for tt : -20 thru 20 do
+              if aa*tt^2 + dd*tt + ff = 0 then want : endcons(tt, want),
+            if got # want then bad : endcons([aa, dd, ff, got, want], bad)
+          ),
+    check("item3: 648-equation sweep agrees exactly with brute force", bad, [])),
+
+  /* --- the detailed struct carries the same keys every other path does --- */
+  res : solve_diophantine(x^2 - 5*x + 6, true),
+  check("item3: struct type", assoc('type, res), "quadratic-1var"),
+  check("item3: struct coefficients are the THREE-element vector",
+        assoc('coefficients, res), [1, -5, 6]),
+  check("item3: struct variables is a one-element LIST",
+        assoc('variables, res), [x]),
+  check("item3: struct discriminant is d^2-4af", assoc('discriminant, res), 1),
+  check("item3: struct solutions are one-element tuples",
+        assoc('solutions, res), [[2], [3]]),
+  check("item3: struct solution_count", assoc('solution_count, res), 2),
+  check("item3: struct method", assoc('method, res), "single_variable_roots"),
+  check("item3: struct obstruction", assoc('obstruction, res), nil),
+  check("item3: struct soluble", assoc('soluble, res), true),
+
+  /* infinite_p contract: at most two roots, so FALSE on every one-variable
+     equation — soluble or not, linear or quadratic. */
+  check("item3: infinite_p is false for a soluble quadratic",
+        assoc('infinite_p, res), false),
+  check("item3: infinite_p is false for a soluble linear",
+        assoc('infinite_p, solve_diophantine(2*y + 12, true)), false),
+  check("item3: infinite_p is false for an insoluble one",
+        assoc('infinite_p, solve_diophantine(19*r - 32, true)), false),
+  check("item3: an insoluble one-variable equation still carries every key",
+        assoc('soluble, solve_diophantine(19*r - 32, true)), false),
+
+  /* The one-variable path does NOT go through the local solubility test: its
+     root enumeration is already exact and complete.  19r-32 has a genuine
+     obstruction mod 19 (asserted below), so a struct reporting
+     "local_obstruction" here would prove the dispatch took the wrong door. */
+  check("item3: the exact solver answers, not the obstruction path",
+        assoc('method, solve_diophantine(19*r - 32, true)),
+        "single_variable_roots"),
+
+  /* --- test_solubility answers about one-variable equations instead of
+         erroring, and the scan is a real one --- */
+  /* Asserted as "an obstruction was found, at a prime that really obstructs",
+     not as a literal pair.  Two PRE-EXISTING defects in test_solubility make
+     the literal the wrong thing to pin (both reported as TODO item 24, both
+     two-variable bugs this path merely inherits): its `break` is a bare symbol
+     and so a no-op, which makes it report the LAST obstructing prime of its
+     eleven rather than the first (29, not 3, for x^2-2); and its message is
+     built with `+`, which does not concatenate strings in Maxima, so the
+     second slot is the noun "obstruction mod " + "29". */
+  check_bool("item3: test_solubility finds x^2-2 obstructed",
+             block([o], o : test_solubility(x^2 - 2),
+                   is(listp(o) and %local_test_1var_p([1, 0, -2], o[1]) = false))),
+  check("item3: test_solubility finds 19r-32 obstructed at 19, its only one",
+        test_solubility(19*r - 32)[1], 19),
+  check("item3: test_solubility reports no obstruction for x^2-4",
+        test_solubility(x^2 - 4), true),
+  check("item3: test_solubility reports no obstruction for 2y+12",
+        test_solubility(2*y + 12), true),
+
+  /* --- print_solutions accepts both shapes without falling silent --- */
+  check_bool("item3: print_solutions prints the clean one-variable form",
+             block([o], o : with_stdout("/dev/null",
+                            print_solutions(solve_diophantine(x^2 - 5*x + 6))),
+                   is(o = true))),
+  /* `false` is exactly the "no clause matched" signal — an if-chain with no
+     else answers false, and that is the failure mode this pins: a struct whose
+     type no clause knows prints NOTHING and says so only by that value (a
+     matching clause answers `done`, the for-loop's value, or `true` from an
+     early return).  Measured on a struct with its type relabelled: false. */
+  check_not("item3: print_solutions does not fall silent on the detailed struct",
+            is(with_stdout("/dev/null", print_solutions(res)) = false)),
+
+  print("")
+)$
+
 /* ========== Harness primitives: items 19 and 22 ==========
  *
  * These test the INSTRUMENT, not the library, which is why they run first:
@@ -3798,6 +3963,7 @@ run_all_tests() := block([],
   test_symbol_hygiene_item16(),
   test_param_alloc_item17(),
   test_perfect_square_linear_item2(),
+  test_single_variable_item3(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

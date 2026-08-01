@@ -46,6 +46,8 @@ load("diophantine_solver.mac")$
 
 The equation is passed as an expression that is implicitly `= 0`, so `x^2 + y^2 - 25` means `x² + y² = 25`. Variables are auto-detected.
 
+**One unknown is accepted too** — see [Single-variable equations](#single-variable-equations) below. Zero unknowns, three or more, and any term of degree above 2 are rejected with an error rather than silently approximated.
+
 ## Examples
 
 ### Classifying without solving
@@ -154,6 +156,24 @@ solve_diophantine(3*x + 5*y - 1);
   =>  [[x = 5*t + 2, y = -3*t - 1]]
 ```
 
+### Single-variable equations
+
+Equations in **one** unknown of degree ≤ 2 are solved exactly: `a·v² + d·v + f = 0`, and the linear special case `d·v + f = 0`. A point is the one-element list `[v = r]`, the natural analogue of the two-variable `[v1 = a, v2 = b]`, and the list is ascending with a double root emitted once.
+
+```maxima
+solve_diophantine(x^2 - 5*x + 6);   =>  [[x = 2], [x = 3]]
+solve_diophantine(2*y + 12);        =>  [[y = -6]]
+solve_diophantine(19*r - 32);       =>  []          /* 19 ∤ 32 */
+solve_diophantine(4*x^2 - 1);       =>  []          /* roots ±1/4 are not integers */
+
+classify_form(x^2 - 5*x + 6);       =>  ["quadratic-1var", 1]
+classify_form(2*y + 12);            =>  ["linear-1var", 0]
+```
+
+The discriminant reported for `quadratic-1var` is `d² − 4af`, not the two-variable `b² − 4ac`, and the detailed struct's `coefficients` is the three-element `[a, d, f]`. Such an answer is always finite (`infinite_p` is `false`): a non-zero polynomial of degree ≤ 2 has at most two roots.
+
+The variable is whatever the equation uses — it is discovered, not assumed to be `x`.
+
 ### Degenerate forms — a union of lines
 
 Some forms factor into two lines rather than a curve, and then the answer is one
@@ -192,6 +212,7 @@ print_solutions(sol);
 |-------|---------|
 | `[]` | No integer solutions. |
 | `[[v1=a, v2=b], ...]` | Finite set of integer points. |
+| `[[v=a], ...]` | Finite set of integer points, **one-variable** equation. |
 | `[[v1=f(t), v2=g(t)], ...]` | Infinite parametric family — one entry per branch (linear, parabolic, or a degenerate form that factors into lines). |
 | `[recurrence=[...], seeds=[...]]` | Infinite family given by a recurrence and seed points. |
 
@@ -218,7 +239,7 @@ maxima --very-quiet -b test_diophantine_solver.mac
 
 ## Method notes
 
-- **Classification** is driven by the discriminant `b² − 4ac`: `= 0` parabolic, `< 0` elliptic (finite), `> 0` non-square hyperbolic (Pell-type, generally infinite); pure `xy` forms are handled separately.
-- **Local solubility** is checked over small primes to reject globally insoluble equations cheaply.
+- **Classification** is driven by the discriminant `b² − 4ac`: `= 0` parabolic, `< 0` elliptic (finite), `> 0` non-square hyperbolic (Pell-type, generally infinite); pure `xy` forms are handled separately. One-variable equations are classified on `d² − 4af` instead, as `linear-1var` / `quadratic-1var`.
+- **Local solubility** is checked over small primes to reject globally insoluble equations cheaply. It is *not* consulted on the one-variable path, whose root enumeration is already exact and complete; `test_solubility` still answers there if asked directly.
 - **Linear** forms use the extended GCD; **finite** forms use divisor enumeration; the **hyperbolic** case uses a from-scratch Pell fundamental-solution solver (Maxima ships `cf()` but no Pell solver).
 - The **closed form** decouples the coupled affine recurrence via Cayley–Hamilton into two scalar second-order recurrences, closed by `solve_rec`.
