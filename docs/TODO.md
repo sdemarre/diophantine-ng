@@ -1871,9 +1871,50 @@ quoted — making that a one-sided read fix, not the symmetric hazard this item
 warns about. **Every other site listed above is untouched and this item remains
 open**, including the four bare reads in `%points_in_box`.
 
-## 19. `check_bool`/`check_not` silently no-op on a non-boolean argument
+## 19. `check_bool`/`check_not` silently no-op on a non-boolean argument — RESOLVED
 
-**Status: open. Defect in the test harness itself, in
+**Resolved (2026-08-01), together with item 22 as that item asked.** Both
+primitives now resolve their argument through `is` and dispatch on the three
+outcomes it can return, instead of a bare `if actual then A else B`:
+`true` → PASS, `false` → FAIL, anything else → `FAIL (non-boolean)` printing
+the offending value.
+
+**`is` rather than the reviewer's `actual = true` comparison, and the
+difference is load-bearing.** A predicate reaches the primitive
+**unevaluated** — measured, `1 < 2` arrives as the noun `1 < 2`, not as
+`true` — and the old bare `if` resolved those correctly via predicate
+evaluation. `actual = true` would therefore have turned every symbolic
+predicate in the suite into a spurious failure. `is` preserves the old
+behaviour on genuine predicates and returns `unknown` (measured: not an
+error) for a string, a list, or an undefined function's noun form, which is
+exactly the set that used to vanish. Two pins guard this:
+`item19: an unevaluated predicate noun still resolves to a pass` and its
+false counterpart.
+
+**The suite was clean.** Item 19 warned that landing the fix "may surface
+currently-vanishing assertions as new failures — that is the point". It
+surfaced **none**: the run went from 660 passed / 0 failed to **675 passed /
+0 failed**, and 675 − 660 = 15 is exactly the count of new assertions added.
+So no `check_bool`/`check_not` call in the suite was silently dead at the
+time of the fix. That is a measurement about the suite as it stood, not a
+guarantee — the point of the fix is that the next one cannot hide.
+
+**Test:** `test_harness_primitives` (`test_diophantine_solver.mac`), and it is
+registered **first** in `run_all_tests`, before `test_utilities` — it tests the
+instrument every later assertion is reported through, so it should fail before
+the things it would otherwise corrupt. Its probes deliberately drive the
+primitives to FAIL and are wrapped in a counter snapshot/restore, so what is
+asserted is the counter *delta* each probe produced and the deliberate failures
+never reach the suite totals. The `FAIL:` lines they print are expected output
+and the section header says so. The reviewer's complementary suggestion — a
+total-count assertion on `tests_passed + tests_failed` — was **not** taken: the
+delta assertions catch the same class of silent loss at the point of use rather
+than as one aggregate number that has to be hand-maintained on every future
+assertion added.
+
+The rest of this entry is the original report.
+
+**Status: was open. Defect in the test harness itself, in
 `test_diophantine_solver.mac`'s assertion primitives. Discovered during
 Task 5 of the `infinite_p` contract work and confirmed by isolated
 reproduction.**
@@ -2212,9 +2253,50 @@ assertion printed nothing at all instead of failing, because Maxima has no
 `boundp` and a non-boolean condition makes the `if` in `check_not` evaluate to
 neither branch.
 
-## 22. `length(assoc(key, res))` kills the whole suite instead of failing one assertion
+## 22. `length(assoc(key, res))` kills the whole suite instead of failing one assertion — RESOLVED
 
-**Status: open. Test-harness robustness, 18 sites in
+**Resolved (2026-08-01), together with item 19 as this item asked.** The helper
+is `%tst_nassoc(key, alist)` (`test_diophantine_solver.mac`, defined beside the
+assertion primitives), returning `length` when the key holds a list and the
+sentinel `-1` otherwise. `-1` is safe as a sentinel because a real length is
+never negative, so a missing key reads as a one-assertion failure showing
+`expected 2, actual -1`. Applied in one sweep to **all 18 sites / 19 reads**
+(`:2276` carried two), pre-existing and item-9-added alike, per item 18's rule
+that a half-swept vocabulary is worse than an unswept one.
+
+**Guarded with `listp`, not with a presence test.** The item's fix direction
+suggested `member('classes, map(lhs, res))`. That is not enough on its own:
+`assoc` cannot distinguish an absent key from a stored `false` (the root cause
+item 21(b) records), and `length(false)` is the crash either way, so the guard
+has to be on the *value's shape*. `listp` covers absent, stored-`false` and
+stored-non-list in one test, and all three are pinned. Measured while writing
+it: `assoc` itself never errors on the shapes that reach it — it degrades to
+`false` on an empty list and on a non-alist (e.g. `solve_diophantine`'s plain
+list of `[x = …, y = …]` points) — so it needs no `errcatch`, and the helper
+adds only a `listp(alist)` guard for a non-list argument.
+
+**Verified against the item's own failure mode, not just by a green run.** The
+same one-key mutation was applied to a site under both the old and new code:
+
+| | old code | new code |
+|---|---|---|
+| outcome | `length: argument cannot be a symbol; found false`, batch dies | one `FAIL: legendre case8 classes` |
+| `Results:` line | **not printed** | `674 passed, 1 failed` |
+| item-17 assertions after the site | **0 ran** | **21 ran** |
+
+That is the live observation this item was filed from — disabling item 9's
+closure crashed the run and silently skipped `test_symbol_hygiene_item16` and
+`test_param_alloc_item17` — reproduced and then shown fixed.
+
+**Tests:** four shape pins in `test_harness_primitives` (present list key,
+absent key, stored `false`, non-list value) plus one end-to-end pin reading
+`'classes` off a finite solve that legitimately has no such key. Suite after
+the sweep: **675 passed, 0 failed**, unchanged from before it — the sweep is
+behaviour-preserving, as it must be.
+
+The rest of this entry is the original report.
+
+**Status: was open. Test-harness robustness, 18 sites in
 `test_diophantine_solver.mac`. Filed during the item 9 work; deliberately not
 fixed there, because fixing 5 of 18 sites leaves the same trap everywhere else
 while making the suite look repaired.**

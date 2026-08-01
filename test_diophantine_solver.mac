@@ -21,28 +21,76 @@ check(test_name, actual, expected) := block([res],
   res : true
 )$
 
-/* Test: check that actual is a boolean true/false */
-check_bool(test_name, actual) := block([res],
-  if actual then (
+/* Test: check that actual is a boolean true/false
+ *
+ * ITEM 19.  This must NOT be a bare `if actual then A else B`.  `prederror`
+ * defaults to false, so on a non-boolean such an `if` takes NEITHER branch:
+ * the assertion vanishes with no PASS, no FAIL, no output and no counter
+ * movement, and since the suite has no total-count assertion there is nothing
+ * to notice.  Resolve through `is` and dispatch on the three outcomes it can
+ * give — `true`, `false`, `unknown` (measured: `is` returns `unknown`, not an
+ * error, for a string, a list, or an undefined function's noun form).
+ *
+ * `is` is load-bearing rather than an `actual = true` comparison: a predicate
+ * reaches here UNEVALUATED (`1 < 2` arrives as a noun, measured), and the old
+ * bare `if` resolved those correctly via predicate evaluation.  `is` preserves
+ * that; `=` would turn every symbolic predicate into a spurious failure. */
+check_bool(test_name, actual) := block([v],
+  v : is(actual),
+  if v = true then (
     tests_passed : tests_passed + 1,
     print("  PASS: ", test_name)
-  ) else (
+  ) elseif v = false then (
     tests_failed : tests_failed + 1,
     print("  FAIL: ", test_name)
+  ) else (
+    /* Neither true nor false: the assertion is broken, not merely unmet.
+       Count it as a failure and show the value, so it cannot hide. */
+    tests_failed : tests_failed + 1,
+    print("  FAIL (non-boolean): ", test_name),
+    print("    actual:   ", actual)
   ),
-  res : true
+  true
 )$
 
-/* Test: check that actual is NOT a boolean true/false */
-check_not(test_name, actual) := block([res],
-  if not actual then (
+/* Test: check that actual is NOT a boolean true/false — item 19, same shape.
+ * Note the negation is applied to the RESOLVED value, not to `actual`: `not`
+ * on a non-boolean is itself undecidable, which is how the original vanished. */
+check_not(test_name, actual) := block([v],
+  v : is(actual),
+  if v = false then (
     tests_passed : tests_passed + 1,
     print("  PASS: ", test_name)
-  ) else (
+  ) elseif v = true then (
     tests_failed : tests_failed + 1,
     print("  FAIL: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL (non-boolean): ", test_name),
+    print("    actual:   ", actual)
   ),
-  res : true
+  true
+)$
+
+/* Read a list-valued key out of a result alist, as a length.
+ *
+ * ITEM 22.  Never write `length(assoc(key, res))` in this suite.  `assoc`
+ * returns `false` for an absent key and `length(false)` is a hard Maxima
+ * error, not a value — so an assertion that should have reported "expected 2
+ * classes, got the finite shape" instead ABORTS the batch run: no `Results:`
+ * line, and every test scheduled after it never runs.  One regression then
+ * erases the pass/fail signal for code it never touched.
+ *
+ * Returning the sentinel -1 keeps such a read a one-assertion failure, and -1
+ * is safe as a sentinel because a real length is never negative.  The guard is
+ * `listp` rather than a presence test, because `assoc` cannot distinguish an
+ * absent key from a stored `false` (the root cause item 21(b) records) and
+ * both must survive.  Measured: `assoc` itself degrades to `false` — it does
+ * not error — on an empty list and on a non-alist, so it needs no guard. */
+%tst_nassoc(key, alist) := block([v],
+  if not listp(alist) then return(-1),
+  v : assoc(key, alist),
+  if listp(v) then length(v) else -1
 )$
 
 /* ========== Section A: Utility Tests ========== */
@@ -714,7 +762,7 @@ test_form_class_roots() := block([rts, ok, t],
     t0 : elapsed_real_time(),
     r : %solve_hyperbolic_legendre([1, 0, -2, 32768, 0, 0], [x, y]),
     check("class_roots_pp d=32768 still correct",
-          length(assoc(classes, r)), 2),
+          %tst_nassoc(classes, r), 2),
     check_bool("class_roots_pp d=32768 under 5 s", elapsed_real_time() - t0 < 5)),
 
   print("")
@@ -1571,7 +1619,7 @@ test_anchor_case() := block([F, r, sdata, cls_list, mats, shifts, cs, sd, cl,
   /* clean output: recurrence + 1 seed */
   cs : solve_diophantine(-3*x^2 + x*y + y^2 + 2*x - y + 1),
   check_bool("anchor: clean has recurrence", listp(assoc(recurrence, cs))),
-  check("anchor: clean 1 seed", length(assoc(seeds, cs)), 1),
+  check("anchor: clean 1 seed", %tst_nassoc(seeds, cs), 1),
 
   /* correctness: every seed and its forward image satisfy F = 0 */
   rec : assoc(recurrence, cs),
@@ -1748,7 +1796,7 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* case 2: 4 → 2 classes (details §6) */
   res : %solve_hyperbolic_legendre([1, 0, -3, 0, 0, -1], [x, y]),
-  check("legendre case2 classes", length(assoc(classes, res)), 2),
+  check("legendre case2 classes", %tst_nassoc(classes, res), 2),
   ok : true,
   for cc in assoc(classes, res) do (
     sd : assoc(seed, cc),
@@ -1757,7 +1805,7 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* anchor: 6 → 1 class, seed [1,0] (details §1, §6) */
   res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
-  check("legendre anchor classes", length(assoc(classes, res)), 1),
+  check("legendre anchor classes", %tst_nassoc(classes, res), 1),
   check("legendre anchor seed", assoc(seed, assoc(classes, res)[1]), [1, 0]),
   check("legendre anchor matrix",
         assoc(recurrence_matrix, assoc(classes, res)[1]), [[-4, 3], [9, -7]]),
@@ -1766,7 +1814,7 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* 149-case: 2 orbits, seeds (9,3) and (34,13) (details §2) */
   res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
-  check("legendre 149 classes", length(assoc(classes, res)), 2),
+  check("legendre 149 classes", %tst_nassoc(classes, res), 2),
   ok : true,
   for cc in assoc(classes, res) do (
     sd : assoc(seed, cc),
@@ -1776,9 +1824,9 @@ test_solve_hyperbolic_legendre() := block([res, cls, ok, cc, sd],
 
   /* case 8 and case 10 unchanged in count */
   res : %solve_hyperbolic_legendre([1, 0, -5, 0, 0, -4], [x, y]),
-  check("legendre case8 classes", length(assoc(classes, res)), 6),
+  check("legendre case8 classes", %tst_nassoc(classes, res), 6),
   res : %solve_hyperbolic_legendre([1, 0, -7, 3, -2, -5], [x, y]),
-  check("legendre case10 classes", length(assoc(classes, res)), 2),
+  check("legendre case10 classes", %tst_nassoc(classes, res), 2),
   check("legendre case10 automorph_power", assoc(automorph_power, res), 2),
 
   /* C2: insoluble stays insoluble, and must NOT claim infinitude */
@@ -1937,18 +1985,18 @@ test_legendre_non_primitive() := block(
      whose s is the primitive s divided by the content. */
   res : %solve_hyperbolic_legendre([-2, -2, 2, 0, 0, 2], [x, y]),
   check("non-primitive [-2,-2,2,0,0,2] classes (was 6)",
-        length(assoc(classes, res)), 2),
+        %tst_nassoc(classes, res), 2),
   check("non-primitive [-2,-2,2,0,0,2] automorph", assoc(automorph, res), [2, 1]),
   check("non-primitive [-2,-2,2,0,0,2] seeds",
         sort(makelist(assoc(seed, cc), cc, assoc(classes, res))),
         [[-1, 0], [1, 0]]),
   res : %solve_hyperbolic_legendre([-4, -4, 2, 0, 0, -2], [x, y]),
   check("non-primitive [-4,-4,2,0,0,-2] classes (was 4)",
-        length(assoc(classes, res)), 2),
+        %tst_nassoc(classes, res), 2),
   check("non-primitive [-4,-4,2,0,0,-2] automorph", assoc(automorph, res), [3, 1]),
   res : %solve_hyperbolic_legendre([-2, -2, 2, 2, -2, -4], [x, y]),
   check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] classes (was 6)",
-        length(assoc(classes, res)), 2),
+        %tst_nassoc(classes, res), 2),
   check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] automorph",
         assoc(automorph, res), [-2, -1]),
   check("non-primitive d,e#0 [-2,-2,2,2,-2,-4] shift",
@@ -2225,7 +2273,7 @@ test_hyperbolic_differential() := block(
     cf : eq[1],
     o  : %solve_hyperbolic_old_path(cf, [x, y]),
     nn : %solve_hyperbolic_legendre(cf, [x, y]),
-    if length(assoc(classes, nn)) > length(assoc(classes, o)) then ok : false),
+    if %tst_nassoc(classes, nn) > %tst_nassoc(classes, o) then ok : false),
   check_bool("differential: new class count never exceeds old", ok),
 
   /* brute-force ground truth, independent of both paths */
@@ -2252,7 +2300,7 @@ test_hyperbolic_differential() := block(
   t0 : elapsed_real_time(),
   res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
   elapsed : elapsed_real_time() - t0,
-  check("perf: 149-case still correct", length(assoc(classes, res)), 2),
+  check("perf: 149-case still correct", %tst_nassoc(classes, res), 2),
   check_bool("perf: 149-case under 2 s", elapsed < 2),
   if elapsed >= 2 then print("    elapsed was ", elapsed, " s"),
 
@@ -2260,7 +2308,7 @@ test_hyperbolic_differential() := block(
      general path */
   t0 : elapsed_real_time(),
   res : %solve_hyperbolic_legendre([1, 0, -2, 0, 0, -1], [x, y]),
-  check("perf: case1 still correct", length(assoc(classes, res)), 2),
+  check("perf: case1 still correct", %tst_nassoc(classes, res), 2),
   check_bool("perf: case1 under 2 s", elapsed_real_time() - t0 < 2),
 
   print("")
@@ -2917,7 +2965,7 @@ test_class_coverage_item9() := block([box],
     check("item9 [-6,-6,6,2,-2,-4]: automorph_power",
           assoc('automorph_power, r), 4),
     check("item9 [-6,-6,6,2,-2,-4]: classes",
-          length(assoc('classes, r)), 2),
+          %tst_nassoc('classes, r), 2),
     check("item9 [-6,-6,6,2,-2,-4]: no brute-force point lost",
           sublist(%brute_points([-6,-6,6,2,-2,-4], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
@@ -2932,7 +2980,7 @@ test_class_coverage_item9() := block([box],
     check("item9 [-4,4,4,1,-2,-3]: automorph_power",
           assoc('automorph_power, r), 6),
     check("item9 [-4,4,4,1,-2,-3]: classes",
-          length(assoc('classes, r)), 2),
+          %tst_nassoc('classes, r), 2),
     check("item9 [-4,4,4,1,-2,-3]: no brute-force point lost",
           sublist(%brute_points([-4,4,4,1,-2,-3], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
@@ -2950,7 +2998,7 @@ test_class_coverage_item9() := block([box],
                member('classes, map(lhs, r))),
     check_not("item9 [-3,-6,6,1,1,0]: carries no solutions key",
               member('solutions, map(lhs, r))),
-    check("item9 [-3,-6,6,1,1,0]: classes", length(assoc('classes, r)), 1),
+    check("item9 [-3,-6,6,1,1,0]: classes", %tst_nassoc('classes, r), 1),
     check("item9 [-3,-6,6,1,1,0]: no brute-force point lost",
           sublist(%brute_points([-3,-6,6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
@@ -2964,7 +3012,7 @@ test_class_coverage_item9() := block([box],
                member('classes, map(lhs, r))),
     check_not("item9 [3,6,-6,1,1,0]: carries no solutions key",
               member('solutions, map(lhs, r))),
-    check("item9 [3,6,-6,1,1,0]: classes", length(assoc('classes, r)), 1),
+    check("item9 [3,6,-6,1,1,0]: classes", %tst_nassoc('classes, r), 1),
     check("item9 [3,6,-6,1,1,0]: no brute-force point lost",
           sublist(%brute_points([3,6,-6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
@@ -2991,7 +3039,7 @@ test_class_coverage_item9() := block([box],
     check("item9 fifth reproducer: automorph_power", assoc('automorph_power, r),
           13),
     check("item9 fifth reproducer: classes (was 1 — one whole class lost)",
-          length(assoc('classes, r)), 2),
+          %tst_nassoc('classes, r), 2),
     seeds : map(lambda([u], assoc('seed, u)), assoc('classes, r)),
     /* every emitted seed must actually solve the equation — a class count
        alone cannot tell a recovered class from an invented one */
@@ -3287,12 +3335,101 @@ test_param_alloc_item17() := block([s1, s2, fam, rec],
   print("")
 )$
 
+/* ========== Harness primitives: items 19 and 22 ==========
+ *
+ * These test the INSTRUMENT, not the library, which is why they run first:
+ * every other assertion in this file is reported through `check_bool`,
+ * `check_not` and the `length(assoc(...))` idiom, so a defect here is
+ * invisible in a green run and silently corrupts the pass/fail signal of
+ * everything after it.
+ *
+ * Item 19: `if actual then A else B` takes NEITHER branch on a non-boolean,
+ * because `prederror` defaults to false.  A `check_bool`/`check_not` handed a
+ * string, or an undefined function's noun form, therefore vanished — no PASS,
+ * no FAIL, no output, no counter movement.
+ *
+ * Item 22: `assoc` returns `false` for an absent key and `length(false)` is a
+ * hard Maxima error, so one such read ABORTED the whole batch run: no
+ * `Results:` line, and every test scheduled after it never ran.
+ *
+ * The probes below deliberately drive the primitives to FAIL.  Each is wrapped
+ * in a counter snapshot/restore, so the deliberate failures do NOT reach the
+ * suite's totals — what is asserted is the counter DELTA the probe produced.
+ * The "FAIL:" lines they print are expected output, and say so. */
+test_harness_primitives() := block([p0, f0, dp, df, probe],
+  print("--- Harness primitives (items 19, 22) ---"),
+  print("  (the FAIL lines below are deliberate probes; counters are restored)"),
+
+  /* Drive one primitive call and return [passed_delta, failed_delta]. */
+  probe : lambda([thunk],
+    block([p0 : tests_passed, f0 : tests_failed, dp, df],
+      apply(thunk, []),
+      dp : tests_passed - p0,
+      df : tests_failed - f0,
+      tests_passed : p0,
+      tests_failed : f0,
+      [dp, df])),
+
+  /* --- item 19: genuine booleans still work (regression pins) --- */
+  check("item19: check_bool(true) counts one pass",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real pass]", true))]), [1, 0]),
+  check("item19: check_bool(false) counts one failure",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real failure]", false))]), [0, 1]),
+  check("item19: check_not(false) counts one pass",
+        apply(probe, [lambda([], check_not("  [deliberate probe, not a real pass]", false))]), [1, 0]),
+  check("item19: check_not(true) counts one failure",
+        apply(probe, [lambda([], check_not("  [deliberate probe, not a real failure]", true))]), [0, 1]),
+
+  /* An unevaluated predicate is NOT the defect: `1 < 2` reaches the primitive
+     as a noun (measured), and the old bare `if` resolved it correctly via
+     predicate evaluation.  The fix must keep doing so — this pin is what stops
+     the item 19 fix from turning every symbolic predicate into a failure. */
+  check("item19: an unevaluated predicate noun still resolves to a pass",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real pass]", 1 < 2))]), [1, 0]),
+  check("item19: a false predicate noun still resolves to a failure",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real failure]", 2 < 1))]), [0, 1]),
+
+  /* --- item 19: the defect itself — non-booleans must be LOUD, not silent --- */
+  check("item19: check_bool on a string counts one failure",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real failure]", "not a boolean"))]), [0, 1]),
+  check("item19: check_not on a string counts one failure",
+        apply(probe, [lambda([], check_not("  [deliberate probe, not a real failure]", "not a boolean"))]), [0, 1]),
+  check("item19: check_bool on an undefined function's noun counts one failure",
+        apply(probe, [lambda([], check_bool("  [deliberate probe, not a real failure]", %no_such_fn_item19([1, 2])))]),
+        [0, 1]),
+  check("item19: check_not on an undefined function's noun counts one failure",
+        apply(probe, [lambda([], check_not("  [deliberate probe, not a real failure]", %no_such_fn_item19([1, 2])))]),
+        [0, 1]),
+
+  /* --- item 22: an absent key must READ as a sentinel, not abort the run --- */
+  check("item22: a present list key reads its length",
+        %tst_nassoc('classes, ['classes = [1, 2, 3], 'soluble = true]), 3),
+  check("item22: an absent key reads as -1 instead of erroring",
+        %tst_nassoc('classes, ['soluble = false]), -1),
+  /* `assoc` cannot tell an absent key from a stored `false` (item 21(b)'s root
+     cause), and `length(false)` is exactly the crash — both must read -1. */
+  check("item22: a stored false reads as -1 instead of erroring",
+        %tst_nassoc('classes, ['classes = false]), -1),
+  check("item22: a non-list value reads as -1 instead of erroring",
+        %tst_nassoc('classes, ['classes = 7]), -1),
+
+  /* The end-to-end shape the item was filed against: a solve that legitimately
+     carries no `classes` key.  Reading it must produce a failing assertion, not
+     take the run down. */
+  check("item22: a finite solve carrying no classes key reads as -1",
+        %tst_nassoc('classes, solve_diophantine(x^2 + y^2 - 25)), -1),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
   print("Diophantine Solver — Test Suite"),
   print("========================================"),
   print(""),
+  /* First: the assertion primitives every later test reports through. */
+  test_harness_primitives(),
   test_utilities(),
   test_verbosity(),
   test_solution_set(),
