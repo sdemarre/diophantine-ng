@@ -158,24 +158,33 @@ diophantine_verbose : false $
  * O(sqrt(n)) trial division: collect divisor pairs (i, n/i) up to sqrt(n),
  * then sort. Same output set/order as a full 1..|n| scan, far cheaper for
  * large |n| (e.g. |n| ~ 3.7e6 has 48 divisors but 3.7e6 candidates). */
-_all_divisors(n) := block([absn, pos_divs, all_divs, i, j],
+/* Every divisor of |n|, both signs, as [-d1, d1, -d2, d2, …] ascending by |d|.
+ * Empty for n = 0.  Callers index into this list, so the ORDER is contract,
+ * not incidental — see test_all_divisors.
+ *
+ * Enumerated from the FACTORISATION via Maxima's `divisors` (TODO item 5),
+ * not by trial division.  The old `while i*i <= absn` loop was O(√n), which is
+ * fine for the small constants the homogeneous path produces and ruinous
+ * beyond that: measured, a 14-digit prime took 24.2 s, against about 1 ms
+ * here — four orders of magnitude, and `_all_divisors` sits on the hot path of
+ * %solve_elliptic, %pell_classes and %hyperbolic_factored (TODO item 11).
+ * Byte-identical output verified over every n in −400..400 plus 10^12, 2^40,
+ * 735134400, 10^9+7, 6469693230 and their negatives.
+ *
+ * THREE THINGS `divisors` DOES NOT DO, all of which stay ours:
+ *   - it returns a SET, hence `listify`;
+ *   - it ignores the sign — divisors(-24) is the POSITIVE divisors of 24 — so
+ *     the ± pass below is still required;
+ *   - at 0 it returns an unevaluated NOUN rather than erring or giving a set,
+ *     so the n = 0 guard must come first and cannot be dropped.
+ * It needs no `load`.  Built with cons + a backward walk rather than endcons,
+ * per TODO item 15. */
+_all_divisors(n) := block([pos_divs, all_divs, j],
   if n = 0 then return([]),
-  absn : abs(n),
-  pos_divs : [],
-  i : 1,
-  while i*i <= absn do (
-    if mod(absn, i) = 0 then (
-      pos_divs : cons(i, pos_divs),
-      if i # absn / i then pos_divs : cons(absn / i, pos_divs)
-    ),
-    i : i + 1
-  ),
-  pos_divs : sort(pos_divs),
+  pos_divs : sort(listify(divisors(abs(n)))),
   all_divs : [],
-  for j : 1 thru length(pos_divs) do (
-    all_divs : endcons(-pos_divs[j], all_divs),
-    all_divs : endcons(pos_divs[j], all_divs)
-  ),
+  for j : length(pos_divs) thru 1 step -1 do
+    all_divs : cons(-pos_divs[j], cons(pos_divs[j], all_divs)),
   all_divs
 )$
 

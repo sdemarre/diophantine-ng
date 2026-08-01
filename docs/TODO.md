@@ -393,7 +393,7 @@ tree 5.46) — no package load required unless noted:
 
 | Site | Currently | Idiomatic |
 |---|---|---|
-| `_all_divisors:74` | trial-division `while i*i <= absn` loop, then a second loop to build negatives | `listify(divisors(n))` (returns positive divisors of `abs(n)`; the ± pass still needs writing). Compare `square-divisors` in `~/src/diophantine-old/dio_lisp_helpers.lisp:122`, which builds its divisor set from `ifactors` rather than trial division |
+| ~~`_all_divisors`~~ | ~~trial-division `while i*i <= absn` loop~~ | **DONE** — now `sort(listify(divisors(abs(n))))` plus the ± pass. See the note below; this row turned out to be a performance fix, not a tidy-up |
 | `%extended_gcd:49` | full Euclid loop with six state variables | `gcdex(a, b)` → `[u, v, g]` with `u·a + v·b = g`. **Use `gcdex`, not `igcdex`** — despite the name, `igcdex` is *not* builtin (it lives in `share/algebra/gcdex.mac` and needs `load("gcdex")`); `gcdex` needs no load and returns the same triple. `%crt_pair:797` already uses it |
 | ~~`%integer_sqrt`~~ | ~~`floor(sqrt(n))`~~ | **DONE** — now `isqrt(n)`. `inrt(n, k)` remains the answer for higher roots if one is ever needed |
 | ~~`%is_perfect_square`~~ | ~~sqrt-and-compare~~ | **DONE** — now `isqrt(n)^2 = n`, via `%integer_sqrt`. Its `n = 0` early return went too: `isqrt(0) = 0` makes the general path give `true` |
@@ -440,6 +440,41 @@ Two caveats found while checking:
 - **`prederror` defaults to `false`**, so a non-boolean predicate proceeds
   silently instead of erroring. Keep guards on `integerp`/`is()` rather than bare
   comparisons that could go symbolic.
+
+### The `_all_divisors` row is DONE, and it was not a tidy-up
+
+Filed under maintainability with the parenthetical "the ± pass still needs
+writing", which undersold it: measured, this row was worth **four orders of
+magnitude**.
+
+| n | trial division (old) | `divisors` (new) |
+|---|---|---|
+| `10^12` | 2.39 s | ~0 |
+| `2^40` | 2.57 s | ~0 |
+| `10^14 + 31` (prime) | **24.17 s** | **0.001 s** |
+
+The old loop is O(√n) and `_all_divisors` sits on the hot path of
+`%solve_elliptic`, `%pell_classes` and `%hyperbolic_factored`, so this is item
+11's neighbour rather than item 5's — the cost was simply never measured
+because nothing in the suite reached a large enough constant. It does now:
+`test_all_divisors` pins the 14-digit prime with a 1 s budget, and that
+assertion **failed at 24.26 s before the change**.
+
+Output is byte-identical: verified over every n in −400..400 plus `10^12`,
+`2^40`, `735134400`, `10^9+7`, `6469693230` and their negatives. The ordering
+is contract, not incidental — callers index into the list — so it is pinned
+exactly rather than as a set.
+
+Three things `divisors` does **not** do, all of which stayed ours and none of
+which the original row mentioned beyond the sign:
+
+- it returns a **set**, so `listify` is required;
+- it **ignores the sign** (`divisors(-24)` is the positive divisors of 24);
+- at **0** it returns an unevaluated *noun* rather than erring or giving an
+  empty set, so the `n = 0` guard must come first and cannot be dropped.
+
+`_all_divisors` had **no tests at all** before this, despite three callers on
+hot paths. It has eight now. Two `endcons` accumulations went with it (item 15).
 
 ### The `isqrt` rows are DONE, and the measurement that justified them
 
