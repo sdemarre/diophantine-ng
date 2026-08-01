@@ -45,8 +45,14 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > while reviewing item 10's fix — a silent `[]` on the homogeneous
 > perfect-square-discriminant hyperbolic case, the same defect class as item
 > 10 in a different solver path. It is now **RESOLVED** as well, and with
-> item 9's resolution too, **no known silent wrong answer remains** in the
-> library.
+> item 9's resolution too, no known silent wrong answer remained in the
+> library. **That claim was falsified on 2026-08-01 by item 23** — terms above
+> degree 2 were silently dropped by `%extract_coeffs`, so the solver answered a
+> different equation from the one it was given, unsound and incomplete at once.
+> It was found while scoping item 3, not by a failing test: no case in the
+> suite was non-quadratic. Item 23 is RESOLVED; the caveat to carry forward is
+> that "no known silent wrong answer" is a statement about where anyone has
+> looked.
 > Items 11–13 are the performance findings; item 11 is the
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
@@ -2456,3 +2462,75 @@ sentinel symbol) when `'classes` is absent — applied in one sweep, per item
 `member('classes, map(lhs, res))`, is the right guard; note that `assoc`
 cannot distinguish an absent key from a stored `false`, which is the same root
 cause item 21(b) records.
+
+## 23. Terms above degree 2 were silently dropped — the solver answered a different equation — RESOLVED
+
+**Resolved (2026-08-01), the same day it was found.** Found while scoping item
+3 (single-variable support), not by a failing test — nothing in the suite
+reached a non-quadratic input.
+
+**Where:** `%extract_coeffs` (`diophantine_solver.mac`), the single choke point
+`classify_form` and `%solve_diophantine_full` both reach through
+`%classify_full`.
+
+**Issue.** `%extract_coeffs` pulled `[a,b,c,d,e,f]` out with `ratcoeff` and
+never checked that those six numbers **reproduce the equation**. Everything
+downstream — classification, every solver, every emitted answer — reads only
+the six coefficients; nothing looks at `eqn` again. So any term `ratcoeff`
+could not represent was silently discarded and the library answered a
+*different equation*, confidently. Measured on the public API before the fix:
+
+| equation | extracted | reported | why it is wrong |
+|---|---|---|---|
+| `x³+y²−9` | `[0,0,1,0,0,−9]` | `x` free, `y = ±3` | `(1,3)` gives `1 # 0`; **loses** `(2,±1)`, `(−3,±6)` |
+| `x³−y³` | `[0,0,0,0,0,0]` | **every** `(x,y)` | `(1,2)` gives `−7 # 0` |
+| `x·y²−4` | `[0,0,x,y²,0,−4]` | `[]` | **loses** `(1,±2)`, `(4,±1)` |
+| `x⁴−y²` | `[0,0,−1,0,0,0]` | `x` free, `y = 0` | `(1,0)` gives `1 # 0`; **loses** `(±1,±1)`, `(±2,±4)` |
+
+Unsound *and* incomplete at once, with nothing raised — this project's worst
+category. Note the third row is not a degree overflow at all: `ratcoeff`
+returned `c = x`, a **coefficient containing a variable**.
+
+**This falsified the header's standing claim.** Item 9's resolution note says
+"**no known silent wrong answer remains** in the library". That was true of the
+hyperbolic path it was about, and false of the library, for as long as this
+existed. The lesson is the narrower one item 9 already stated in its fifth
+reproducer: a green suite is evidence about the cases the suite covers, and
+**no case in the suite was non-quadratic**.
+
+**Fix: a residual check, not a `hipow`/degree test.**
+
+```maxima
+resid : ratsimp(expand(eqn - (a*v1^2 + b*v1*v2 + c*v2^2 + d*v1 + e*v2 + f))),
+if resid # 0 then error("... not a quadratic in ", v1, " and ", v2,
+                        " — unsupported terms: ", resid),
+```
+
+Two reasons for that shape. It is **item 4's own rule** — verify against `eqn`
+rather than trusting rebuilt algebra — applied to the extraction item 4 is
+about; the six-coefficient vector is the library's spine, and this is the one
+place its faithfulness can be checked once for every caller. And it catches the
+`x·y²` row, which a degree test would pass straight through, since the failure
+there is a variable leaking into a coefficient rather than a degree overflow.
+The residual is exactly the unrepresentable part, so it doubles as the error
+message: `unsupported terms: x^3`.
+
+**Loud, not silent, and deliberately so** — the same call as item 2's guards
+before they were implemented. Rejecting a cubic is a missing feature; answering
+it wrongly is a defect.
+
+**No false positives.** The guard fires on nothing in the suite — 723
+assertions, including the 125-equation corpus and both sweep grids. Unexpanded
+and factored input was the specific worry and is pinned: `(x+y)²−1` extracts to
+`[1,2,1,0,0,−1]` and `(x−y)(x+y−3)` extracts cleanly.
+
+**Tests:** `test_degree_guard_item23` — six assertions that each bad shape now
+raises (through `solve_diophantine` *and* `classify_form`, since both reach the
+same choke point), six that legitimate forms still extract. Suite: **723
+passed, 0 failed** (711 before).
+
+**Follow-up, deliberately not done here.** Supporting degree > 2 is a different
+and much larger project (Mordell, Thue, Pell-like quartics); this item only
+makes the boundary honest. Item 3's single-variable path will need the same
+guard one variable down — `x³−8` would otherwise extract as `0·x²+0·x−8` and
+report "no solution" when `x = 2` is a root.
