@@ -2168,7 +2168,7 @@ test_legendre_non_primitive() := block(
                  Pmi[2][1]*q[1] + Pmi[2][2]*q[2] + shi[2]],
             if %tst_form_value(cc, q) # 0 then (
               ok4 : false,  print("    BACKWARD IMAGE VIOLATES F=0: ", cc, " ", q))))),
-      miss : sublist(%brute_points(cc, 120),
+      miss : sublist(%fast_points(cc, 120),
                      lambda([p], not member(p, %points_in_box(r, 120)))),
       if miss # [] then (
         ok4 : false,
@@ -2351,7 +2351,7 @@ test_hyperbolic_differential() := block(
 
   /* brute-force ground truth, independent of both paths */
   res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
-  bf  : %brute_points([-3, 1, 1, 2, -1, 1], 300),
+  bf  : %fast_points([-3, 1, 1, 2, -1, 1], 300),
   check_bool("ground truth: anchor new path covers brute force",
              sublist(bf, lambda([p], not member(p, %points_in_box(res, 300)))) = []),
 
@@ -2362,7 +2362,7 @@ test_hyperbolic_differential() := block(
    * missing at any of those sizes — the x=34 row's second y-root, 433, is
    * correctly excluded by both helpers alike at box=300, not just one). */
   res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
-  bf  : %brute_points([5, -13, 1, -4, -4, -15], 300),
+  bf  : %fast_points([5, -13, 1, -4, -4, -15], 300),
   check_bool("ground truth: 149-case new path covers brute force",
              sublist(bf, lambda([p], not member(p, %points_in_box(res, 300)))) = []),
 
@@ -2403,7 +2403,7 @@ test_hyperbolic_differential() := block(
  * 576 — two of the five checks below go red — while the five-equation corpus
  * test above stays green throughout. Post-fix: 0 and 0.
  *
- * GROUND TRUTH IS %brute_points, NOT the old path. Brute force is independent
+ * GROUND TRUTH IS %fast_points, NOT the old path. Brute force is independent
  * of both implementations, and it cannot resurrect the pathology this rewrite
  * fixed — %solve_hyperbolic_old_path does not finish in 6.5 minutes on
  * equations with a large fundamental unit, several of which are in this grid.
@@ -2416,7 +2416,11 @@ test_hyperbolic_differential() := block(
  * that deliberately mix d = e = 0 (exercises %legendre_homogenize's shortcut,
  * where the content check can genuinely report "no solutions") with d,e ≠ 0
  * (exercises the affine lift, where sign closure is load-bearing). c = 0 is
- * excluded because %brute_points solves a quadratic in y and divides by 2c.
+ * excluded for a reason that is now historical rather than current: the ground
+ * truth here used to be %brute_points, which solves a quadratic in y and
+ * divides by 2c, so c = 0 raised. The ground truth is %fast_points now, and
+ * dio_points has a c = 0 branch, but the exclusion itself stays -- widening the
+ * grid is a coverage change, not part of this conversion.
  * That is 576 equations and ~3000 verified points in ~4 s.
  *
  * THREE ASSERTIONS, in decreasing severity:
@@ -2835,7 +2839,7 @@ test_hyperbolic_sweep() := block(
             else (
               got : %points_in_box(r[1], box),
               npts : npts + length(got),
-              missing : sublist(%brute_points(cf, box),
+              missing : sublist(%fast_points(cf, box),
                                 lambda([p], not member(p, got))),
               if missing # [] then (
                 bad_miss : bad_miss + 1,
@@ -2870,7 +2874,7 @@ test_hyperbolic_sweep() := block(
  * SOUNDNESS ONLY, DELIBERATELY. Each class is checked by substituting its seed
  * and NSTEP forward iterates of v -> P*v + shift back into the equation. There
  * is no brute-force completeness half here — test_hyperbolic_sweep already
- * carries that (%brute_points, 576 equations) and it is the expensive part.
+ * carries that (%fast_points, 576 equations) and it is the expensive part.
  * The consequence is worth stating plainly, because it is the shape of bug
  * TODO item 9 was: THIS TEST CANNOT DETECT A LOST CLASS. Every point it sees
  * is correct; a whole missing class is invisible to it. A one-off completeness
@@ -3044,11 +3048,11 @@ test_class_coverage_item9() := block([box],
     check("item9 [-6,-6,6,2,-2,-4]: classes",
           %tst_nassoc('classes, r), 2),
     check("item9 [-6,-6,6,2,-2,-4]: no brute-force point lost",
-          sublist(%brute_points([-6,-6,6,2,-2,-4], box),
+          sublist(%fast_points([-6,-6,6,2,-2,-4], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
           []),
     check("item9 [-6,-6,6,2,-2,-4]: brute force finds 6 points (anchors the loss check)",
-          length(%brute_points([-6,-6,6,2,-2,-4], box)), 6)),
+          length(%fast_points([-6,-6,6,2,-2,-4], box)), 6)),
 
   block([r],
     r : %solve_hyperbolic_legendre([-4,4,4,1,-2,-3], [x, y]),
@@ -3059,11 +3063,11 @@ test_class_coverage_item9() := block([box],
     check("item9 [-4,4,4,1,-2,-3]: classes",
           %tst_nassoc('classes, r), 2),
     check("item9 [-4,4,4,1,-2,-3]: no brute-force point lost",
-          sublist(%brute_points([-4,4,4,1,-2,-3], box),
+          sublist(%fast_points([-4,4,4,1,-2,-3], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
           []),
     check("item9 [-4,4,4,1,-2,-3]: brute force finds 4 points (anchors the loss check)",
-          length(%brute_points([-4,4,4,1,-2,-3], box)), 4)),
+          length(%fast_points([-4,4,4,1,-2,-3], box)), 4)),
 
   /* the worst-shape pair: soluble equations formerly reported insoluble. The
      load-bearing assertions are the SHAPE ones — 'classes present and
@@ -3077,11 +3081,11 @@ test_class_coverage_item9() := block([box],
               member('solutions, map(lhs, r))),
     check("item9 [-3,-6,6,1,1,0]: classes", %tst_nassoc('classes, r), 1),
     check("item9 [-3,-6,6,1,1,0]: no brute-force point lost",
-          sublist(%brute_points([-3,-6,6,1,1,0], box),
+          sublist(%fast_points([-3,-6,6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
           []),
     check("item9 [-3,-6,6,1,1,0]: brute force still finds exactly [0,0]",
-          %brute_points([-3,-6,6,1,1,0], box), [[0, 0]])),
+          %fast_points([-3,-6,6,1,1,0], box), [[0, 0]])),
 
   block([r],
     r : %solve_hyperbolic_legendre([3,6,-6,1,1,0], [x, y]),
@@ -3091,11 +3095,11 @@ test_class_coverage_item9() := block([box],
               member('solutions, map(lhs, r))),
     check("item9 [3,6,-6,1,1,0]: classes", %tst_nassoc('classes, r), 1),
     check("item9 [3,6,-6,1,1,0]: no brute-force point lost",
-          sublist(%brute_points([3,6,-6,1,1,0], box),
+          sublist(%fast_points([3,6,-6,1,1,0], box),
                   lambda([p], not member(p, %points_in_box(r, box)))),
           []),
     check("item9 [3,6,-6,1,1,0]: brute force still finds exactly [0,0]",
-          %brute_points([3,6,-6,1,1,0], box), [[0, 0]])),
+          %fast_points([3,6,-6,1,1,0], box), [[0, 0]])),
 
   /* THE FIFTH REPRODUCER — 26x²−91xy−26y²−58x−59y−71, cg=13, D=10985,
      D/cg²=65, k=13. It matters more than the four above for three reasons:
