@@ -601,10 +601,14 @@ The four sites with a box worth raising, and their current values:
 
 | block | line | current box |
 |---|---|---|
-| `test_hyperbolic_differential` | 2171 | 120 |
-| `test_anchor_case` / 149-case | 2354, 2365 | 300 |
+| `test_legendre_non_primitive` | 2171 | 120 |
+| `test_hyperbolic_differential` | 2354, 2365 | 300 |
 | `test_hyperbolic_sweep` | 2838 | 60 |
 | `test_class_coverage_item9` | 3036 | 120 |
+
+*(Block names corrected 2026-08-01 — an earlier draft attributed 2171 and
+2354/2365 to the wrong blocks. The line numbers and code patterns were right and
+are what to match on.)*
 
 Write `/tmp/claude-1000/-home-serge-src-diophantine/5c071f04-5fda-4f84-871f-88d7e0bd6d74/scratchpad/box_cost.mac`
 timing **both halves** at each candidate box — the oracle call and the
