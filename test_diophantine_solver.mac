@@ -567,7 +567,49 @@ test_sqrt_mod() := block([bad, ex, t0, t1, elapsed, big, roots, sound],
 
   true)$
 
-test_pqa_periods() := block([r1, r2, rows, ok, row],
+/* The pre-item-26 implementation, kept as a test-only oracle so the hashed
+ * period detection can be shown to agree with the linear scan EXACTLY.  Rows
+ * are consumed positionally by %form_norm1_seeds (row[5], row[6]) and the row
+ * ORDER is what makes "two periods" mean anything, so agreement is asserted as
+ * list equality, not as set equality.
+ *
+ * The only difference from the live version is how the repeat of (P,Q) is
+ * detected: here by rescanning `seen`, there by a hashed lookup.  Everything
+ * that determines a row — a0, %pqa_a, the G/B recurrences, the advance step,
+ * and the target = nper*period_index rule — is byte-identical, which is what
+ * makes this a control rather than a second implementation. */
+%tst_pqa_periods_scan(P0, Q0, D, nper) := block(
+  [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, hits, period_index, target],
+  a0 : %integer_sqrt(D),
+  P : P0,  Q : Q0,
+  G2 : -P0, G1 : Q0,
+  B2 : 1,   B1 : 0,
+  rows : [],  seen : [],  i : 0,
+  period_index : false,  target : false,
+
+  while target = false or i < target do (
+    hits : sublist_indices(seen, lambda([z], is(z = [P, Q]))),
+    if hits # [] then (
+      if period_index = false then (period_index : i, target : nper*i)
+    ) else seen : endcons([P, Q], seen),
+
+    if target # false and i >= target then return(rows),
+
+    a : %pqa_a(P, Q, a0),
+    G : a*G1 + G2,
+    B : a*B1 + B2,
+    rows : endcons([i, a, P, Q, G, B], rows),
+    block([Pn], Pn : a*Q - P,
+      P : Pn,
+      Q : (D - Pn^2) / Q),
+    G2 : G1, G1 : G,
+    B2 : B1, B1 : B,
+    i : i + 1
+  ),
+  rows
+)$
+
+test_pqa_periods() := block([r1, r2, rows, ok, row, bad, dd, pq, np],
   print("--- %pqa_periods ---"),
 
   /* nper=1 must reproduce %pqa exactly */
@@ -590,6 +632,22 @@ test_pqa_periods() := block([r1, r2, rows, ok, row],
   check_bool("pqa_periods 3 periods all-integer", ok),
   check("pqa_periods(0,1,13,3) triples", length(rows), 3*length(r1)),
 
+  /* Differential against the pre-item-26 linear scan (%tst_pqa_periods_scan),
+     element by element.  The sweep covers pure-periodic starts (P0,Q0)=(0,1),
+     the norm-4 start (1,2), and non-trivial Q0, over squarefree and
+     square-containing D, at one, two and three periods — the shapes
+     %form_norm1_seeds actually produces, where Q0 = ±2R is large and negative
+     as often as positive. */
+  bad : [],
+  for dd in [2, 3, 5, 7, 13, 21, 29, 46, 61, 76, 97, 109, 151, 211, 409] do
+    for pq in [[0, 1], [1, 2], [-1, 2]] do
+      for np : 1 thru 3 do
+        if mod(dd - pq[1]^2, pq[2]) = 0 and not %is_perfect_square(dd) then
+          if %pqa_periods(pq[1], pq[2], dd, np)
+             # %tst_pqa_periods_scan(pq[1], pq[2], dd, np) then
+            bad : endcons([pq[1], pq[2], dd, np], bad),
+  check("pqa_periods matches the linear-scan oracle over the sweep", bad, []),
+
   /* guards */
   check_bool("pqa_periods rejects square D",
              errcatch(%pqa_periods(0, 1, 9, 1)) = []),
@@ -597,6 +655,70 @@ test_pqa_periods() := block([r1, r2, rows, ok, row],
              errcatch(%pqa_periods(0, 1, 13, 0)) = []),
   check_bool("pqa_periods rejects bad precondition",
              errcatch(%pqa_periods(1, 5, 13, 1)) = []),
+
+  print("")
+)$
+
+/* ========== item 26: %pqa_periods' period detection was quadratic ==========
+ *
+ * The repeat test rescanned the whole `seen` list on every iteration, with a
+ * symbolic `is(z = [P,Q])` per element, so one call cost O(period²) Maxima-level
+ * comparisons.  That is invisible at the D ≈ 13 of the other %pqa_periods
+ * assertions (period 5) and dominant at the D of a real hyperbolic solve.
+ *
+ * D = 119809 is the discriminant of 150y²−47xy−107y−196x²−18x+78, and √D has
+ * period 630.  %form_norm1_seeds asks for TWO periods and does so TWICE per
+ * call, so 1260 rows is the live cost unit.  Measured: 0.85 s per call before,
+ * 0.014 s after — and the solve makes 24 such calls, which is the whole of its
+ * 51 s.
+ *
+ * The budgets are deliberately loose against machine variance; the gap being
+ * closed is 33× end to end, so an order of magnitude of headroom still fails
+ * loudly if the scan comes back.  The end-to-end budget is paired with a
+ * soundness check on every emitted seed, because a wall-clock assertion alone
+ * would pass on a solver that had learned to return garbage quickly.
+ *
+ * No exact-set oracle for the seeds: they run to tens of digits, so a
+ * brute-force box cannot reach them — the same constraint as item 11's test.
+ * The class count is pinned instead, which is what a lost or duplicated period
+ * would move. */
+test_pqa_long_period_item26() := block([t0, elapsed, rows, r, bad, cl, sd, eq],
+  print("--- item 26: long-period PQa expansions ---"),
+
+  /* Correctness first: the long-period expansion must still agree with the
+     linear scan exactly.  This is the case the D ≈ 13 sweep cannot reach. */
+  t0 : elapsed_real_time(),
+  rows : %pqa_periods(0, 1, 119809, 2),
+  elapsed : elapsed_real_time() - t0,
+  check("item26: sqrt(119809) has period 630, doubled", length(rows), 1260),
+  check("item26: two periods match the linear-scan oracle",
+        rows, %tst_pqa_periods_scan(0, 1, 119809, 2)),
+  if elapsed >= 0.3 then print("    elapsed: ", elapsed, " s"),
+  check_bool(sconcat("item26: 2 periods of D=119809 under 0.3 s, took ", elapsed),
+             is(elapsed < 0.3)),
+
+  /* End to end.  This equation is the largest known solve time in the library;
+     TODO items 11 and 12 both record it.  Item 11 took it from ≫110 s to 51 s
+     by fixing %form_square_scales; the remaining 51 s was all here, NOT in the
+     #scales × #roots product item 12 predicted (measured: 2 scales, 24 roots,
+     and 46 of the 51 s inside the 24 %form_norm1_seeds calls). */
+  eq : 150*y^2 - 47*x*y - 107*y - 196*x^2 - 18*x + 78,
+  t0 : elapsed_real_time(),
+  r : solve_diophantine(eq, true),
+  elapsed : elapsed_real_time() - t0,
+
+  check("item26: the 51 s equation is infinite", assoc('infinite_p, r), true),
+  check("item26: ...with 24 classes", length(assoc('classes,
+                                                   assoc('solution_data, r))), 24),
+  bad : [],
+  for cl in assoc('classes, assoc('solution_data, r)) do (
+    sd : assoc('seed, cl),
+    if subst([x = sd[1], y = sd[2]], eq) # 0 then bad : endcons(sd, bad)),
+  check("item26: ...and every emitted seed satisfies it", bad, []),
+
+  if elapsed >= 8 then print("    elapsed: ", elapsed, " s"),
+  check_bool(sconcat("item26: it solves inside 8 s, took ", elapsed),
+             is(elapsed < 8)),
 
   print("")
 )$
@@ -4324,6 +4446,7 @@ run_all_tests() := block([],
   test_parabolic_solver(),
   test_sqrt_mod(),
   test_pqa_periods(),
+  test_pqa_long_period_item26(),
   test_pell_unit_4(),
   test_legendre_homogenize(),
   test_form_square_scales(),

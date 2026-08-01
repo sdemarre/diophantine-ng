@@ -1195,9 +1195,36 @@ _pell_fundamental(D) := block(
  * boundary row (where (P,Q) first repeats) for nper=1, ensuring exact
  * %pqa reproduction. The `return` inside a loop inside a `block` exits the
  * loop only and assigns the block result to rows, which is the correct
- * Maxima idiom here (no catch/throw needed). See docs/pell-algorithms-jetir2202033.md §6. */
+ * Maxima idiom here (no catch/throw needed). See docs/pell-algorithms-jetir2202033.md §6.
+ *
+ * PERIOD DETECTION IS HASHED, NOT SCANNED (TODO item 26).  The predecessor
+ * tested for a repeat with
+ *     hits : sublist_indices(seen, lambda([z], is(z = [P, Q])))
+ * which walks the whole seen-list every iteration and pays a symbolic `is` per
+ * element — O(period²) Maxima-level comparisons per call.  `seen` is a SET
+ * membership test and nothing more (the index `hits` carried was never read;
+ * the period index is just the current i), so a Maxima hashed array — which is
+ * what an undeclared subscripted symbol already is — answers it in O(1).
+ *
+ * Why this mattered: the period of √D is not bounded by anything the caller
+ * controls, and %form_norm1_seeds runs two 2-period expansions per call. At
+ * D = 119809 (the discriminant of 150y²−47xy−107y−196x²−18x+78) the period is
+ * 630, so one call walked 1260 rows: 0.85 s before, 0.014 s after, and 51 s of
+ * that equation's 52 s solve was these calls. See test_pqa_long_period_item26,
+ * which pins the rows element-by-element against the old scan.
+ *
+ * NOTE that %pqa (above) keeps its `member([P, Q], seen)` scan. It is the same
+ * O(n²) shape but with a Lisp-level equality instead of a symbolic one, and
+ * measures 0.015 s at this same D — 20× cheaper than what is removed here, and
+ * not on any measured hot path. Left alone deliberately; it is item 15's
+ * territory, not this item's.
+ *
+ * `local(seen)` is load-bearing: without it the hashed array would persist
+ * between calls and a stale (P,Q) from an earlier expansion would close the
+ * period early. */
 %pqa_periods(P0, Q0, D, nper) := block(
-  [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, hits, period_index, target],
+  [a0, P, Q, a, G, B, G1, G2, B1, B2, i, rows, seen, period_index, target],
+  local(seen),
   if D <= 0 or %is_perfect_square(D) then
     error("%pqa_periods: D must be a positive non-square, got ", D),
   if Q0 = 0 then error("%pqa_periods: Q0 must be nonzero"),
@@ -1210,13 +1237,14 @@ _pell_fundamental(D) := block(
   P : P0,  Q : Q0,
   G2 : -P0, G1 : Q0,        /* G_{-2}, G_{-1} */
   B2 : 1,   B1 : 0,         /* B_{-2}, B_{-1} */
-  rows : [],  seen : [],  i : 0,
+  rows : [],  i : 0,
   period_index : false,  target : false,
 
   while target = false or i < target do (
-    /* Detect if (P,Q) repeats; if so, compute target */
-    hits : sublist_indices(seen, lambda([z], is(z = [P, Q]))),
-    if hits # [] then (
+    /* Detect if (P,Q) repeats; if so, compute target. An unset entry evaluates
+       to the noun seen[P,Q], which is not `true`, so this is the membership
+       test — no separate initialization pass is needed. */
+    if seen[P, Q] = true then (
       if period_index = false then (
         /* First repeat at index i */
         period_index : i,
@@ -1224,7 +1252,7 @@ _pell_fundamental(D) := block(
       )
     ) else (
       /* Not a repeat; add to seen */
-      seen : endcons([P, Q], seen)
+      seen[P, Q] : true
     ),
 
     /* Check loop condition at start: exit if we've reached target */
