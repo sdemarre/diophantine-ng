@@ -46,7 +46,7 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > perfect-square-discriminant hyperbolic case, the same defect class as item
 > 10 in a different solver path. It is now **RESOLVED** as well, and with
 > item 9's resolution too, no known silent wrong answer remained in the
-> library. **That claim was falsified on 2026-08-01 by item 23** — terms above
+> library. **That claim was superseded on 2026-08-01 by item 23** — terms above
 > degree 2 were silently dropped by `%extract_coeffs`, so the solver answered a
 > different equation from the one it was given, unsound and incomplete at once.
 > It was found while scoping item 3, not by a failing test: no case in the
@@ -2785,15 +2785,17 @@ obstructs, rather than pinning the literal pair, so those assertions stay green
 across either fix. Fixing this item should add assertions that pin the first
 obstructing prime and `stringp` on the message.
 
-## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead — PARTIALLY RESOLVED
+## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead — RESOLVED
 
-**Status: partially resolved (2026-08-01).** The oracle itself is built and
-verified; converting the suite's existing oracles to call it is still open —
-see "What remains open" below. Test-infrastructure performance. Does not touch
-the library — only the oracles the suite checks it against — so it cannot
-change an answer, only what we can afford to check.
+**Status: resolved (2026-08-01).** The oracle is built, verified, and the
+suite's oracles are converted to call it. Test-infrastructure performance.
+Does not touch the library — only the oracles the suite checks it against —
+so it cannot change an answer, only what we can afford to check. See
+"Resolved" below for what the conversion itself found — it did not go the way
+the earlier parts of this item predicted.
 
-**The oracle is built and verified (2026-08-01); no oracle is converted yet.**
+**The oracle is built and verified (2026-08-01).** (At this point in the work
+no suite oracle was converted yet — see "Resolved" below for what changed.)
 `dio_oracle.lisp` provides `dio_brute_force(a,b,c,d,e,f,box[,fixnump])`, a
 compiled closure with the coefficients spliced in as literals and a
 forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
@@ -2802,15 +2804,87 @@ forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
 including the `c = 0` shapes `%brute_points` raises on. Suite: **801 passed, 0
 failed** (783 before).
 
-**What remains open is the conversion.** The measurement that decides whether
-it is worth doing — **per-call compile cost** — is now in hand: 20
-`dio_brute_force` calls at box 0 take 0.017 s total, about **0.85 ms per
-call**, essentially all compile, against a box-300 scan itself under 1.2 ms.
-So compile time already dominates a single call, and the suite's cost is
-spread over many small oracles rather than one large one — thousands of
-equations means thousands of `compile` calls at ~0.85 ms each. See the fuller
-note below, under the pre-implementation baseline table. Until the conversion
-itself happens, no suite runtime has improved.
+**Resolved (2026-08-01).** The conversion is done, and it did not go the way
+this item predicted — twice.
+
+**The obvious conversion was a regression, and measuring it is what caught
+that.** `%brute_points` is not a naive sweep — it scans `x` and solves the
+quadratic in `y`, so it is **O(box)**. Pointing the suite at the O(box²)
+`dio_brute_force` above would have been a regression at the boxes the suite
+actually uses. Measured over a 336-equation grid at box 60, the aggregate
+cost was **0.278 s (Maxima) against 0.318 s (Lisp sweep)** for identical
+results — **1.14× slower**, a real but modest regression. Per call at box 60
+the gap looks larger — `%brute_points` 0.001 s against `dio_brute_force`
+0.002 s, ~2× — but both numbers sit on the same ~1 ms clock tick, so that
+ratio is resolution-limited and should not be read as a precise factor, only
+as confirmation that the Lisp sweep loses here too. Either way the sweep
+loses at the boxes the suite uses, which is the reason the design changed.
+The crossover is near box 150; at the time of this decision, the suite's
+sweeps ran at box 60 and 120 — see "Boxes raised" below, where this same
+item later raises them to 3000, which only widens this margin further:
+O(box²) degrades faster than O(box) as box grows, so it strengthens rather
+than weakens the case against `dio_brute_force` here.
+**The 650× figure earlier in this item was measured at box 300, on a shape
+the suite does not use.**
+
+**What shipped instead** is `dio_points` — that same O(box) algorithm, ported
+to Lisp rather than run through `dio_brute_force`'s O(box²) loop. `c = 0` gets
+a linear branch rather than the error `%brute_points` raises on it, which is
+coverage the suite never had.
+
+**Then the same mistake happened again, one level down.** `dio_points` was
+first built the way `dio_brute_force` is: coefficients spliced into a
+`lambda` as literals, `(compile nil …)` per call. That made the suite **0.7 s
+slower**, not faster — the sweep calls it 576 times with different
+coefficients each time, so nothing caches. Splicing amortises its ~0.85 ms
+compile only when the inner loop it wraps runs box² times; this scan's own
+loop runs box times, so the compile *was* the entire per-call cost. Replaced
+with one ordinary function taking the coefficients as arguments, compiled
+once when `dio_oracle.lisp` loads: measured **0.663 s → 0.001 s** over the
+same 336-equation grid, **663×**, identical results. `dio_brute_force` keeps
+its per-call-compile construction — its own inner loop does run box² times,
+so the compile is amortised there.
+
+**Both old oracles are kept as cross-check fixtures**, not deleted:
+`dio_brute_force` because a dumb O(box²) sweep is obviously correct by
+inspection, and `%brute_points` because it is the only remaining oracle not
+written in Lisp, so a shared misconception in `dio_oracle.lisp` cannot pass
+unnoticed.
+
+**Boxes raised:** `test_legendre_non_primitive` 120→3000;
+`test_hyperbolic_differential` 300→3000; `test_hyperbolic_sweep` 60→3000 (a
+50× reach increase, across its full 576-equation loop).
+`test_class_coverage_item9` **stays at 120** — not a cost problem but a
+test-literal one: box 60 breaks its "brute force finds 6/4 points" anchors,
+and box ≥ 300 breaks its "still finds exactly [0,0]" anchors on two
+infinite-family equations, because those assertions pin brute-force
+*output*, which is box-dependent by nature.
+**No lost-solution defect was found at any box up to 3000** — every FAIL seen
+while raising boxes traced to one of those two test-literal couplings, not to
+`%points_in_box` missing a point the oracle found. That rules out a defect at
+the boxes actually tried; it says nothing about boxes beyond 3000, which were
+not measured.
+
+Suite: **815 passed, 0 failed** (804 before this plan), wall time **35.35 s
+median** against **35.9 s** before the plan started — slightly faster, and
+reaching 50× further at the one site the suite loops 576 times over.
+
+**The lesson worth carrying:** the first part of this item measured the
+oracle in isolation and got a real number that was irrelevant, because it
+profiled a shape the caller does not use. The conversion was then gated on
+"per-call compile cost," which turned out not to be the deciding factor
+either — the *algorithm* was. And the compile-cost trap then bit a second
+time, inside the replacement oracle itself.
+
+**Follow-up left open: `dio_brute_force` still compiles per call.** Measured
+for the record: at box 60 the generic-function style wins (0.000 s against
+0.002 s); at box 300 the spliced-and-compiled style wins (0.002 s against
+0.003 s). The crossover is around box 300, and the cross-check that calls
+`dio_brute_force` in the suite runs it at box 12 — well inside the region
+where the generic style would win — so converting it too is a live follow-up.
+Not done here: it would also delete the fixnum-guard machinery and its
+assertions, including the non-discriminating-constant assertion the project
+owner has already ruled on parking (see below).
 
 **Parked review finding, and an idea for it, from building the fixnum fast
 path.** The fixnum guard's bound is deliberately conservative, and one suite
@@ -2886,8 +2960,9 @@ itself is under 1.2 ms, so compile time already dominates a single call. A
 sweep of thousands of equations pays thousands of compiles at ~0.85 ms each,
 which materially changes how the conversion follow-up looks: whether
 `compile`-per-equation still beats interpret-per-point at scale is no longer
-an open unknown but a design question with a number attached. See "What
-remains open" above.
+an open unknown but a design question with a number attached. See "Resolved"
+above — the answer turned out to depend on the algorithm's box-exponent, not
+just on compile cost.
 
 **There is a worked example in the old implementation — ask about it when
 starting this.** `$dio_brute_force` in
@@ -2924,9 +2999,11 @@ it. Keep the existing Maxima oracles until the Lisp one is cross-checked
 against them on a small box — the oracle is the thing everything else is
 believed against, so it is the last place to accept an unverified rewrite.
 
-**The first two clauses of that "Fix" are done (2026-08-01)** — the evaluator
-is built and exposed as `dio_brute_force`, and it is cross-checked against
-both existing oracles as exact list equality, per the status paragraphs at the
-top of this item. **Only the third clause, converting the existing oracles to
-call it, is still open**, gated on the per-call compile-cost measurement
-described above.
+**All three clauses of that "Fix" are done (2026-08-01).** The evaluator is
+built and exposed as `dio_brute_force`, cross-checked against both existing
+oracles as exact list equality. The existing oracles are converted — not to
+`dio_brute_force` itself, but to `dio_points`, a second Lisp evaluator built
+during the conversion once measurement showed `dio_brute_force`'s O(box²)
+algorithm would have been a regression at the boxes the suite uses. See
+"Resolved" above for the full story, including a second per-call-compile
+mistake made and fixed inside `dio_points` itself.

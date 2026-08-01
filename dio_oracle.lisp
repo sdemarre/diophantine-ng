@@ -5,10 +5,13 @@
 ;;; This file is TEST INFRASTRUCTURE.  Nothing in diophantine_solver.mac uses
 ;;; it and nothing in it is part of the library's public API.
 ;;;
-;;; The point is that the Maxima interpreter, not simplification, is what makes
-;;; the existing oracles slow: on x^2+10xy-11y^2-12x-y-1 over a +-300 box,
-;;; ratsimp(subst(...)) per point takes 1.30 s, hand-inlining the arithmetic
-;;; still in Maxima takes ~1.0 s, and this file takes 0.002 s -- about 650x.
+;;; For dio_brute_force below, the point is that the Maxima interpreter, not
+;;; simplification, is what makes the existing oracles slow: on
+;;; x^2+10xy-11y^2-12x-y-1 over a +-300 box, ratsimp(subst(...)) per point
+;;; takes 1.30 s, hand-inlining the arithmetic still in Maxima takes ~1.0 s,
+;;; and this file takes 0.002 s -- about 650x. dio-points-scan further down
+;;; this file tells a different story -- see its docstring and TODO item 25
+;;; ("Resolved") -- where the algorithm, not the interpreter, was decisive.
 
 (in-package :maxima)
 
@@ -120,3 +123,94 @@ a runner would let a caller reuse the compiled function, but no caller wants
 to -- every call site has different coefficients -- so the second step would
 be ceremony at every one of them."
   (funcall (make-oracle a b c d e f box fixnump)))
+
+;;; ---------------------------------------------------------------------------
+;;; The O(box) scan
+;;;
+;;; dio_brute_force above tests every lattice point: O(box^2), ~5 ns each.
+;;; This one scans x and SOLVES for y, which is %brute_points' algorithm
+;;; (test_diophantine_solver.mac) rather than a sweep -- O(box), so it beats
+;;; both the sweep and the Maxima original everywhere.
+;;;
+;;; dio-points-scan below is an ordinary DEFUN, compiled once when this file
+;;; loads -- NOT built by splicing coefficients into a lambda and calling
+;;; COMPILE per call, unlike dio_brute_force above.  That technique amortises
+;;; its ~0.85 ms compile over an inner loop running box^2 times; this scan's
+;;; loop runs box times, so a per-call compile would be the entire cost.
+;;; Measured over 336 equations at box 60: 0.663 s with per-call compile
+;;; against 0.001 s for the plain function, identical results.
+;;;
+;;; No fixnum variant, deliberately.  dio_brute_force's inner loop runs per
+;;; lattice point, where declared arithmetic pays for itself box times over.
+;;; This scan's loop runs per ROW, so even generic bignum arithmetic is
+;;; already fast (0.001 s over the same 336-equation grid); a fixnum path
+;;; would buy little while costing the overflow guard's complexity.  Generic
+;;; bignum arithmetic only.
+;;;
+;;; ONE STATED LIMIT, not a guard: the all-zero equation is satisfied by every
+;;; lattice point, so dio_points(0,0,0,0,0,0,box) correctly returns (2*box+1)^2
+;;; points -- 1.6 billion at box 20000, which is the right answer and an
+;;; unusable amount of memory.  No threshold is imposed because any choice would
+;;; be arbitrary; dio_brute_force already behaves the same way, and the suite's
+;;; assertion for that shape uses box 2.
+;;; ---------------------------------------------------------------------------
+
+(defun dio-points-scan (a b c d e f box)
+  "Scan x in [-box, box], solving for y at each x.  Returns every integer
+solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 with both coordinates in the box, as
+a Maxima list of Maxima pairs, ascending lexicographic by (x, y).
+
+NOT built by splicing coefficients into a compiled lambda, unlike
+dio_brute_force above -- deliberately.  That technique amortises its ~0.85 ms
+compile over an inner loop running box^2 times.  This scan runs box times, so
+the compile IS the cost: measured over 336 equations at box 60, per-call compile
+took 0.663 s against 0.001 s for this version.  Same answers, 663x."
+  (declare (optimize (speed 3) (safety 1)))
+  (unless (every #'integerp (list a b c d e f box))
+    (merror "dio_points: a, b, c, d, e, f and box must all be integers; got a=~a b=~a c=~a d=~a e=~a f=~a box=~a" a b c d e f box))
+  (when (< box 0)
+    (merror "dio_points: box must not be negative, got ~a" box))
+  (let ((result '()))
+    (if (zerop c)
+        ;; Linear in y: (b*x+e)*y + (a*x^2+d*x+f) = 0.  Still O(box).
+        (loop for x from (- box) to box do
+          (let ((bb (+ (* b x) e))
+                (aa (+ (* a x x) (* d x) f)))
+            (if (zerop bb)
+                ;; No y term at this x: every y works, or none does.
+                (when (zerop aa)
+                  (loop for y from (- box) to box do
+                    (push (list '(mlist simp) x y) result)))
+                (multiple-value-bind (q r) (truncate (- aa) bb)
+                  (when (and (zerop r) (<= (abs q) box))
+                    (push (list '(mlist simp) x q) result))))))
+        ;; Quadratic in y: c*y^2 + (b*x+e)*y + (a*x^2+d*x+f) = 0, so the
+        ;; leading coefficient is C and the discriminant is as below.
+        (loop for x from (- box) to box do
+          (let* ((bb (+ (* b x) e))
+                 (dy (- (* bb bb) (* 4 c (+ (* a x x) (* d x) f)))))
+            (when (>= dy 0)
+              (let ((rt (isqrt dy)))
+                ;; isqrt truncates, so squaring back is the perfect-square test.
+                (when (= (* rt rt) dy)
+                  (let ((ys '()))
+                    ;; rt = 0 is a double root: emit it ONCE.
+                    (dolist (s (if (zerop rt) '(1) '(1 -1)))
+                      (multiple-value-bind (q r)
+                          (truncate (+ (- bb) (* s rt)) (* 2 c))
+                        ;; truncate's remainder is the exact-divisibility test.
+                        (when (and (zerop r) (<= (abs q) box))
+                          (push q ys))))
+                    ;; x ascends in the loop, so sorting WITHIN the row is what
+                    ;; makes the whole result ascending lexicographic.  Which
+                    ;; sign gives the larger y depends on the sign of c.
+                    (dolist (y (sort ys #'<))
+                      (push (list '(mlist simp) x y) result)))))))))
+    (cons '(mlist simp) (nreverse result))))
+
+(defun $dio_points (a b c d e f box)
+  "Maxima entry point: dio_points(a, b, c, d, e, f, box).
+
+The working oracle.  dio_brute_force is retained as the reference it is checked
+against -- see test_fast_oracle_item25b."
+  (dio-points-scan a b c d e f box))
