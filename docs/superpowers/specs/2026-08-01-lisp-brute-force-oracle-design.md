@@ -69,7 +69,7 @@ this project does not do. The suite loads it with `load("dio_oracle.lisp")`;
 under SBCL that already produces native code, so no separate `compile-file`
 step is needed.
 
-Three functions:
+Two functions:
 
 ```lisp
 (make-oracle a b c d e f box &optional fixnump)   ; → closure of no arguments
@@ -79,20 +79,27 @@ Pure Lisp, the core. Returns a compiled closure with all seven parameters baked
 in. Calling it with no arguments scans the box and returns the solutions.
 
 ```lisp
-($make_oracle a b c d e f box &optional fixnump)  ; Maxima-facing constructor
-($oracle_run orc)                                 ; calls the closure
+($dio_brute_force a b c d e f box &optional fixnump)   ; the only Maxima entry point
 ```
 
-`$make_oracle` returns the closure as a value Maxima holds opaquely.
-`$oracle_run` exists because Maxima has no syntax for funcalling a closure it is
-holding; it is `(funcall orc)`.
-
-From Maxima:
+which is `(funcall (make-oracle …))`. From Maxima:
 
 ```maxima
-orc : make_oracle(1, 10, -11, -12, -1, -1, 300)$
-oracle_run(orc);   /*  [[-49, 20], [143, -12], …]  */
+dio_brute_force(1, 10, -11, -12, -1, -1, 300);   /*  [[-11, -12], [143, -12]]  */
 ```
+
+**Why one entry point rather than a constructor plus a runner.** Maxima *can*
+hold the closure as an opaque value — measured, `type-of` on it reports
+`compiled-function` — so a two-step `make_oracle` / `oracle_run` API is
+possible. It is not worth it: no consumer calls the same oracle twice, since
+every call site has different coefficients, so there is no compiled closure to
+reuse and the second step is pure ceremony at every call site. The Lisp-level
+`make-oracle` still returns a lambda, which is what keeps the construction and
+the scan separately testable, and is what makes a caching layer possible later
+without an API change if the per-call compile cost (§6) ever proves to matter.
+
+The name matches the old repo's `$dio_brute_force`, which is the same operation
+with the same argument order.
 
 **Box semantics:** both coordinates are bounded, `x, y ∈ [−box, box]`. This
 matches `%brute_points`, which bounds both so the two helpers describe the same
@@ -125,7 +132,30 @@ conservative bound
 (|a| + |b| + |c| + |d| + |e|) · box² + |f|
 ```
 
-and `error`s if it is not `< most-positive-fixnum`. The bound is loose — it
+and `error`s if it is not `< most-positive-fixnum` (= `4611686018427387903` on
+64-bit SBCL; measured, not assumed).
+
+**Two corrections to that bound**, both found while checking it against the
+generated loop, and both cases where it would have *accepted* a box that wraps:
+
+1. **The accumulator runs one step past the box.** The inner loop `incf`s `fxy`
+   after processing `y = box`, so it transiently holds `f(x, box+1)`. The bound
+   must use `box+1`, not `box`.
+2. **The difference term is not covered by the polynomial bound.** Take
+   `c·y²` with `a = b = d = e = f = 0` and `box = 1`: the polynomial bound is
+   `|c|`, while the increment `c·(2y+1)` reaches `3|c|`. A `c` just under
+   `most-positive-fixnum` passes the guard and then overflows on the first
+   `incf`.
+
+The bound is therefore the sum of both parts, each evaluated at `box+1`:
+
+```
+B = (|a|+|b|+|c|+|d|+|e|)·(box+1)² + |f|      ; any value the accumulator holds
+  + (2|c|+|b|)·(box+1) + |c| + |e|            ; any single increment
+```
+
+Summing rather than taking the max is deliberate: it also bounds the
+intermediate `fxy + delta`, not merely each operand. The result is loose — it
 ignores that the `d`, `e` terms are linear — which is the right direction: it
 can refuse a box that would in fact have been safe, but never accepts one that
 would wrap. It costs nothing at runtime, being evaluated once per oracle
