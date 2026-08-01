@@ -37,10 +37,14 @@ Identical results (1560 points), and the Lisp oracle is *slower*. Per call:
 | 300 | 0.010 s | 0.002 s | Lisp, 5× |
 | 600 | 0.007 s | 0.004 s | Lisp, 2× |
 
-The crossover is near box 150. **The suite's sweeps run at box 60 and 120**, and
-its O(box²) `ratsimp` loops run at **box 6** — 169 points over 5 equations. Only
-two call sites run at box 300. So converting to `dio_brute_force` would slow the
-dominant consumer and save milliseconds at the rest.
+The crossover is near box 150. **At the time of this decision, the suite's
+sweeps ran at box 60 and 120**, and its O(box²) `ratsimp` loops ran at
+**box 6** — 169 points over 5 equations. Only two call sites ran at box 300.
+So converting to `dio_brute_force` would slow the dominant consumer and save
+milliseconds at the rest. (Those sweep boxes were later raised to 3000 —
+see `docs/TODO.md` item 25, "Boxes raised" — which only widens this margin:
+O(box²) degrades faster than O(box) as box grows, so it strengthens rather
+than weakens the case against `dio_brute_force` here.)
 
 The 650× figure was measured at box 300 on the O(box²) shape. That is a real
 number about a shape the suite does not use.
@@ -60,8 +64,12 @@ Prototyped and measured before this design was written:
 | `dio_points` box **20000** | **0.003 s** | 4 |
 | `%brute_points` box 60 | 0.001 s | 2 |
 
-**Box is effectively free up to ~20000**: per-call cost is dominated by the
-~0.85 ms `compile`, not by the scan. That is the real prize here — not saving
+**Box is effectively free up to ~20000.** In this prototype, per-call cost was
+dominated by the ~0.85 ms `compile`, not by the scan itself. **This is
+superseded by §3's note below**: the compile was removed in Task 2b, so the
+shipped code performs no compile at all and "box is free" now rests on the
+scan being linear, not on a compile subsidy that no longer exists (measured:
+box 20000 is 0.001 s). Either way, that is the real prize here — not saving
 the 0.3 s the oracles currently cost out of a 35.9 s suite (under 1%), but
 raising box by two to three orders of magnitude at roughly constant cost.
 
@@ -120,9 +128,8 @@ Three details that are easy to get wrong and are therefore contract:
   twice. `%brute_points` handles this differently, with a `member` check against
   the accumulated list — which is O(n²) and the reason its own accumulation is
   quadratic; the `rt = 0` test is the same fix done cheaply.
-- **Exact division via `truncate`'s second value.** The remainder test is
-  correct for negative numerators and denominators alike, which a
-  `floor`-based test would not be.
+- **Exact division via `truncate`'s second value.** The remainder is zero
+  exactly when the division is exact.
 - **The two roots are sorted ascending before emission.** `x` ascends in the
   loop, so sorting within a row is what makes the whole result ascending
   lexicographic. Whether `+rt` or `−rt` gives the larger `y` depends on the sign

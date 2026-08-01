@@ -2819,7 +2819,11 @@ the gap looks larger — `%brute_points` 0.001 s against `dio_brute_force`
 ratio is resolution-limited and should not be read as a precise factor, only
 as confirmation that the Lisp sweep loses here too. Either way the sweep
 loses at the boxes the suite uses, which is the reason the design changed.
-The crossover is near box 150; the suite's sweeps run at box 60 and 120.
+The crossover is near box 150; at the time of this decision, the suite's
+sweeps ran at box 60 and 120 — see "Boxes raised" below, where this same
+item later raises them to 3000, which only widens this margin further:
+O(box²) degrades faster than O(box) as box grows, so it strengthens rather
+than weakens the case against `dio_brute_force` here.
 **The 650× figure earlier in this item was measured at box 300, on a shape
 the suite does not use.**
 
