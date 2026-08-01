@@ -143,82 +143,62 @@ be ceremony at every one of them."
 ;;; assertion for that shape uses box 2.
 ;;; ---------------------------------------------------------------------------
 
-(defun %oracle-points-form-quadratic (a b c d e f box)
-  "Body form for the c /= 0 case: at each x, solve the quadratic IN Y
+(defun dio-points-scan (a b c d e f box)
+  "Scan x in [-box, box], solving for y at each x.  Returns every integer
+solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 with both coordinates in the box, as
+a Maxima list of Maxima pairs, ascending lexicographic by (x, y).
 
-    c*y^2 + (b*x+e)*y + (a*x^2+d*x+f) = 0
-
-whose leading coefficient is therefore C, not A, and whose discriminant is
-(b*x+e)^2 - 4c*(a*x^2+d*x+f).
-
-ANAPHORIC: the returned form pushes onto RESULT, which it does not bind -- the
-caller splices it inside (let ((result '())) ...).  Same for the linear form
-below.  This keeps both forms to one job, building the scan, but it does mean
-neither is usable on its own."
-  `(loop for x from ,(- box) to ,box do
-     (let* ((bb (+ (* ,b x) ,e))
-            (dy (- (* bb bb) (* ,(* 4 c) (+ (* ,a x x) (* ,d x) ,f)))))
-       (when (>= dy 0)
-         (let ((rt (isqrt dy)))
-           ;; isqrt truncates, so squaring back is the perfect-square test.
-           (when (= (* rt rt) dy)
-             (let ((ys '()))
-               ;; A double root (rt = 0) must be emitted ONCE.  %brute_points
-               ;; instead de-duplicates with a member check against everything
-               ;; accumulated so far, which is what makes it quadratic.
-               (dolist (s (if (zerop rt) '(1) '(1 -1)))
-                 (multiple-value-bind (q r) (truncate (+ (- bb) (* s rt))
-                                                      ,(* 2 c))
-                   ;; truncate's remainder is the exact-divisibility test, and
-                   ;; it is correct for negative numerator or denominator --
-                   ;; a floor-based test would not be.
-                   (when (and (zerop r) (<= (abs q) ,box))
-                     (push q ys))))
-               ;; x ascends in the loop, so sorting WITHIN the row is what makes
-               ;; the whole result ascending lexicographic.  Which sign gives
-               ;; the larger y depends on the sign of c, so this cannot be
-               ;; decided when the code is generated.
-               (dolist (y (sort ys #'<))
-                 (push (list '(mlist simp) x y) result)))))))))
-
-(defun %oracle-points-form-linear (a b d e f box)
-  "Body form for the c = 0 case, where the equation is LINEAR in y:
-(b*x+e)*y + (a*x^2+d*x+f) = 0.  Still O(box) -- not a fallback to the sweep."
-  `(loop for x from ,(- box) to ,box do
-     (let ((bb (+ (* ,b x) ,e))
-           (aa (+ (* ,a x x) (* ,d x) ,f)))
-       (if (zerop bb)
-           ;; No y term at this x: either every y works or none does.
-           (when (zerop aa)
-             (loop for y from ,(- box) to ,box do
-               (push (list '(mlist simp) x y) result)))
-           (multiple-value-bind (q r) (truncate (- aa) bb)
-             (when (and (zerop r) (<= (abs q) ,box))
-               (push (list '(mlist simp) x q) result)))))))
-
-(defun make-points-oracle (a b c d e f box)
-  "Return a COMPILED niladic function that scans x,y in [-box, box] and returns
-every integer solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 as a Maxima list of
-Maxima pairs, ascending lexicographic by (x, y).
-
-Same contract as dio_brute_force, different algorithm: O(box) rather than
-O(box^2).  Arithmetic is generic, so it is correct at any coefficient size."
+NOT built by splicing coefficients into a compiled lambda, unlike
+dio_brute_force above -- deliberately.  That technique amortises its ~0.85 ms
+compile over an inner loop running box^2 times.  This scan runs box times, so
+the compile IS the cost: measured over 336 equations at box 60, per-call compile
+took 0.663 s against 0.001 s for this version.  Same answers, 663x."
+  (declare (optimize (speed 3) (safety 1)))
   (unless (every #'integerp (list a b c d e f box))
     (merror "dio_points: a, b, c, d, e, f and box must all be integers; got a=~a b=~a c=~a d=~a e=~a f=~a box=~a" a b c d e f box))
   (when (< box 0)
     (merror "dio_points: box must not be negative, got ~a" box))
-  (compile nil
-    `(lambda ()
-       (declare (optimize (speed 3) (safety 1)))
-       (let ((result '()))
-         ,(if (zerop c)
-              (%oracle-points-form-linear a b d e f box)
-              (%oracle-points-form-quadratic a b c d e f box))
-         (cons '(mlist simp) (nreverse result))))))
+  (let ((result '()))
+    (if (zerop c)
+        ;; Linear in y: (b*x+e)*y + (a*x^2+d*x+f) = 0.  Still O(box).
+        (loop for x from (- box) to box do
+          (let ((bb (+ (* b x) e))
+                (aa (+ (* a x x) (* d x) f)))
+            (if (zerop bb)
+                ;; No y term at this x: every y works, or none does.
+                (when (zerop aa)
+                  (loop for y from (- box) to box do
+                    (push (list '(mlist simp) x y) result)))
+                (multiple-value-bind (q r) (truncate (- aa) bb)
+                  (when (and (zerop r) (<= (abs q) box))
+                    (push (list '(mlist simp) x q) result))))))
+        ;; Quadratic in y: c*y^2 + (b*x+e)*y + (a*x^2+d*x+f) = 0, so the
+        ;; leading coefficient is C and the discriminant is as below.
+        (loop for x from (- box) to box do
+          (let* ((bb (+ (* b x) e))
+                 (dy (- (* bb bb) (* 4 c (+ (* a x x) (* d x) f)))))
+            (when (>= dy 0)
+              (let ((rt (isqrt dy)))
+                ;; isqrt truncates, so squaring back is the perfect-square test.
+                (when (= (* rt rt) dy)
+                  (let ((ys '()))
+                    ;; rt = 0 is a double root: emit it ONCE.
+                    (dolist (s (if (zerop rt) '(1) '(1 -1)))
+                      (multiple-value-bind (q r)
+                          (truncate (+ (- bb) (* s rt)) (* 2 c))
+                        ;; truncate's remainder is the exact-divisibility test.
+                        (when (and (zerop r) (<= (abs q) box))
+                          (push q ys))))
+                    ;; x ascends in the loop, so sorting WITHIN the row is what
+                    ;; makes the whole result ascending lexicographic.  Which
+                    ;; sign gives the larger y depends on the sign of c.
+                    (dolist (y (sort ys #'<))
+                      (push (list '(mlist simp) x y) result)))))))))
+    (cons '(mlist simp) (nreverse result))))
 
 (defun $dio_points (a b c d e f box)
   "Maxima entry point: dio_points(a, b, c, d, e, f, box).
 
 The working oracle.  dio_brute_force is retained as the reference it is checked
 against -- see test_fast_oracle_item25b."
-  (funcall (make-points-oracle a b c d e f box)))
+  (dio-points-scan a b c d e f box))
