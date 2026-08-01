@@ -294,7 +294,72 @@ this item does not implement. But its *purpose* is **item 16**, and the family i
 comes from (`d²−2e²−1`, `d·e−6`, `seed²+classes²−25`, …) is the adversarial set
 that belongs there. Item 16 records what that family actually found.
 
-## 3. Single-variable Diophantine equations unsupported (missing feature)
+## 3. Single-variable Diophantine equations unsupported (missing feature) — RESOLVED
+
+**Resolved (2026-08-01).** All five reproducers below solve, and both
+`solve_diophantine` and `classify_form` answer about one-variable equations
+instead of erroring. Suite: **770 passed, 0 failed** (723 before).
+
+**The design doc's parametric `0 = 0` case does not exist and cannot.** The doc
+specifies an all-integers family `[v = t]` for `d = f = 0`. Measured: Maxima's
+simplifier erases the variable from `0*x` and from `x-x` before this library
+sees either — both arrive as the **atom `0`** — so an equation whose every
+coefficient vanishes cannot present as one-variable at all. It presents as
+*zero*-variable, which `%auto_vars` rejects, and that is exactly the doc's own
+"degree 0 is malformed input, keep an error" rule. `%solve_single_var` therefore
+has no all-integers branch and needs none; the `a = 0` branch may divide by `d`
+unguarded for the same reason. This is also why both `%answer_infinite_p` rows
+are **`false` unconditionally** — note that is the opposite of the two-variable
+`linear` row, where a soluble equation is a whole lattice line.
+
+**Two other departures, both to avoid a second convention for one slot.**
+`%extract_coeffs_1var` returns the variable in a **list** (`[[a,d,f], [v]]`),
+not bare as the doc wrote it, so `%classify_full`'s fourth slot and the struct's
+`'variables` key hold a list on every path. And `'solutions` holds **one-element
+tuples** (`[[2],[3]]`, not `[2,3]`), so it is a list of coordinate tuples
+everywhere and `solution_set`'s walk over it is the same walk.
+
+**Item 23's residual guard is applied to this layout too**, and it matters here
+for a shape the two-variable guard never sees: `x^3-1` extracts `[0,0,-1]` — the
+unsatisfiable `-1 = 0` — for an equation whose solution is `x = 1`. One route in
+(`%classify_full` branches on variable count) means `solve_diophantine`,
+`classify_form` and `test_solubility` all inherit the guard without repeating it.
+
+**The one-variable path deliberately skips the local solubility test.**
+`%solve_single_var` enumerates every root of a degree-≤2 polynomial exactly, so
+a mod-p obstruction cannot narrow an already-complete answer — it could only
+re-derive the same empty list and hand back a second, differently-shaped "no
+solutions" struct for it. `19r−32` is the case that makes this visible: it has a
+genuine obstruction mod 19, and the emitted `method` is `single_variable_roots`,
+not `local_obstruction`. `test_solubility` still answers if asked directly
+(`%local_test_1var_p`, a plain scan of the p residues), and both one-variable
+types go through it — unlike the two-variable `linear` skip, since the scan is
+the same three lines either way and is correct for both.
+
+**One reordering in `print_solutions`, and it was a latent hard error.** The
+clean-form clause now runs *before* the `assoc('recurrence, …)` lookup. `assoc`
+requires every element of its second argument to have exactly two parts, and a
+one-variable clean point is the **one-element** `[v = r]` — so the old order
+raised a Maxima error on that shape rather than returning `false`. The
+two-variable point `[v1 = a, v2 = b]` has two parts and merely answers `false`,
+which is why the old order survived until now. The detailed-struct chain got a
+one-variable clause too: without it that shape printed **nothing**, the if-chain
+falling through to `false`, which is the signal the new assertion pins.
+
+**Measured.** An exhaustive sweep of all **648** one-variable equations with
+`|a|,|d|,|f| ≤ 4` (excluding `a = d = 0`, which has no variable) agrees
+**exactly** with brute force. Unlike the two-variable sweeps this is a set
+*equality*, not a directional check: a real root satisfies
+`|x| ≤ (|d| + √(d²+4|af|))/(2|a|) ≤ 5` for `a ≠ 0` and `|f/d| ≤ 4` for the
+linear rows, so a box of 20 provably contains every solution and the oracle
+cannot be short.
+
+**Tests:** `test_single_variable_item3` (47 assertions).
+
+**Found while implementing, not fixed here: item 24** — two pre-existing
+defects in `test_solubility`, both on the two-variable path as well.
+
+The rest of this entry is the original report.
 
 **Where:** `%auto_vars` (`diophantine_solver.mac:152`) hard-errors on anything
 but exactly 2 variables.
@@ -431,6 +496,7 @@ Two caveats found while checking:
   |---|---|---|
   | `return(v)` | **no** | value becomes the loop's value, block continues |
   | `go(tag)` | **no** | errors with `do loop: 'go' not within 'block'`. Usable only for a jump with no loop in between, or *as* a loop (backward jump) — **not** an escape hatch |
+  | bare `break` | **no** | not a loop keyword at all: `break` is the interactive-debugger *function*, and written bare it evaluates to the symbol and does nothing. The only mechanism here that fails with **no error and no effect** — `go` at least errors. Measured live in `test_solubility`, see item 24 |
   | `for … unless flag` / `for … while flag` | **yes**, that loop | `while`/`unless` are `do`-clauses combinable with `for …  in` and `for … thru`; needs one clause per nesting level |
   | `catch` / `throw` | **yes**, any depth | crosses function boundaries; independent of `error`/`errcatch` (a `catch` does *not* intercept `error`); a bare `throw` is a loud error |
 
@@ -2534,3 +2600,74 @@ and much larger project (Mordell, Thue, Pell-like quartics); this item only
 makes the boundary honest. Item 3's single-variable path will need the same
 guard one variable down — `x³−8` would otherwise extract as `0·x²+0·x−8` and
 report "no solution" when `x = 2` is a root.
+
+## 24. `test_solubility` has two pre-existing defects: a `break` that is a no-op, and a `+` that does not concatenate
+
+**Where:** `test_solubility` (`diophantine_solver.mac:466`), the prime loop.
+
+**Found while implementing item 3**, by an assertion that predicted the *first*
+obstructing prime and got the last. Both defects are on the **two-variable**
+path as well — the one-variable route added by item 3 only inherits them — and
+neither produces a wrong answer, which is why nothing has caught them.
+
+**(a) `break` is a bare symbol, so the early exit never happens.** The loop is
+
+```maxima
+for i : 1 thru length(primes) do (
+  if obstruction # true then break,
+  ...
+  if not ok then obstruction : [p, "obstruction mod " + string(p)]
+)
+```
+
+`break` is not a Maxima loop-control keyword — it is the *function* that enters
+the interactive break loop, and written bare it evaluates to the symbol
+`break`, doing nothing at all. Measured directly:
+
+```
+for i : 1 thru 5 do (if i > 2 then break, seen : endcons(i, seen))
+  =>  seen = [1,2,3,4,5]
+```
+
+Two consequences. The scan always runs **all eleven primes** instead of
+stopping at the first obstruction — pure waste, and `%local_test_p` is an
+O(p) residue scan per prime. And because `obstruction` is overwritten each
+time, the prime reported is the **largest** obstructing one of the eleven, not
+the first. Measured on `x^2 - 2`, whose obstructing primes are
+{3, 5, 11, 13, 19, 29}: it reports **29**.
+
+This is the third instance of item 5's documented loop-escape hazard, and a
+fourth mechanism its table does not list — that table covers `return`, `go`,
+`unless`/`while` and `catch`/`throw`, but not a bare `break`, which looks the
+most like a loop exit of any of them and is the only one that fails **silently**
+(`go` at least errors). Item 5's table should gain the row.
+
+**Fix:** `for i : 1 thru length(primes) unless obstruction # true do (…)`, per
+item 5's own prescription — one line, no restructuring. Note this **changes the
+reported prime** on existing two-variable inputs (`x^2-2` would report 3, not
+29), so it is a behaviour change to make deliberately with the suite watched,
+not a silent tidy-up. No assertion in the suite pins a specific prime today.
+
+**(b) `"obstruction mod " + string(p)` does not build a string.** Maxima's `+`
+on two strings is symbolic addition, not concatenation, so the second slot of
+the returned pair is the unevaluated noun `"obstruction mod " + "29"`. Measured:
+
+```
+"abc " + string(7)   =>  "abc "+"7"
+sconcat("abc ", 7)   =>  abc 7
+```
+
+So `test_solubility`'s documented return shape `[p, "obstruction mod p"]` — as
+written in its own header comment, in `README.md`'s Public API section, and in
+the `print_solutions` path that prints `assoc('obstruction, result)[2]` — has
+never actually been a string. It prints acceptably, which is why it survived.
+
+**Fix:** `sconcat("obstruction mod ", p)` (`string(p)` becomes unnecessary —
+`sconcat` stringifies its arguments). This one is behaviour-preserving for any
+caller that only reads slot 1 or prints slot 2.
+
+**Tests:** item 3's `test_single_variable_item3` asserts *around* both defects
+deliberately — it pins that an obstruction is found at a prime that genuinely
+obstructs, rather than pinning the literal pair, so those assertions stay green
+across either fix. Fixing this item should add assertions that pin the first
+obstructing prime and `stringp` on the message.

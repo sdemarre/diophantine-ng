@@ -1,6 +1,9 @@
 # Design: single-variable Diophantine equations (linear and quadratic)
 
-Status: design only — not yet implemented. Tracked in [`TODO.md`](TODO.md) item 4.
+Status: **IMPLEMENTED** (2026-08-01). Tracked as [`TODO.md`](TODO.md) item 3 —
+read that entry for the three places the implementation departs from what is
+written below, one of which (the parametric `0 = 0` case) turned out to be
+unreachable by construction.
 
 ## Motivation
 
