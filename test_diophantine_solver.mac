@@ -4051,12 +4051,15 @@ test_lisp_oracle_item25() := block(
         []),
 
   /* Input validation.  make-oracle never checked a...f and box were integers.
-     Rationals and symbols happen to fail loudly with a Lisp type error, but a
-     FLOAT does not: it just accumulates rounding error across the forward-
-     differenced row and silently fabricates wrong solutions.  The exact form
-     of this equation has no solutions; with a float coefficient it used to
-     return four fabricated points instead.  errcatch(expr) returns [] when
-     expr raised and a one-element list otherwise. */
+     Rationals and symbols at least failed loudly, with a raw Lisp type error,
+     but a FLOAT did not: it just accumulated rounding error across the
+     forward-differenced row and silently fabricated wrong solutions.  The
+     equation below has no solutions; with a float coefficient it used to
+     return four fabricated points instead.  All three now fail the same clean
+     way, through make-oracle's integerp check -- so the float case is the one
+     worth pinning, being the only one that was ever silent.
+     errcatch(expr) returns [] when expr raised and a one-element list
+     otherwise. */
   check("item 25: a float coefficient raises instead of fabricating solutions",
         errcatch(dio_brute_force(10.0^17, 0, 10^17, 0, 0, -2*10^17+1, 2)),
         []),
