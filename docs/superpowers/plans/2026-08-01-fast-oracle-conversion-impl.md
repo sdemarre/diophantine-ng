@@ -185,18 +185,26 @@ Register it in `run_all_tests` immediately after `test_lisp_oracle_item25(),`:
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -40`
 
-Expected: the suite completes and reports **`Results: 805 passed, 10 failed`**.
-`dio_points` is undefined, so `%fast_points` returns an unevaluated noun and
-comparisons against it fail. An undefined Maxima function is a noun, not an
-error — the run does not die.
+Expected: **the run dies mid-block with a Maxima type error, printing no
+`Results:` line.** `dio_points` is undefined, so `%fast_points` returns an
+unevaluated noun; `=` and `#` compare against a noun happily and fail, but
+`sublist` **type-checks its first argument** and raises, so the block aborts at
+the `whole column has 2*box+1 points at x=0` assertion.
 
-**One of the eleven passes vacuously, by construction:** `box 20000 completes
-within 2 s` is a time *budget*, and building a noun takes no time, so it is
-satisfied when nothing runs. That is expected and it is why the assertion is
-paired with `box 20000 finds the four known points`, which does fail. Do not
-"fix" it.
+*(Measured during implementation. An earlier draft of this step predicted
+`805 passed, 10 failed` on the theory that a noun never errors — true of the
+comparisons, false of `sublist`.)*
 
-Do not proceed if any of the other ten PASSes.
+What matters is what you see **before** the abort: every new assertion reached
+must print `FAIL:`. Do not proceed if any of them PASSes.
+
+**One of the eleven would pass vacuously if reached:** `box 20000 completes
+within 2 s` is a time *budget*, and building a noun takes no time. It sits after
+the abort point, so you will not see it in RED — but do not "fix" it if you do.
+It is paired with `box 20000 finds the four known points`, which does fail.
+
+Do **not** edit the test block to make RED tidier. The abort is a property of
+the missing implementation, not a defect in the test.
 
 - [ ] **Step 3: Implement the oracle in `dio_oracle.lisp`**
 
