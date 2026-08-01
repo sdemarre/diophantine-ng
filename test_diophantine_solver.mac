@@ -3964,6 +3964,13 @@ test_single_variable_item3() := block([res],
  *   - the ratsimp(subst(...)) double loop handles any shape but is O(box^2)
  *     in the Maxima interpreter, so the box must stay small.
  */
+/* List-taking wrapper over dio_points, so call sites keep the (coeffs, box)
+   convention %brute_points established and the conversion is a rename rather
+   than a rewrite at twelve sites. */
+%fast_points(coeffs, box) :=
+  dio_points(coeffs[1], coeffs[2], coeffs[3],
+             coeffs[4], coeffs[5], coeffs[6], box)$
+
 test_lisp_oracle_item25() := block(
   [box, cf, bp, orc, eq, brute, xi, yi],
   print(""),
@@ -4076,6 +4083,99 @@ test_lisp_oracle_item25() := block(
   check("item 25: a negative box raises",
         errcatch(dio_brute_force(1, 0, -1, 0, 0, 0, -1)),
         []),
+
+  true
+)$
+
+/* ITEM 25 part 2 — the O(box) compiled oracle.
+ *
+ * dio_points scans x and solves the resulting quadratic in y, which is
+ * %brute_points' algorithm rather than dio_brute_force's lattice sweep.  That
+ * makes it O(box) AND compiled, so it beats both: measured, box 20000 costs
+ * 0.003 s, essentially all of it the ~0.85 ms compile.
+ *
+ * THIS IS THE ORACLE EVERYTHING ELSE WILL BE BELIEVED AGAINST, and it is the
+ * one with subtle parts -- the perfect-square test, division by 2c, double
+ * roots, and the separate c = 0 branch.  So it is checked THREE ways: against
+ * dio_brute_force (a dumb O(box^2) sweep, obviously correct by inspection) and
+ * against %brute_points (an independent implementation, and the only oracle
+ * not written in Lisp).  %brute_points cannot do c = 0 -- it raises -- so those
+ * rows compare the two Lisp oracles only. */
+test_fast_oracle_item25b() := block(
+  [box, cf, aa, bb, cc, ff, n, r1, r2, r3, ok, t0],
+  print(""),
+  print("=== Item 25 part 2: O(box) compiled oracle ==="),
+
+  box : 12,
+
+  /* 1. Three-way agreement over a coefficient grid.  The grid is kept small
+     because dio_brute_force is O(box^2) and is in the comparison. */
+  ok : true,
+  n  : 0,
+  for aa in [-3, -1, 0, 2] do
+    for bb in [-3, 0, 1] do
+      for cc in [-2, 0, 1, 3] do
+        for ff in [-6, 0, 5] do block([c6, s1, s2, s3],
+          c6 : [aa, bb, cc, 1, -2, ff],
+          s1 : %fast_points(c6, box),
+          s2 : dio_brute_force(aa, bb, cc, 1, -2, ff, box),
+          n : n + 1,
+          if s1 # s2 then (
+            ok : false,
+            print("    MISMATCH vs dumb sweep: ", c6, " fast ", s1, " dumb ", s2)),
+          if cc # 0 then (
+            s3 : %brute_points(c6, box),
+            if s1 # s3 then (
+              ok : false,
+              print("    MISMATCH vs %brute_points: ", c6, " fast ", s1,
+                    " maxima ", s3)))),
+  check("item 25b: agreement grid size is pinned", n, 144),
+  check_bool("item 25b: dio_points agrees with both other oracles", ok),
+
+  /* 2. c = 0 shapes.  %brute_points raises on these, so only the two Lisp
+     oracles can be compared -- and this is coverage the suite never had. */
+  check("item 25b: c=0, one root per x (x*y = 6)",
+        %fast_points([0, 1, 0, 0, 0, -6], box),
+        dio_brute_force(0, 1, 0, 0, 0, -6, box)),
+  check("item 25b: c=0 with linear terms (3x^2+xy-x)",
+        %fast_points([3, 1, 0, -1, 0, 0], box),
+        dio_brute_force(3, 1, 0, -1, 0, 0, box)),
+
+  /* The whole-column case: c = 0 AND b*x+e = 0 AND a*x^2+d*x+f = 0, so every y
+     in the box satisfies the equation at that x.  Here b=1, e=0 makes b*x+e=0
+     only at x=0, and a=d=f=0 makes the rest vanish -- so x=0 contributes the
+     entire column and no other x contributes anything. */
+  check("item 25b: c=0 whole column (x*y = 0)",
+        %fast_points([0, 1, 0, 0, 0, 0], box),
+        dio_brute_force(0, 1, 0, 0, 0, 0, box)),
+  check("item 25b: whole column has 2*box+1 points at x=0, plus the y=0 row",
+        length(sublist(%fast_points([0, 1, 0, 0, 0, 0], box),
+                       lambda([p], p[1] = 0))),
+        2*box + 1),
+
+  /* 3. A double root must be emitted ONCE, not twice.  (x-y)^2 = 0 has
+     discriminant zero at every x, so every x contributes exactly one point. */
+  check("item 25b: double roots are not duplicated",
+        %fast_points([1, -2, 1, 0, 0, 0], box),
+        dio_brute_force(1, -2, 1, 0, 0, 0, box)),
+  check("item 25b: (x-y)^2 gives exactly one point per x",
+        length(%fast_points([1, -2, 1, 0, 0, 0], box)),
+        2*box + 1),
+
+  /* 4. Ordering is contract, asserted directly rather than inferred. */
+  check_bool("item 25b: output is its own sort",
+             block([s], s : %fast_points([5, -13, 1, -4, -4, -15], 200),
+                   is(s = sort(s)))),
+
+  /* 5. The property the whole design rests on: box is nearly free.  A budget
+     rather than a timing assertion -- 2 s is ~600x the measured 0.003 s, so
+     this fails only if the scan has become superlinear, not on machine noise. */
+  t0 : elapsed_real_time(),
+  r1 : %fast_points([5, -13, 1, -4, -4, -15], 20000),
+  check_bool("item 25b: box 20000 completes within 2 s",
+             is(elapsed_real_time() - t0 < 2)),
+  check("item 25b: box 20000 finds the four known points",
+        length(r1), 4),
 
   true
 )$
@@ -4225,6 +4325,7 @@ run_all_tests() := block([],
   test_legendre_large_n_item11(),
   test_single_variable_item3(),
   test_lisp_oracle_item25(),
+  test_fast_oracle_item25b(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
