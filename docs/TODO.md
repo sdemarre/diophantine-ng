@@ -2784,3 +2784,81 @@ deliberately — it pins that an obstruction is found at a prime that genuinely
 obstructs, rather than pinning the literal pair, so those assertions stay green
 across either fix. Fixing this item should add assertions that pin the first
 obstructing prime and `stringp` on the message.
+
+## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead
+
+**Status: open. Test-infrastructure performance. Does not touch the library —
+only the oracles the suite checks it against — so it cannot change an answer,
+only what we can afford to check.**
+
+**Where:** every brute-force oracle in `test_diophantine_solver.mac`. Two shapes:
+
+- `%brute_points(coeffs, box)` (`test_diophantine_solver.mac:2261`) — the O(box)
+  scan over `x` that solves the quadratic in `y`. Used by
+  `test_hyperbolic_differential` and the item 9 coverage tests, box 120–300.
+- the O(box²) lattice double loops that evaluate the equation at every point,
+  e.g. item 2's sweep (`:2621`) and item 20's completeness check, via
+  `ratsimp(subst([x = xi, y = yi], eq)) = 0`.
+
+**Idea.** Compile the equation once into a Lisp function over machine/bignum
+integers and call *that* per lattice point, instead of asking Maxima to
+substitute and simplify per point. Same arithmetic, none of the interpreter and
+simplifier overhead, and Lisp bignums are the same bignums Maxima already uses,
+so nothing is lost at large coefficients.
+
+**Baseline measured (2026-08-01), single equation `x²+10xy−11y²−12x−y−1`, the
+O(box²) shape:**
+
+| box | points | Maxima `ratsimp(subst(…))` | Maxima inlined arithmetic | Lisp `defun` loaded from a file |
+|---|---|---|---|---|
+| 100 | 40,401 | 0.169 s | — | ~0 s |
+| 300 | 361,201 | **1.30 s** | ~1.0 s | **0.005 s** |
+| 1000 | 4,004,001 | (not run; ~14 s extrapolated) | — | **0.055 s** |
+
+So ~**260×** at box 300 on this one equation. Two things that table says beyond
+the headline:
+
+- **`ratsimp` is the minority cost.** Dropping it (hand-inlining the arithmetic
+  into the loop, still in Maxima) only goes 1.30 s → ~1.0 s. The overhead being
+  paid is Maxima's *loop and evaluator*, not simplification — which is why
+  micro-optimising the oracle in Maxima is not the fix and moving the loop to
+  Lisp is.
+- **The gain buys box, and box is what the oracles are short of.** Item 2's own
+  entry records two real solutions outside a ±40 box (`(143,−12)`,
+  `(−49,20)`) and has to cover them with exact-set pins instead; box 1000 in
+  0.055 s changes what a sweep can assert. Note the *shape* of the assertion
+  stays directional (solver ⊇ brute force in box) for the same reason as before
+  — a bigger box is still a box.
+
+**Numbers above are one equation and one machine. Re-measure across the actual
+sweeps before claiming a suite-wide speedup** — the suite's cost is spread over
+many small oracles, not one big one, and per-call `load`/compile overhead has
+not been measured at all. That overhead is the one thing that could make this
+not worth it: if the equation must be compiled per call, a sweep of thousands
+of equations pays thousands of compiles. Measure compile-once-per-equation
+against interpret-per-point before designing anything.
+
+**There is a worked example in the old implementation — ask about it when
+starting this.** `$dio_brute_force` in
+`~/src/diophantine-old/dio_lisp_helpers.lisp:103` is a compiled exhaustive
+`(x,y)` search over a box with the signature `(a b c d e f limit &optional
+pos)`, and that repo also carries the packaging (`diophantine.asd`) for getting
+Lisp alongside a `.mac` library. Item 1 already flags the same function for a
+different purpose — it is the oracle its design doc wants for constructing an
+extra-period triggering case — so both items want this built. **The intended
+use of the old code is unsettled: ask before porting, copying or taking it as
+the design.**
+
+One mechanical fact found while measuring, worth not rediscovering: **`:lisp`
+in a batch file reads a single LINE**, so a multi-line `defun` written after
+`:lisp` fails with `incorrect syntax` on line 2. Lisp helpers have to live in
+their own `.lisp` file and be brought in with `load("helpers.lisp")` — which is what
+the old repo does. Under SBCL that `load` already produces native code, so no
+separate `compile-file` step was needed to get the numbers above.
+
+**Fix:** design a compile-to-Lisp evaluator taking the six coefficients (and,
+if the degree guard of item 23 is ever relaxed, a general expression), expose it
+to the suite as a helper alongside `%brute_points`, and convert the oracles to
+it. Keep the existing Maxima oracles until the Lisp one is cross-checked
+against them on a small box — the oracle is the thing everything else is
+believed against, so it is the last place to accept an unverified rewrite.
