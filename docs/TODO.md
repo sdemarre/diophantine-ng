@@ -2787,9 +2787,11 @@ obstructing prime and `stringp` on the message.
 
 ## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead — PARTIALLY RESOLVED
 
-**Status: open. Test-infrastructure performance. Does not touch the library —
-only the oracles the suite checks it against — so it cannot change an answer,
-only what we can afford to check.**
+**Status: partially resolved (2026-08-01).** The oracle itself is built and
+verified; converting the suite's existing oracles to call it is still open —
+see "What remains open" below. Test-infrastructure performance. Does not touch
+the library — only the oracles the suite checks it against — so it cannot
+change an answer, only what we can afford to check.
 
 **The oracle is built and verified (2026-08-01); no oracle is converted yet.**
 `dio_oracle.lisp` provides `dio_brute_force(a,b,c,d,e,f,box[,fixnump])`, a
@@ -2835,16 +2837,25 @@ simplifier overhead, and Lisp bignums are the same bignums Maxima already uses,
 so nothing is lost at large coefficients.
 
 **Baseline measured (2026-08-01), single equation `x²+10xy−11y²−12x−y−1`, the
-O(box²) shape:**
+O(box²) shape. This is the pre-implementation PROTOTYPE** — a bare Lisp
+`defun` loaded from a file, evaluating the polynomial fresh at every point,
+with no forward differencing — **kept for the record, not superseded outright:
+it measures a different thing from the built oracle above, and the gap
+between the two is itself the evidence that forward differencing was worth
+adding.**
 
-| box | points | Maxima `ratsimp(subst(…))` | Maxima inlined arithmetic | Lisp `defun` loaded from a file |
+| box | points | Maxima `ratsimp(subst(…))` | Maxima inlined arithmetic | Lisp `defun`, prototype, no forward differencing |
 |---|---|---|---|---|
 | 100 | 40,401 | 0.169 s | — | ~0 s |
 | 300 | 361,201 | **1.30 s** | ~1.0 s | **0.005 s** |
 | 1000 | 4,004,001 | (not run; ~14 s extrapolated) | — | **0.055 s** |
 
-So ~**260×** at box 300 on this one equation. Two things that table says beyond
-the headline:
+So ~**260×** at box 300 on this one equation, for the *prototype* — the built,
+forward-differenced oracle (above) measures **0.002 s / ~650×** on the same
+box and equation. The 0.005 s → 0.002 s drop is exactly what forward
+differencing bought: one subtraction and an increment per point instead of
+re-evaluating the whole polynomial. Two things this table says beyond the
+headline, both still true of the built oracle:
 
 - **`ratsimp` is the minority cost.** Dropping it (hand-inlining the arithmetic
   into the loop, still in Maxima) only goes 1.30 s → ~1.0 s. The overhead being
@@ -2877,6 +2888,16 @@ extra-period triggering case — so both items want this built. **The intended
 use of the old code is unsettled: ask before porting, copying or taking it as
 the design.**
 
+**Settled (2026-08-01), for the record:** the design
+(`docs/superpowers/specs/2026-08-01-lisp-brute-force-oracle-design.md` §2)
+took two things from the old code — literal splicing with zero-term elision,
+and forward differencing — and deliberately left two others out: unguarded
+`(declare (type fixnum …))` (silently wraps on real item-13-sized equations;
+now an opt-in path with a construction-time guard instead) and compiling into
+a clobberable global named function (this design returns a closure, so
+oracles can coexist). Item 1's use of the same old function for extra-period
+triggering is a separate, still-open question this item does not answer.
+
 One mechanical fact found while measuring, worth not rediscovering: **`:lisp`
 in a batch file reads a single LINE**, so a multi-line `defun` written after
 `:lisp` fails with `incorrect syntax` on line 2. Lisp helpers have to live in
@@ -2890,3 +2911,10 @@ to the suite as a helper alongside `%brute_points`, and convert the oracles to
 it. Keep the existing Maxima oracles until the Lisp one is cross-checked
 against them on a small box — the oracle is the thing everything else is
 believed against, so it is the last place to accept an unverified rewrite.
+
+**The first two clauses of that "Fix" are done (2026-08-01)** — the evaluator
+is built and exposed as `dio_brute_force`, and it is cross-checked against
+both existing oracles as exact list equality, per the status paragraphs at the
+top of this item. **Only the third clause, converting the existing oracles to
+call it, is still open**, gated on the per-call compile-cost measurement
+described above.
