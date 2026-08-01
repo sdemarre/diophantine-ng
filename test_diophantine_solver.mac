@@ -4095,8 +4095,12 @@ test_lisp_oracle_item25() := block(
  *
  * dio_points scans x and solves the resulting quadratic in y, which is
  * %brute_points' algorithm rather than dio_brute_force's lattice sweep.  That
- * makes it O(box) AND compiled, so it beats both: measured, box 20000 costs
- * 0.003 s, essentially all of it the ~0.85 ms compile.
+ * makes it O(box), so it beats both.  It is an ordinary Lisp function compiled
+ * once when dio_oracle.lisp loads, not per call like dio_brute_force --
+ * splicing coefficients in and compiling per call only pays for itself when
+ * the inner loop runs box^2 times, which this scan's does not: measured over
+ * 336 equations at box 60, per-call compile cost 0.663 s against 0.001 s for
+ * the plain function, identical results.
  *
  * THIS IS THE ORACLE EVERYTHING ELSE WILL BE BELIEVED AGAINST, and it is the
  * one with subtle parts -- the perfect-square test, division by 2c, double

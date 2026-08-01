@@ -127,13 +127,22 @@ be ceremony at every one of them."
 ;;; dio_brute_force above tests every lattice point: O(box^2), ~5 ns each.
 ;;; This one scans x and SOLVES for y, which is %brute_points' algorithm
 ;;; (test_diophantine_solver.mac) rather than a sweep -- O(box), so it beats
-;;; both the sweep and the Maxima original everywhere.  Measured: box 20000 in
-;;; 0.003 s, of which the ~0.85 ms compile is most.
+;;; both the sweep and the Maxima original everywhere.
 ;;;
-;;; No fixnum variant, deliberately.  dio_brute_force has one because its inner
-;;; loop runs per lattice point, where declared arithmetic pays.  This runs per
-;;; ROW and is dominated by compile time, so a fixnum path would buy nothing and
-;;; cost the overflow guard's complexity.  Generic bignum arithmetic only.
+;;; dio-points-scan below is an ordinary DEFUN, compiled once when this file
+;;; loads -- NOT built by splicing coefficients into a lambda and calling
+;;; COMPILE per call, unlike dio_brute_force above.  That technique amortises
+;;; its ~0.85 ms compile over an inner loop running box^2 times; this scan's
+;;; loop runs box times, so a per-call compile would be the entire cost.
+;;; Measured over 336 equations at box 60: 0.663 s with per-call compile
+;;; against 0.001 s for the plain function, identical results.
+;;;
+;;; No fixnum variant, deliberately.  dio_brute_force's inner loop runs per
+;;; lattice point, where declared arithmetic pays for itself box times over.
+;;; This scan's loop runs per ROW, so even generic bignum arithmetic is
+;;; already fast (0.001 s over the same 336-equation grid); a fixnum path
+;;; would buy little while costing the overflow guard's complexity.  Generic
+;;; bignum arithmetic only.
 ;;;
 ;;; ONE STATED LIMIT, not a guard: the all-zero equation is satisfied by every
 ;;; lattice point, so dio_points(0,0,0,0,0,0,box) correctly returns (2*box+1)^2
