@@ -254,7 +254,8 @@ _all_divisors(n) := block([pos_divs, all_divs, j],
 
 /* Extract coefficients [a,b,c,d,e,f] from ax²+bxy+cy²+dx+ey+f */
 /* Returns [[a,b,c,d,e,f], [v1, v2]] where v1, v2 are the variables */
-%extract_coeffs(eqn) := block([vars, v1, v2, a, b, c, d, e, f, lin_x, lin_y],
+%extract_coeffs(eqn) := block(
+  [vars, v1, v2, a, b, c, d, e, f, lin_x, lin_y, resid],
   vars : %auto_vars(eqn),
   v1 : vars[1],
   v2 : vars[2],
@@ -273,6 +274,36 @@ _all_divisors(n) := block([pos_divs, all_divs, j],
 
   /* Constant term: substitute both variables = 0 */
   f : ratsimp(subst([v1 = 0, v2 = 0], eqn)),
+
+  /* THE SIX COEFFICIENTS MUST REPRODUCE THE EQUATION (TODO item 23).
+   *
+   * Everything downstream — classification, every solver, every emitted
+   * answer — reads only [a,b,c,d,e,f].  Nothing else ever looks at `eqn`
+   * again.  So if these six do not span the equation, the library answers a
+   * DIFFERENT equation from the one it was handed, and answers it confidently.
+   * Measured before this guard existed, on the public API:
+   *
+   *   x^3+y^2-9  ->  "x free, y = ±3"   (1,3) gives 1 # 0; (2,±1) lost
+   *   x^3-y^3    ->  "every (x,y)"      (1,2) gives -7 # 0
+   *   x*y^2-4    ->  "[]"               (1,±2) and (4,±1) lost
+   *   x^4-y^2    ->  "x free, y = 0"    (1,0) gives 1 # 0; (±1,±1) lost
+   *
+   * Unsound and incomplete at once, silently — this project's worst category.
+   *
+   * A RESIDUAL check, not a hipow/degree test, for two reasons.  It is item
+   * 4's rule (verify against `eqn` rather than trusting rebuilt algebra)
+   * applied to the extraction that item 4 is about.  And it catches a shape a
+   * degree test misses: x*y^2-4 extracts c = x — a COEFFICIENT CONTAINING A
+   * VARIABLE — which is not a degree overflow but is just as wrong.
+   *
+   * The residual is exactly the unrepresentable part, so it is the error
+   * message.  Verified not to fire on unexpanded or factored input:
+   * (x+y)^2-1 and (x-y)*(x+y-3) both extract cleanly. */
+  resid : ratsimp(expand(eqn - (a*v1^2 + b*v1*v2 + c*v2^2
+                                + d*v1 + e*v2 + f))),
+  if resid # 0 then
+    error("solve_diophantine: not a quadratic in ", v1, " and ", v2,
+          " — unsupported terms: ", resid),
 
   [[a, b, c, d, e, f], [v1, v2]]
 )$
