@@ -584,6 +584,23 @@ Two things worth carrying forward:
   before the wrong root mattered. This was a latent defect, not a live wrong
   answer — which is why item 5 stays filed as maintainability.
 
+  ⚠ **That last paragraph undersold this row by a factor of 33, and item 11's
+  resolution is where it came out.** `%integer_sqrt` is the BOUND of
+  `%form_square_scales`'s loop, and **Maxima re-evaluates a `for` bound on every
+  iteration** — so `floor(sqrt(an))`, which stays a symbolic surd for large `n`,
+  was re-simplified hundreds of thousands of times per call. Measured, same loop
+  body and same `n = 367869727353`, only the bound differing: **46.8 s** with
+  `floor(sqrt(an))` against **1.44 s** with `isqrt(an)`. So this row was not a
+  latent defect gated behind item 11 — it was **the single largest performance
+  fix in the file**, delivered silently on item 11's own hot path, and item 11's
+  entire measurement table was taken before it and is stale by that factor.
+
+  The correctness half of this hazard is recorded above (a symbolic bound is not
+  an integer, so it does not bound). **The performance half — a symbolic loop
+  bound is re-evaluated per iteration — is the part nobody wrote down**, and it
+  is the more expensive one. Look for it wherever a `for … thru` bound is
+  anything but a plain integer variable.
+
 **Fix (remaining rows):** go over the file case by case and replace
 hand-computation with the Maxima primitive. Same discipline as item 4:
 behaviour-preserving, run against `test_diophantine_solver.mac`, and any
@@ -1188,9 +1205,101 @@ xy-only type with a `solutions` list; whatever field consumers use to decide
 (infinite claimed for a one-point set), and the two should be fixed with one
 consistent rule about what `infinite_p` means.
 
-## 11. `%form_square_scales` is an O(√n) trial loop — the largest single cost in the slow hyperbolic solves
+## 11. `%form_square_scales` is an O(√n) trial loop — the largest single cost in the slow hyperbolic solves — RESOLVED
 
-**Status: open. Performance, but severe: measured at up to 110 s in a single
+**Resolved (2026-08-01).** `%form_square_scales` now factors: writing
+`|n| = ∏ p^e`, the condition `g² | n` is exactly `g | ∏ p^⌊e/2⌋`, so the answer
+is the divisor list of that radical-free part and `divisors` supplies it. Same
+shape as item 5's `_all_divisors` row, and the same three caveats apply
+(`listify` a set, sign ignored, `n = 0` guard first). `ifactors(1) = []`, so the
+empty product leaves `m = 1` and `±1` needs no special case.
+
+### ⚠ The measurement table below was STALE, and by a factor of 33
+
+**Read this before quoting any number in the original report.** The table was
+taken before item 5's `isqrt` row landed, and that row had already fixed most
+of this item as an unmeasured side effect. The mechanism is not the bignum
+`mod` the report blames:
+
+```
+for g : 1 thru %integer_sqrt(an) do ...
+```
+
+**Maxima re-evaluates a `for` loop's bound expression on every iteration.** The
+pre-item-5 `%integer_sqrt` was `floor(sqrt(n))`, which for large `n` stays a
+SYMBOLIC surd — so each of the hundreds of thousands of iterations re-simplified
+`floor(sqrt(367869727353))`. Measured here, same loop body, same `n`, only the
+bound differing:
+
+| bound | time |
+|---|---|
+| `floor(sqrt(an))` (pre-item-5) | **46.8 s** |
+| `isqrt(an)` (current) | **1.44 s** |
+
+So the report's "61 s" row was already ~1.4 s before this item was touched, and
+the "did not return" row — whose 15-minute estimate the report extrapolated —
+was **26.8 s**. That 33× ratio is exactly what the report's own extrapolation
+implies, which is what confirms the diagnosis rather than merely fitting it.
+
+Two things to carry forward. **Item 5's `isqrt` row was worth far more than it
+claimed**: its own write-up called the change latent, "not a live wrong answer",
+and gated its reachability behind *this* item — it was in fact the single
+largest performance fix in the file, on this very path, and nobody measured it.
+And **a symbolic loop bound is a performance defect, not just a correctness
+one**; item 5's entry records the correctness half (a non-integer bound does not
+bound) but not this half.
+
+### What the fix is actually worth, measured against the CURRENT baseline
+
+Helper alone, `n = -68552019679610` (8,279,614 iterations): **26.8 s → 0 s**.
+
+End to end, the item's own six equations — "before" is the report's recorded
+figure, "after" is measured now:
+
+| equation | reported | now |
+|---|---|---|
+| `14y²+90xy−82y+3x²−25x−26` | 2.7 s | **0.028 s** |
+| `−55y²−29xy−60y+24x²−54x+85` | 2.7 s | **0.019 s** |
+| `−48y²−13xy+16y+44x²−28x+20` | 4.9 s | 3.20 s |
+| `−113y²+15xy−75y+141x²+22x+78` | ≫61 s | **0.178 s** |
+| `150y²−47xy−107y−196x²−18x+78` | ≫110 s | 52.0 s |
+| `−359y²+135xy−197y+298x²+152x+328` | did not return | **0.018 s** |
+
+**Rows 3 and 5 are not this item's cost and are not fixed by it** — their
+`%form_square_scales` calls are now instant and the remaining 3.2 s and 52 s are
+the `#scales × #roots` product of **item 12**. Row 5 is the largest known solve
+time in the library and belongs to that item now; it is recorded there.
+
+### Factoring did not become the new bottleneck
+
+That was the stated worry when this was filed, and it is measurably unfounded.
+The adversarial input is a hard semiprime — no small factor, so trial division
+has nothing to find and must run the full `√n`:
+
+| n | trial loop | factoring |
+|---|---|---|
+| 13-digit semiprime | 3.13 s | 0.01 s |
+| 25-digit semiprime | ~10⁶ s (never run) | **0.15 s** |
+
+The 25-digit row was genuinely non-terminating on the old code: an attempt to
+run it inside the suite had to be killed, which is why it is pinned as a guard
+rather than as a reproducer.
+
+**Tests.** `test_form_square_scales` gains a differential oracle —
+`%tst_square_scales_trial`, the old implementation kept as test-only code —
+asserted element by element (the order is contract; callers index into the
+list) over every `n` in −400..400 and 13 structured large values, plus the two
+budget assertions. `test_legendre_large_n_item11` pins four of the six
+equations end to end, budget **plus** a soundness check on every emitted seed,
+because a wall-clock assertion alone would pass on a solver that had learned to
+return garbage quickly. No exact-set oracle: these seeds run to tens of digits
+and a ±60 brute-force box finds nothing for either equation. Suite: **783
+passed, 0 failed** (770 before).
+
+The rest of this entry is the original report, whose timing table is superseded
+by the correction above.
+
+**Status: was open. Performance, but severe: measured at up to 110 s in a single
 call, and it is the dominant cost in four of the six slow hyperbolic equations
 profiled. (Of the other two, one is 35% `%form_square_scales` and the other is
 item 12's hot spot instead.)**
@@ -1267,7 +1376,11 @@ and pinned as literals rather than recomputed. The same constraint governs item
 ## 12. `%form_norm1_seeds` is called once per class root, and the root count is unbounded
 
 **Status: open. Performance. The second hot spot, distinct from item 11 and not
-fixed by it.**
+fixed by it — now confirmed by measurement rather than by prediction: with item
+11 resolved, `%form_square_scales` is instant on every equation in its table and
+two of them are still slow, at 3.2 s and 52 s. The 52 s one,
+`150y²−47xy−107y−196x²−18x+78`, is the largest known solve time in the library
+and now belongs to this item.**
 
 **Where:** `%form_norm1_seeds` (`diophantine_solver.mac:1200`), called from the
 per-root loops in `%solve_hyperbolic_legendre` (`diophantine_solver.mac:1642`,

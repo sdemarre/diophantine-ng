@@ -1326,16 +1326,40 @@ _pell_fundamental(D) := block(
 
 /* All g > 0 with g² | n, ascending. Used for the non-primitive pass: for each
  * such g, n/g² is solved primitively and the seeds scaled back by g.
- * g² ≤ |n| bounds the loop. n = 0 has no meaningful scale, so [1].
- * Top-level return short-circuits the n = 0 case (return at block top level exits
- * the block). Divisor scan is straight accumulation with no early exit. */
-%form_square_scales(n) := block([an, g, out],
+ * n = 0 has no meaningful scale, so [1]. Top-level return short-circuits that
+ * case (return at block top level exits the block).
+ *
+ * SQUARE DIVISORS FOLLOW THE FACTORIZATION (TODO item 11).  Writing
+ * |n| = ∏ p^e, the condition g² | n is exactly g | ∏ p^⌊e/2⌋ — so the answer
+ * is the divisor list of that radical-free part, and `divisors` supplies it.
+ * The predecessor tested every g up to isqrt(|n|) with a bignum `mod`, which
+ * is O(√n) where n is not an input coefficient but the Legendre-transformed
+ * constant (%legendre_homogenize), scaling like |f|·D².  Two-digit input
+ * coefficients therefore reach n ≈ 10^13, and the loop ran 8.3 MILLION times
+ * to return a list of length 1.  Measured on n = -68552019679610: 26.0 s
+ * before, 0 s after.
+ *
+ * FACTORING IS NOT THE NEW BOTTLENECK, which was the stated worry when this
+ * was filed.  The adversarial input is a hard semiprime — no small factor, so
+ * trial division has nothing to find and must run the full √n.  Measured, the
+ * comparison is not close: a 25-digit hard semiprime factors in 0.15 s, where
+ * the trial loop needs ~10^12 iterations (~10^6 s at its measured rate).
+ *
+ * Same shape as _all_divisors (item 5's row) and the same three caveats:
+ * `divisors` returns a SET, so listify; it IGNORES the sign, which is correct
+ * here since g > 0; and at 0 it returns an unevaluated noun, so the n = 0
+ * guard must stay first.  ifactors(1) = [] — the empty product leaves m = 1,
+ * so ±1 needs no special case.
+ *
+ * The ORDER is contract, not incidental: callers index into this list.
+ * test_form_square_scales pins it against the old trial loop element by
+ * element over -400..400 and a set of structured large values. */
+%form_square_scales(n) := block([an, m, pe],
   if n = 0 then return([1]),
   an : abs(n),
-  out : [],
-  for g : 1 thru %integer_sqrt(an) do
-    if mod(an, g^2) = 0 then out : endcons(g, out),
-  out
+  m : 1,
+  for pe in ifactors(an) do m : m * pe[1]^floor(pe[2]/2),
+  sort(listify(divisors(m)))
 )$
 
 /* Root-count ceiling for the p | 2a branch of %form_class_roots_pp. A quadratic
