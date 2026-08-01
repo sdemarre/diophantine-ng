@@ -2733,6 +2733,89 @@ test_hyperbolic_sweep() := block(
   print("")
 )$
 
+/* ========== hyperbolic_examples.mac: the 125-equation corpus ==========
+ *
+ * A curated corpus of binary quadratic equations, every one of them hyperbolic
+ * with positive non-square discriminant, driven END TO END through the PUBLIC
+ * entry point. That is what distinguishes it from test_hyperbolic_sweep above,
+ * which calls %solve_hyperbolic_legendre directly on a generated coefficient
+ * grid: this one exercises the whole dispatch, including %classify_full, the
+ * infinite_p derivation and the result-shape contract.
+ *
+ * SOUNDNESS ONLY, DELIBERATELY. Each class is checked by substituting its seed
+ * and NSTEP forward iterates of v -> P*v + shift back into the equation. There
+ * is no brute-force completeness half here — test_hyperbolic_sweep already
+ * carries that (%brute_points, 576 equations) and it is the expensive part.
+ * The consequence is worth stating plainly, because it is the shape of bug
+ * TODO item 9 was: THIS TEST CANNOT DETECT A LOST CLASS. Every point it sees
+ * is correct; a whole missing class is invisible to it. A one-off completeness
+ * run over this corpus (box 60, the same %brute_points/%points_in_box pair the
+ * sweep uses) found 0 missing points across all 125 at the time the corpus
+ * landed — see the commit that added hyperbolic_examples.mac — but that is a
+ * measurement, not a standing assertion.
+ *
+ * The corpus size is PINNED. A truncated or extended file must fail here
+ * rather than silently shrink the corpus, exactly as the sweep pins its 576. */
+NSTEP_CORPUS : 4$
+
+/* v -> P*v + shift, one step of a class recurrence. */
+%corpus_step(P, sh, p) := [ P[1][1]*p[1] + P[1][2]*p[2] + sh[1],
+                            P[2][1]*p[1] + P[2][2]*p[2] + sh[2] ]$
+
+test_corpus_examples() := block(
+  [t0, loaded, neq, bad_err, bad_shape, bad_bogus, npts, idx, eq],
+  print("--- hyperbolic_examples.mac corpus (soundness) ---"),
+
+  /* errcatch, not a bare load: a missing corpus file must fail ONE assertion,
+   * not kill the run before the Results line (TODO item 22's lesson). */
+  loaded : errcatch(load("hyperbolic_examples.mac")),
+  if loaded = [] then (
+    check_bool("corpus: hyperbolic_examples.mac loads", false),
+    return(false)),
+  check_bool("corpus: hyperbolic_examples.mac loads", true),
+  check("corpus: size is the pinned 125 equations", length(nice_eqs), 125),
+
+  t0 : elapsed_real_time(),
+  neq : 0,  bad_err : 0,  bad_shape : 0,  bad_bogus : 0,  npts : 0,
+
+  for idx : 1 thru length(nice_eqs) do
+    block([r, sd, cls, cc, p, k],
+      eq : nice_eqs[idx],
+      neq : neq + 1,
+      r : errcatch(solve_diophantine(eq, true)),
+      if r = [] then (
+        bad_err : bad_err + 1,
+        print("    CORPUS ERROR at ", idx, ": ", eq))
+      else (
+        sd : assoc('solution_data, r[1]),
+        /* presence, not value — assoc cannot tell an absent key from a
+         * stored false (the item 21(b) rule). */
+        if not member('classes, map(lhs, sd)) then (
+          bad_shape : bad_shape + 1,
+          print("    CORPUS SHAPE at ", idx, ": keys ", map(lhs, sd)))
+        else (
+          cls : assoc('classes, sd),
+          for cc in cls do block([P, sh],
+            P  : assoc('recurrence_matrix, cc),
+            sh : assoc('shift, cc),
+            p  : assoc('seed, cc),
+            for k : 0 thru NSTEP_CORPUS do (
+              npts : npts + 1,
+              if expand(subst([x = p[1], y = p[2]], eq)) # 0 then (
+                bad_bogus : bad_bogus + 1,
+                print("    CORPUS BOGUS at ", idx, ": ", p, " for ", eq)),
+              p : %corpus_step(P, sh, p)))))),
+
+  check("corpus: every equation solves", bad_err, 0),
+  check("corpus: every result carries classes", bad_shape, 0),
+  check("corpus: no emitted point violates F=0", bad_bogus, 0),
+  check_bool("corpus: at least 600 points verified", npts >= 600),
+  print("    ", neq, " equations, ", npts, " points, ",
+        elapsed_real_time() - t0, " s"),
+
+  print("")
+)$
+
 /* ========== TODO item 9: %form_coset_closure ==========
  *
  * The pure helper behind the sub-orbit closure. It knows nothing of forms,
@@ -3249,6 +3332,7 @@ run_all_tests() := block([],
   test_hyperbolic_lines_item20(),
   test_infinite_p_contract(),
   test_hyperbolic_sweep(),
+  test_corpus_examples(),
   test_coset_closure_item9(),
   test_class_coverage_item9(),
   test_symbol_hygiene_item16(),
