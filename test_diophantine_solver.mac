@@ -3339,6 +3339,50 @@ test_param_alloc_item17() := block([s1, s2, fam, rec],
   print("")
 )$
 
+/* ========== _all_divisors: the primitive, not a trial loop (item 5) ==========
+ *
+ * Untested until now, despite being on the hot path of three solvers
+ * (%solve_elliptic, %pell_classes, %hyperbolic_factored).  The pins below fix
+ * the exact CONTRACT — both signs, ascending by absolute value, negative
+ * before positive, empty at 0, sign of n ignored — because callers index into
+ * this list and a reordering would be a silent behaviour change, not a
+ * refactor. */
+test_all_divisors() := block([t0, elapsed, d, big],
+  print("--- _all_divisors (item 5: use the primitive) ---"),
+
+  check("_all_divisors(24)", _all_divisors(24),
+        [-1, 1, -2, 2, -3, 3, -4, 4, -6, 6, -8, 8, -12, 12, -24, 24]),
+  /* the sign of n is ignored: divisors of |n|, both signs emitted */
+  check("_all_divisors(-24) equals _all_divisors(24)",
+        _all_divisors(-24), _all_divisors(24)),
+  check("_all_divisors(1)", _all_divisors(1), [-1, 1]),
+  check("_all_divisors(-1)", _all_divisors(-1), [-1, 1]),
+  /* 0 has no useful divisor list and every caller treats [] as "no
+     factorisations"; the native primitive returns an unevaluated NOUN for 0,
+     so this guard stays ours either way. */
+  check("_all_divisors(0) is empty", _all_divisors(0), []),
+  check("_all_divisors(prime)", _all_divisors(1000003),
+        [-1, 1, -1000003, 1000003]),
+  check("_all_divisors(36) includes the repeated square factor",
+        _all_divisors(36),
+        [-1, 1, -2, 2, -3, 3, -4, 4, -6, 6, -9, 9, -12, 12, -18, 18, -36, 36]),
+
+  /* PERFORMANCE — the reason this is worth changing (items 5 and 11).
+     Trial division is O(√n), so a 14-digit prime costs ~24 s: MEASURED, not
+     estimated.  Enumerating from the factorisation costs about a millisecond.
+     The budget is deliberately loose; the gap being closed is four orders of
+     magnitude. */
+  big : 10^14 + 31,
+  t0 : elapsed_real_time(),
+  d : _all_divisors(big),
+  elapsed : elapsed_real_time() - t0,
+  check("_all_divisors(10^14+31) is right", d, [-1, 1, -big, big]),
+  if elapsed >= 1.0 then print("    elapsed: ", elapsed, " s"),
+  check_bool("_all_divisors(10^14+31) completes in under 1 s", elapsed < 1.0),
+
+  print("")
+)$
+
 /* ========== item 2: perfect-square discriminant with linear terms / a=0 ======
  *
  * Δ = k² > 0 makes the quadratic part factor, and the whole equation reduces to
@@ -3640,6 +3684,7 @@ run_all_tests() := block([],
   print(""),
   /* First: the assertion primitives every later test reports through. */
   test_harness_primitives(),
+  test_all_divisors(),
   test_utilities(),
   test_verbosity(),
   test_solution_set(),
