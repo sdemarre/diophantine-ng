@@ -2174,85 +2174,156 @@ _pell_fundamental(D) := block(
   [D, M, Ue, Ve]
 )$
 
-/* Perfect-square discriminant: a·x²+b·xy+c·y² = n factors linearly.
- * Homogeneous case (d=e=0). Enumerate divisor pairs of the constant.
+/* Split a perfect-square-discriminant (Δ = k² > 0) hyperbolic form into two
+ * INTEGER linear forms and a constant, such that for integer points
  *
- * TWO RETURN SHAPES, chosen by n = −f:
- *   n # 0  a list of integer POINTS [[x,y], ...] — the divisor enumeration;
- *   n = 0  a list of _solve_linear BRANCH TAGS — a union of two lines.
- * The caller (%solve_hyperbolic) makes the same n = 0 test to pick the key it
- * files the answer under, exactly as %solve_diophantine_full and
- * %answer_infinite_p both recompute xy-only's M = d·e−b·f rather than
- * inferring the shape from each other's output.  Keep the two in step.
+ *     L1(v1,v2) · L2(v1,v2) = C     ⟺     the equation holds.
  *
- * EARLY EXIT: three top-level `return`s — the two unsupported-shape `error`s
- * and the n = 0 union-of-lines answer. A `return` at the top level of a
- * `block` does exit the block, which is what that line relies on; it is not
- * inside the divisor loop below, so the loop-only-exit rule does not apply. */
-%hyperbolic_factored(coeffs, vars) := block(
-  [a, b, c, d, e, f, k, n, sols, divs, d1, d2, xx, yy],
+ * Returns [L1, L2, C] with each Li the triple [A, B, K] meaning A·v1+B·v2+K.
+ * This is Simon's Favorite Factoring Trick; see
+ * docs/perfect-square-linear-design.md (TODO item 2).
+ *
+ * TWO CONSTRUCTIONS, and a # 0 is what picks between them:
+ *
+ *   a # 0.  Complete the square in v1.  With G = bd−2ae and h = d²−4af,
+ *           Mi = k·(2a·v1 + (b∓k)·v2 + d) ∓ G  and C = k²h − G² satisfy
+ *           M1·M2 − C = 4a·k²·(the equation), VERIFIED symbolically — so the
+ *           relation is an EQUIVALENCE for integer points, not merely implied
+ *           by the equation, and a divisor pair cannot produce a spurious
+ *           point.  (The check below still substitutes into the equation; the
+ *           equivalence is why it never rejects a real one.)
+ *
+ *   a = 0.  The split above divides by 2a and genuinely cannot be reused.
+ *           But a = 0 makes the form LINEAR IN v1, and b # 0 (b = 0 with
+ *           a = 0 is Δ = 0, parabolic, classified elsewhere), so
+ *             b²·eqn = (b·v2 + d)·(b²·v1 + bc·v2 + be − cd) + ρ,
+ *           ρ = b²f − bde + cd², giving L1·L2 = −ρ.  Also verified
+ *           symbolically.  a = c = 0 never reaches here — that is xy-only.
+ *
+ * CONTENT REDUCTION, and it is not cosmetic.  Each Li is divided by the gcd of
+ * its three coefficients and C by the product of the two contents.  Without it
+ * the a # 0 branch enumerates the divisors of a constant k² times larger than
+ * the homogeneous code's, and _all_divisors is an O(√n) trial loop (TODO items
+ * 5 and 11) — so it would be a k-fold SLOWDOWN on the cases that already work.
+ * With it, x²−y²=24 reduces to (x−y)(x+y)=24, enumerating 24 rather than the
+ * old path's 96.  Reduction is sound because g1 | L1(p) and g2 | L2(p) at every
+ * integer point p, so any solution has g1·g2 | C.
+ *
+ * Hence C IS RETURNED AS A RATIONAL when g1·g2 does not divide it, and a
+ * non-integer C means NO INTEGER SOLUTIONS EXIST.  Callers test integerp. */
+%factored_split(coeffs) := block(
+  [a, b, c, d, e, f, k, G, h, L1, L2, C, g1, g2],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
-  if d # 0 or e # 0 then
-    error("perfect-square hyperbolic with linear terms not yet supported"),
-  /* The homogeneous split (2a·x+(b∓k)y) divides by 2a, so a=0 is unsupported.
-   * Error explicitly rather than returning [] (a silent wrong answer). */
-  if a = 0 then
-    error("perfect-square hyperbolic with a=0 not yet supported"),
   k : %integer_sqrt(b^2 - 4*a*c),
-  n : -f,                                   /* a·x²+b·xy+c·y² = n */
-  sols : [],
 
-  if n = 0 then
-    /* (2a·x+(b−k)y)(2a·x+(b+k)y) = 0 is not a divisor problem at all — it is
-       "left factor = 0 OR right factor = 0", a union of two LINES through the
-       origin (TODO item 20).  Enumerating the divisors of zero gave [], and
-       _all_divisors(0) is [] by an explicit guard, so the loop below never ran
-       and an equation the ORIGIN satisfies came back insoluble.  Same defect
-       as item 10, one type over.
-
-       The two lines are ALWAYS DISTINCT: k = sqrt(Δ) > 0, since Δ = 0 is
-       parabolic and classified elsewhere.  So this returns two branches,
-       never one and never three.
-
-       Each line 2a·x + m·y = 0 is handed to _solve_linear rather than
-       parametrised here — it already reduces by gcd(2a, m) and already owns
-       the tag vocabulary.  It also handles m = 0 correctly and DIFFERENTLY:
-       that line is the axis x = 0, and comes back as [fixed_v1, 0] rather
-       than a parametric pair, so the branch list is MIXED and a consumer that
-       assumes one tag is wrong.  One of the two m vanishes exactly when
-       c = 0 (then k = |b|, so b − k = 0 for b > 0 and b + k = 0 for b < 0;
-       b = 0 with c = 0 is Δ = 0, parabolic).  x²+xy and 5x²−5xy are the
-       reproducers, one for each sign.
-       f = 0 always divides, so the [true, ...] flag needs no test.
-
-       Both branches pass through the origin, so t = 0 gives the same point
-       twice.  The duplicate is expected — a union of lines meeting at a point
-       is what the equation IS, and the output shape cannot say "t # 0".  Same
-       situation as xy+x+y+1 in _solve_xy_only. */
-    return([ second(_solve_linear([0, 0, 0, 2*a, b - k, 0], vars)),
-             second(_solve_linear([0, 0, 0, 2*a, b + k, 0], vars)) ]),
-
-  /* (2a·x+(b−k)y)(2a·x+(b+k)y) = 4a·n ; enumerate divisor factorizations */
-  divs : _all_divisors(4*a*n),
-  for d1 in divs do (
-    if mod(4*a*n, d1) = 0 then block([d2],
-      d2 : (4*a*n) / d1,
-      /* 2a·x+(b−k)y = d1 ; 2a·x+(b+k)y = d2  → solve the 2×2 linear system */
-      block([ynum, xnum],
-        ynum : d2 - d1,                     /* = 2k·y */
-        xnum : d1 + d2,                     /* = 4a·x + 2b·y */
-        if mod(ynum, 2*k) = 0 then (
-          yy : ynum / (2*k),
-          if mod(xnum - 2*b*yy, 4*a) = 0 then (
-            xx : (xnum - 2*b*yy) / (4*a),
-            sols : endcons([xx, yy], sols)
-          )
-        )
-      )
-    )
+  if a = 0 then (
+    L1 : [0, b, d],
+    L2 : [b^2, b*c, b*e - c*d],
+    C  : -(b^2*f - b*d*e + c*d^2)
+  ) else (
+    G : b*d - 2*a*e,
+    h : d^2 - 4*a*f,
+    L1 : [2*a*k, k*(b - k), k*d - G],
+    L2 : [2*a*k, k*(b + k), k*d + G],
+    C  : k^2*h - G^2
   ),
-  sols
+
+  /* Neither content can be 0: L1's v2 coefficient is b # 0 when a = 0, and
+     its v1 coefficient is 2ak # 0 otherwise.  The guard is belt and braces.
+     `gcd` MUST BE QUOTED.  Maxima has an OPTION VARIABLE also called gcd,
+     naming the algorithm, and it is bound by default — so the bare symbol
+     evaluates to `spmod` and lreduce silently folds with the WRONG FUNCTION,
+     producing spmod(spmod(32,-16),4) instead of a content.  Nothing errors at
+     that point; the failure surfaces far away, as an unevaluable predicate
+     inside _all_divisors.  This is TODO item 18's bare-symbol class in a new
+     place: a name that is a function AND a bound variable at once. */
+  g1 : abs(lreduce('gcd, L1)),  if g1 = 0 then g1 : 1,
+  g2 : abs(lreduce('gcd, L2)),  if g2 = 0 then g2 : 1,
+  [L1 / g1, L2 / g2, C / (g1 * g2)]
+)$
+
+/* Solve L1(p) = n1, L2(p) = n2 for an INTEGER point p; false if the unique
+ * rational preimage is not integral.  The 2×2 system is never singular: its
+ * determinant is 16ak³ for a # 0 and −b³ for a = 0, both non-zero (times the
+ * contents divided out).  linsolve rather than a hand-inverted formula, per
+ * TODO item 4. */
+%factored_point(L1, L2, n1, n2, vars) := block([x, y, sol, xv, yv],
+  x : vars[1],  y : vars[2],
+  sol : linsolve([L1[1]*x + L1[2]*y + L1[3] = n1,
+                  L2[1]*x + L2[2]*y + L2[3] = n2], [x, y]),
+  if sol = [] then return(false),
+  xv : rhs(sol[1]),  yv : rhs(sol[2]),
+  if integerp(xv) and integerp(yv) then [xv, yv] else false
+)$
+
+/* C = 0: the equation is "L1 = 0 OR L2 = 0", a union of two LINES, which is
+ * not a divisor problem at all.  Returns the _solve_linear branch tags.
+ *
+ * Each line is handed to _solve_linear rather than parametrised here — it
+ * already reduces by the gcd and already owns the tag vocabulary.  It also
+ * handles a vanishing coefficient DIFFERENTLY: such a line is a coordinate
+ * axis and comes back as [fixed_v1, ·] or [fixed_v2, ·] rather than a
+ * parametric pair, so THE BRANCH LIST IS MIXED and a consumer assuming one tag
+ * is wrong (TODO item 20; x²+xy and 5x²−5xy are the reproducers, one per sign
+ * of b, and 3x²+xy−x is the with-linear-terms one).
+ *
+ * THE [true, ...] FLAG MUST BE TESTED, and this is the one place item 2
+ * genuinely differs from item 20's homogeneous case.  There the two lines pass
+ * through the ORIGIN, so their constant term is 0, which every gcd divides —
+ * the flag could not be false and the old code discarded it.  With linear
+ * terms the lines are affine and a line like 2x+2y+1 = 0 has no integer point
+ * at all, so a branch can legitimately drop out and the list can come back
+ * shorter than two, or empty.  %solve_hyperbolic files an EMPTY list under
+ * 'solutions rather than 'solution_form, because a parametric key means
+ * "infinitely many" to %answer_infinite_p and an empty family is not that. */
+%factored_lines(L1, L2, vars) := block([out, L, r],
+  out : [],
+  for L in [L1, L2] do (
+    r : _solve_linear([0, 0, 0, L[1], L[2], L[3]], vars),
+    if first(r) = true then out : endcons(second(r), out)
+  ),
+  out
+)$
+
+/* Perfect-square discriminant: the form factors into two integer linear forms.
+ * Handles the general case — arbitrary d, e, f, and a = 0 (TODO item 2).
+ *
+ * TWO RETURN SHAPES, chosen by C = 0 (NOT by f = 0, which is only the
+ * homogeneous specialization: at d = e = 0 the content-reduced C is a non-zero
+ * multiple of a·f):
+ *   C # 0  a list of integer POINTS [[x,y], ...] — the divisor enumeration;
+ *   C = 0  a list of _solve_linear BRANCH TAGS — a union of two lines.
+ * The caller (%solve_hyperbolic) makes the same C = 0 test to pick the key it
+ * files the answer under, exactly as %solve_diophantine_full and
+ * %answer_infinite_p both recompute xy-only's M = d·e−b·f rather than
+ * inferring the shape from each other's output.  Both now call
+ * %factored_split, so the two tests cannot drift apart.
+ *
+ * EARLY EXIT: two top-level `return`s — the no-solution and union-of-lines
+ * answers.  A `return` at the top level of a `block` does exit the block; the
+ * divisor loop below contains none, so the loop-only-exit rule does not apply. */
+%hyperbolic_factored(coeffs, vars) := block(
+  [sp, L1, L2, C, divs, sols, n1],
+  sp : %factored_split(coeffs),
+  L1 : sp[1],  L2 : sp[2],  C : sp[3],
+
+  /* Each form's content divides its value at every integer point, so their
+     product divides C at any solution.  A non-integer C means there is none. */
+  if not integerp(C) then return([]),
+
+  if C = 0 then return(%factored_lines(L1, L2, vars)),
+
+  /* L1·L2 = C: every solution makes L1 a divisor of C, so enumerate them.
+     _all_divisors returns both signs, and C/n1 is exact by construction, so
+     the old explicit mod test is gone. */
+  divs : _all_divisors(C),
+  sols : [],
+  for n1 in divs do block([pt],
+    pt : %factored_point(L1, L2, n1, C / n1, vars),
+    if pt # false then sols : cons(pt, sols)
+  ),
+  reverse(sols)
 )$
 
 /* true iff every entry of a 3×3 Maxima matrix is an integer */
@@ -2469,17 +2540,34 @@ _pell_fundamental(D) := block(
  * %recover_from_UV and %hyp_recurrence no longer do (dispatcher now uses
  * %solve_hyperbolic_legendre). Retiring the pipeline is a follow-up, once
  * the oracle is spent. */
-%solve_hyperbolic(eqn, coeffs, vars) := block([a, b, c, f, D],
+%solve_hyperbolic(eqn, coeffs, vars) := block([a, b, c, f, D, C, lines],
   a : coeffs[1], b : coeffs[2], c : coeffs[3], f : coeffs[6],
   D : b^2 - 4*a*c,
 
-  if %is_perfect_square(D) then
-    if f = 0 then
-      return([ 'solution_form = %hyperbolic_factored(coeffs, vars),
-               'method = "factorization" ])
-    else
+  if %is_perfect_square(D) then (
+    /* WHICH SHAPE is decided by the split constant, not by f.  f = 0 was only
+       the homogeneous specialization (TODO item 2): with linear terms the
+       degenerate union-of-lines case is C = 0, and an equation can have f # 0
+       and still factor into two lines — 3x²+xy−x is one.  Recomputed here from
+       coeffs rather than inferred from %hyperbolic_factored's output, the same
+       discipline the xy-only path uses for M = d·e−b·f; both call
+       %factored_split, so the two tests cannot drift. */
+    C : third(%factored_split(coeffs)),
+    if C = 0 then (
+      lines : %hyperbolic_factored(coeffs, vars),
+      /* An affine line can have NO integer point (2x+2y+1 = 0), so unlike the
+         homogeneous case this list can come back short or empty.  An empty one
+         must NOT be filed under 'solution_form: %answer_infinite_p reads that
+         key's presence as "infinitely many", which alongside soluble = false
+         would be exactly the self-contradictory struct TODO item 10 found. */
+      if length(lines) > 0 then
+        return([ 'solution_form = lines, 'method = "factorization" ])
+      else
+        return([ 'solutions = [], 'method = "factorization" ])
+    ) else
       return([ 'solutions = %hyperbolic_factored(coeffs, vars),
-               'method = "factorization" ]),
+               'method = "factorization" ])
+  ),
 
   %solve_hyperbolic_legendre(coeffs, vars)
 )$

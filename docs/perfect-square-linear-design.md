@@ -1,6 +1,38 @@
 # Design: perfect-square-discriminant hyperbolic with linear terms / `a=0`
 
-Status: design only — not yet implemented. Tracked in [`TODO.md`](TODO.md) item 3.
+Status: **IMPLEMENTED (2026-08-01).** Tracked in [`TODO.md`](TODO.md) item 2 —
+the reference to "item 3" below was wrong throughout and is corrected here.
+See that item for the measurements. Three things landed differently from what
+is specified below, and the differences are deliberate:
+
+1. **§1 and §2 are unified.** Both produce two integer linear forms and a
+   constant with `L1·L2 = C` (`%factored_split`), so `%hyperbolic_factored` has
+   one code path with the two shapes it always had, rather than two parallel
+   constructions. §2 is still a genuinely separate *derivation* — the §1 split
+   divides by `2a` — but it lands in the same shape.
+
+2. **§2's `ρ = 0` case is a union of lines, not the parametric family below.**
+   Clearing denominators gives `b²·eqn = (b·y+d)(b²x+bcy+be−cd) + ρ`, so
+   `ρ = 0` means "left factor = 0 OR right factor = 0" — exactly item 20's
+   shape, routed through `_solve_linear`. The `[x = −Q(t), y = t]` family in §2
+   below would have been a second output shape for the same geometry, which the
+   "Output shapes" section itself warns against.
+
+3. **The forms are content-reduced** (each divided by the gcd of its
+   coefficients, `C` by the product). Not in the design, but required: without
+   it the general formula enumerates divisors of a constant `k²` times larger
+   than the homogeneous code's, making it a `k`-fold *slowdown* on cases that
+   already worked. It also yields a free insolubility test — a non-integer
+   reduced `C` means no integer solutions.
+
+Two corrections to the text below. The `C = 0` claim that each line can be
+handed to `_solve_linear` is right, but **`_solve_linear`'s `[true, …]` flag
+must be tested**: item 20's homogeneous lines pass through the origin so the
+flag could not be false, whereas an affine line such as `2x+2y+1 = 0` has no
+integer point, so a branch can drop out and the list can come back empty. And
+the dispatcher change is larger than "route the parametric results": the shape
+test itself moves from `f = 0` to `C = 0`, since `3x²+xy−x` has `f = 0` *and*
+linear terms.
 
 ## Motivation
 
