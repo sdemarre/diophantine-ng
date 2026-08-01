@@ -1,7 +1,11 @@
 # TODO item 25, part 2 — an O(box) compiled oracle, and the conversion
 
-**Status:** design, approved. Completes the conversion half of `docs/TODO.md`
-item 25, which the first part deferred.
+**Status:** implemented 2026-08-01 per
+`docs/superpowers/plans/2026-08-01-fast-oracle-conversion-impl.md`. Completes
+the conversion half of `docs/TODO.md` item 25, which the first part deferred.
+§3 below describes `dio_points` as splice-and-compile-per-call; that is no
+longer how it is built — see the note at the top of §3 for what changed and
+why.
 
 **Scope note:** test infrastructure only. Nothing in `diophantine_solver.mac`
 changes, so no library answer can change.
@@ -62,6 +66,21 @@ the 0.3 s the oracles currently cost out of a 35.9 s suite (under 1%), but
 raising box by two to three orders of magnitude at roughly constant cost.
 
 ## 3. The new oracle
+
+**Superseded during implementation (2026-08-01) — kept below as the
+as-designed text, not as a description of the shipped code.** `dio_points`
+was first built exactly as this section specifies: `make-points-oracle`,
+coefficients spliced in as literals, `(compile nil …)` per call. That cost
+the suite ~0.7 s: `test_hyperbolic_sweep` alone calls the oracle 576 times
+with different coefficients each time, so nothing amortises the ~0.85 ms
+compile, and this scan's own loop runs box times rather than the box² times
+`dio_brute_force`'s loop runs — so the compile was the entire per-call cost,
+not a fraction of it. It was replaced with `dio-points-scan`, one ordinary
+function taking `a b c d e f box` as arguments, compiled once when
+`dio_oracle.lisp` loads; `$dio_points` calls it directly. Measured:
+**0.663 s → 0.001 s** over the same 336-equation grid used for the design's
+own comparisons, identical results. See `docs/TODO.md` item 25 ("Resolved")
+for the full account.
 
 `make-points-oracle` in `dio_oracle.lisp`, built the same way as the existing
 one — coefficients spliced in as literals, `(compile nil …)`, returning a
