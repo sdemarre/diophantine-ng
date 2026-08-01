@@ -2810,11 +2810,18 @@ this item predicted — twice.
 **The obvious conversion was a regression, and measuring it is what caught
 that.** `%brute_points` is not a naive sweep — it scans `x` and solves the
 quadratic in `y`, so it is **O(box)**. Pointing the suite at the O(box²)
-`dio_brute_force` above would have been ~2× slower at the boxes the suite
-actually uses: measured over a 336-equation grid at box 60, **0.278 s (Maxima)
-against 0.318 s (Lisp sweep)** for identical results. The crossover is near
-box 150; the suite's sweeps run at box 60 and 120. **The 650× figure earlier
-in this item was measured at box 300, on a shape the suite does not use.**
+`dio_brute_force` above would have been a regression at the boxes the suite
+actually uses. Measured over a 336-equation grid at box 60, the aggregate
+cost was **0.278 s (Maxima) against 0.318 s (Lisp sweep)** for identical
+results — **1.14× slower**, a real but modest regression. Per call at box 60
+the gap looks larger — `%brute_points` 0.001 s against `dio_brute_force`
+0.002 s, ~2× — but both numbers sit on the same ~1 ms clock tick, so that
+ratio is resolution-limited and should not be read as a precise factor, only
+as confirmation that the Lisp sweep loses here too. Either way the sweep
+loses at the boxes the suite uses, which is the reason the design changed.
+The crossover is near box 150; the suite's sweeps run at box 60 and 120.
+**The 650× figure earlier in this item was measured at box 300, on a shape
+the suite does not use.**
 
 **What shipped instead** is `dio_points` — that same O(box) algorithm, ported
 to Lisp rather than run through `dio_brute_force`'s O(box²) loop. `c = 0` gets
