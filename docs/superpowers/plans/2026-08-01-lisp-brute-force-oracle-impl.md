@@ -158,7 +158,7 @@ Register it by adding one line to `run_all_tests`, immediately after
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -30`
 
-Expected: the suite **completes** and reports `Results: 783 passed, 11 failed`.
+Expected: the suite **completes** and reports `Results: 783 passed, 12 failed`.
 An undefined Maxima function is a *noun*, not an error, so `dio_brute_force(…)`
 comes back unevaluated and each `check` prints `FAIL:` with `actual:` showing
 the noun form. The run does not die.
@@ -269,7 +269,7 @@ load("dio_oracle.lisp")$
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -30`
 
-Expected: `Results: 794 passed, 0 failed` — the 783 baseline plus 11 new
+Expected: `Results: 795 passed, 0 failed` — the 783 baseline plus 12 new
 assertions (4 + 4 + 1 + 3). If the count differs, one of the loops is not
 running the number of iterations you expect; do not adjust the expectation
 without finding out why.
@@ -434,7 +434,7 @@ here.
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -30`
 
-Expected: `Results: 800 passed, 0 failed` — 794 plus 6 new assertions
+Expected: `Results: 801 passed, 0 failed` — 795 plus 6 new assertions
 (3 + 1 + 1 + 1).
 
 If the `guard covers the difference term` assertion fails, the bound is being
@@ -505,7 +505,7 @@ compiled closure with the coefficients spliced in as literals and a
 forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
 **[N] s at box 300**, against 1.30 s for the `ratsimp(subst(…))` loop.
 Verified against both incumbent oracles as exact list equality, including the
-`c = 0` shapes `%brute_points` raises on. Suite: **800 passed, 0 failed**
+`c = 0` shapes `%brute_points` raises on. Suite: **801 passed, 0 failed**
 (783 before).
 
 **What remains open is the conversion**, and with it the only measurement that
@@ -529,7 +529,7 @@ conversion of existing oracles (§6) remains out of scope and undone.
 
 Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -5`
 
-Expected: `Results: 800 passed, 0 failed`. Documentation changes cannot affect
+Expected: `Results: 801 passed, 0 failed`. Documentation changes cannot affect
 it, so this is confirming nothing was edited by accident.
 
 - [ ] **Step 5: Commit**
