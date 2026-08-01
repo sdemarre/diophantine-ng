@@ -2012,7 +2012,20 @@ _pell_fundamental(D) := block(
   integerp(P) and integerp(Q) and (P^2 - D*Q^2 = 1)
 )$
 
-/* One primitive representative per class of x² − D·y² = N (LMM, doc §7). */
+/* One primitive representative per class of x² − D·y² = N (LMM, doc §7).
+ *
+ * ORACLE-ONLY. No dispatched solve reaches this function. Its only callers are
+ * %pell_solve (:2146, itself oracle-only) and this suite's direct unit tests;
+ * %pell_solve's only caller is %solve_hyperbolic_old_path (:2360), which
+ * %solve_hyperbolic does NOT dispatch to — see that function's header for the
+ * full statement of why the superseded pipeline is retained. Live hyperbolic
+ * class enumeration goes through %solve_hyperbolic_legendre (:1826) and
+ * %form_norm1_seeds (:1324) instead, which use %pqa_periods directly and never
+ * touch the LMM code below.
+ *
+ * The practical consequence: the unimplemented extra-period arm below can only
+ * be reached by the differential oracle or by a test calling in directly, so
+ * its guard cannot affect a user-facing answer. */
 %pell_classes(D, N) := block(
   [seeds, fdivs, f, m, zs, z, rows, i, r, s, neg, t, u, found, dedup, sd, keep, x0, y0],
   if N = 0 then error("%pell_classes: N must be nonzero"),
@@ -2069,7 +2082,46 @@ _pell_fundamental(D) := block(
               seeds : endcons([x0, -y0], seeds),
               seeds : endcons([-x0, y0], seeds)
             )
-            /* TODO extra-period branch */
+            else block([rows2, r2, s2, hit, j],
+              /* LMM step 4, THIRD sub-case (TODO item 1, doc §7 step 4, third
+               * bullet; docs/lmm-extra-period-design.md).  The convergent has
+               * norm # m and D has no negative Pell unit, so the +m marker for
+               * this class — IF THE CLASS IS NON-EMPTY AT ALL — is one period
+               * out.  Two outcomes, and they are NOT the same thing:
+               *
+               *   Q = +1 marker with norm +m in period 2  => a real class
+               *     representative that emitting nothing would silently drop.
+               *     Unimplemented, so raise rather than lose it.
+               *   no such marker                          => the class is
+               *     genuinely empty for this (f, z).  Emitting nothing is
+               *     CORRECT, not a gap (design doc, "Correctness /
+               *     termination", second bullet).
+               *
+               * The second outcome is overwhelmingly the common one: a scan of
+               * every branch-reaching (D,N,f,z) with D <= 200, |N| <= 80 hit
+               * this arm 8601 times and found a +m marker in ZERO of them.  So
+               * this guard is not expected to fire; it exists to convert the
+               * one shape that would be a wrong answer into a loud one.  A
+               * triggering case has never been exhibited — constructing one is
+               * the open half of TODO item 1, and this error firing IS that
+               * case. */
+              rows2 : %pqa_periods(z, mm, D, 2),
+              hit : false,
+              /* `unless hit` really stops the scan; a bare flag would not
+               * (TODO item 5's measured loop-exit rule). */
+              for j : i+1 thru length(rows2) unless hit do
+                if rows2[j][4] = 1 then (
+                  hit : true,
+                  r2 : rows2[j-1][5],  s2 : rows2[j-1][6],
+                  if r2^2 - D*s2^2 = m then
+                    error("%pell_classes: extra-period class representative is ",
+                          "unimplemented (TODO item 1) and this input reaches ",
+                          "it with a REAL class to emit, so the class list ",
+                          "below would be incomplete. D = ", D, ", N = ", N,
+                          ", f = ", f, ", z = ", z, ", m = ", m,
+                          ", period-2 seed = [", f*r2, ", ", f*s2, "]. ",
+                          "See docs/lmm-extra-period-design.md."))
+            )
           )
         )
       )
@@ -2087,7 +2139,10 @@ _pell_fundamental(D) := block(
   dedup
 )$
 
-/* Full solution structure for x² − D·y² = N (pure Pell). D>0 non-square. */
+/* Full solution structure for x² − D·y² = N (pure Pell). D>0 non-square.
+ *
+ * ORACLE-ONLY, for the same reason as %pell_classes (:2029) above: the sole
+ * non-test caller is %solve_hyperbolic_old_path, which nothing dispatches to. */
 %pell_solve(D, N) := block([unit, u1, v1, seeds, cls, sd, mat],
   unit : _pell_fundamental(D),
   u1 : unit[1], v1 : unit[2],

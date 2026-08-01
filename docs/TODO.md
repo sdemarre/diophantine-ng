@@ -71,26 +71,52 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 
 ## 1. PQa depth: the LMM extra-period stub, and the live path's class-enumeration depth
 
-**Where:** `diophantine_solver.mac:955` (`/* TODO extra-period branch */`),
-inside the LMM class-representative enumeration (`diophantine_solver.mac:899`).
+**Where:** `diophantine_solver.mac:2085` (the extra-period arm), inside the LMM
+class-representative enumeration `%pell_classes` (`diophantine_solver.mac:2029`).
 
 **Issue:** the branch that would handle solution classes discovered on an extra
-period of the PQA/continued-fraction expansion is unimplemented. If ever
-reached, it silently drops a solution class (incomplete class list rather than a
-wrong point). It is not reachable for the tested spec cases (1, 2, 8, 10), but
-there is no guard proving it is unreachable in general.
+period of the PQA/continued-fraction expansion is unimplemented. It is not
+reachable for the tested spec cases (1, 2, 8, 10).
+
+**The original wording of this item was too strong, and the correction matters.**
+It used to say the branch "silently drops a solution class" if ever reached.
+Reaching it is in fact a **normal, frequently-taken path**: per
+[`lmm-extra-period-design.md`](lmm-extra-period-design.md) ("Correctness /
+termination", second bullet), when no `Q = +1` marker with norm `+m` exists
+across both periods the class is *genuinely empty* for that `(f, z)` and
+emitting nothing is CORRECT. The drop condition is the narrower conjunction:
+the arm is reached **and** a `Q = +1` marker with norm `+m` exists in the second
+period. Measured over every branch-reaching `(D, N, f, z)`:
+
+| scan | arm reached | real dropped class | genuinely empty class |
+|---|---|---|---|
+| `D ≤ 60`, `\|N\| ≤ 40` | 1359 | 0 | 1359 |
+| `D ≤ 200`, `\|N\| ≤ 80` | 8601 | 0 | 8601 |
+
+So a bare `error()` on reaching the arm — the obvious reading of "make the gap
+loud" — is wrong, and would have fired ~8600 times in that window alone.
+
+**Now guarded (2026-08-01).** The arm runs the design doc's own discriminator:
+`%pqa_periods(z, mm, D, 2)`, scan past the first marker for `Q = +1`, and test
+its norm. Norm `+m` ⇒ a real representative is being lost ⇒ `error()` naming
+`D, N, f, z, m` and the period-2 seed. No such marker ⇒ return nothing, silently
+and correctly. **This discharges the "add an explicit error/guard so the gap is
+loud rather than silent" half of the Fix below**; the emission half is still
+unwritten, and the guard firing is by construction the triggering case that
+would justify writing it. Suite after the guard: **654 passed, 0 failed** — it
+does not fire on anything the suite covers.
 
 **Partially delivered:** the two-period PQa expansion this item calls for is
-now a real building block, `%pqa_periods` (`diophantine_solver.mac:900`),
+now a real building block, `%pqa_periods` (`diophantine_solver.mac:1014`),
 specified in [`lmm-extra-period-design.md`](lmm-extra-period-design.md) and
 consumed by `%form_norm1_seeds` in the new Legendre hyperbolic path (see item
-6 below). **This stub itself is untouched** — `%pell_classes`'s LMM
-enumeration was not switched over to `%pqa_periods`, and the stub at
-`diophantine_solver.mac:955` still silently drops a class if ever reached.
+6 below). **The stub is guarded, not implemented** — `%pell_classes`'s LMM
+enumeration still does not emit the extra-period representative.
 `%pell_classes` is now reachable only from the retained differential-oracle
-path (`%solve_hyperbolic_old_path`), not from `%solve_hyperbolic`'s dispatch,
-so the stub's blast radius shrank, but the branch is exactly as
-unimplemented as before.
+path (`%solve_hyperbolic_old_path`, `diophantine_solver.mac:2360`) and from
+direct unit tests, not from `%solve_hyperbolic`'s dispatch, so no user-facing
+answer can reach the arm at all. Both `%pell_classes` and `%pell_solve` carry
+an ORACLE-ONLY header saying so.
 
 **Second question, now owned here: is a two-period PQa scan sufficient for
 CLASS ENUMERATION in the *live* Legendre path?** This is distinct from the stub
@@ -107,9 +133,11 @@ changes no class count across all five item 9 reproducers and 280 sampled
 or a triggering case, and the design doc's brute-force oracle is the tool for
 the second.
 
-**Fix:** implement the extra-period class emission, or add an explicit
-error/guard if a case falls into this branch so the gap is loud rather than
-silent. Full design (doc §7 step 4, two-period PQa, triggering-case
+**Fix:** ~~add an explicit error/guard if a case falls into this branch so the
+gap is loud rather than silent~~ — **DONE**, see "Now guarded" above. What
+remains is to implement the extra-period class emission, which needs a
+triggering case first; none has ever been exhibited, and the guard is now the
+detector for one. Full design (doc §7 step 4, two-period PQa, triggering-case
 construction, brute-force oracle):
 [`lmm-extra-period-design.md`](lmm-extra-period-design.md). The live-path depth
 question above needs no code change unless a triggering case is found; it needs
