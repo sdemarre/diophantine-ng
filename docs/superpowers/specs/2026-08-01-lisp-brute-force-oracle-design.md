@@ -1,7 +1,8 @@
 # TODO item 25 — compiled Lisp brute-force oracle
 
-**Status:** design, approved. Implements the first half of `docs/TODO.md`
-item 25.
+**Status:** implemented 2026-08-01 per
+`docs/superpowers/plans/2026-08-01-lisp-brute-force-oracle-impl.md`. The
+conversion of existing oracles (§6) remains out of scope and undone.
 
 **Scope note:** this is **test infrastructure only**. It adds a new oracle
 beside the existing ones and converts none of them. Nothing in
@@ -16,9 +17,15 @@ The suite's brute-force oracles run in the Maxima interpreter. Two shapes:
 - O(box²) lattice double loops evaluating `ratsimp(subst([x = xi, y = yi], eq))`
   at every point (item 2's sweep at `:2621`, item 20's completeness check).
 
-Measured on `x²+10xy−11y²−12x−y−1`, the O(box²) shape:
+Measured on `x²+10xy−11y²−12x−y−1`, the O(box²) shape. **The rightmost column
+is the pre-implementation PROTOTYPE** — a bare Lisp `defun` loaded from a file,
+evaluating the polynomial fresh at every point, with no forward differencing —
+kept for the record, not a description of the built oracle in this file: the
+gap between it and the built oracle (0.002 s and 0.008 s at box 300 and 1000,
+respectively — see `docs/TODO.md` item 25 and `dio_oracle.lisp`'s header) is
+itself the evidence that forward differencing was worth adding:
 
-| box | points | Maxima `ratsimp(subst(…))` | Maxima, arithmetic inlined | Lisp `defun`, loaded from a file |
+| box | points | Maxima `ratsimp(subst(…))` | Maxima, arithmetic inlined | Lisp `defun`, prototype, no forward differencing |
 |---|---|---|---|---|
 | 100 | 40,401 | 0.169 s | — | ~0 s |
 | 300 | 361,201 | **1.30 s** | ~1.0 s | **0.005 s** |
@@ -58,8 +65,8 @@ are taken from it and two are deliberately not.
   to accept one. See §4.
 - **Compiling into a global named function.** The old code does
   `(compile 'bf-fun …)` then `(funcall 'bf-fun …)`, so two oracles cannot
-  coexist and the second construction clobbers the first. This design returns a
-  closure instead.
+  coexist and the second construction clobbers the first. This design returns
+  a fresh, unnamed compiled function each time instead.
 
 ## 3. API
 
@@ -69,30 +76,39 @@ this project does not do. The suite loads it with `load("dio_oracle.lisp")`;
 under SBCL that already produces native code, so no separate `compile-file`
 step is needed.
 
-Three functions:
+Two functions:
 
 ```lisp
-(make-oracle a b c d e f box &optional fixnump)   ; → closure of no arguments
+(make-oracle a b c d e f box &optional fixnump)   ; → niladic compiled function
 ```
 
-Pure Lisp, the core. Returns a compiled closure with all seven parameters baked
-in. Calling it with no arguments scans the box and returns the solutions.
+Pure Lisp, the core. Returns a compiled, niladic function -- not a closure over
+captured lexical bindings, but coefficients and box baked in as literals -- with
+all eight parameters, including `fixnump`, spliced in at construction. Calling
+it with no arguments scans the box and returns the solutions.
 
 ```lisp
-($make_oracle a b c d e f box &optional fixnump)  ; Maxima-facing constructor
-($oracle_run orc)                                 ; calls the closure
+($dio_brute_force a b c d e f box &optional fixnump)   ; the only Maxima entry point
 ```
 
-`$make_oracle` returns the closure as a value Maxima holds opaquely.
-`$oracle_run` exists because Maxima has no syntax for funcalling a closure it is
-holding; it is `(funcall orc)`.
-
-From Maxima:
+which is `(funcall (make-oracle …))`. From Maxima:
 
 ```maxima
-orc : make_oracle(1, 10, -11, -12, -1, -1, 300)$
-oracle_run(orc);   /*  [[-49, 20], [143, -12], …]  */
+dio_brute_force(1, 10, -11, -12, -1, -1, 300);   /*  [[-11, -12], [143, -12]]  */
 ```
+
+**Why one entry point rather than a constructor plus a runner.** Maxima *can*
+hold the compiled function as an opaque value — measured, `type-of` on it
+reports `compiled-function` — so a two-step `make_oracle` / `oracle_run` API is
+possible. It is not worth it: no consumer calls the same oracle twice, since
+every call site has different coefficients, so there is no compiled function to
+reuse and the second step is pure ceremony at every call site. The Lisp-level
+`make-oracle` still returns a lambda, which is what keeps the construction and
+the scan separately testable, and is what makes a caching layer possible later
+without an API change if the per-call compile cost (§6) ever proves to matter.
+
+The name matches the old repo's `$dio_brute_force`, which is the same operation
+with the same argument order.
 
 **Box semantics:** both coordinates are bounded, `x, y ∈ [−box, box]`. This
 matches `%brute_points`, which bounds both so the two helpers describe the same
@@ -125,7 +141,31 @@ conservative bound
 (|a| + |b| + |c| + |d| + |e|) · box² + |f|
 ```
 
-and `error`s if it is not `< most-positive-fixnum`. The bound is loose — it
+and signals `merror` — deliberately, not Lisp's `error`, so that Maxima's
+`errcatch` sees it — if it is not `< most-positive-fixnum` (=
+`4611686018427387903` on 64-bit SBCL; measured, not assumed).
+
+**Two corrections to that bound**, both found while checking it against the
+generated loop, and both cases where it would have *accepted* a box that wraps:
+
+1. **The accumulator runs one step past the box.** The inner loop `incf`s `fxy`
+   after processing `y = box`, so it transiently holds `f(x, box+1)`. The bound
+   must use `box+1`, not `box`.
+2. **The difference term is not covered by the polynomial bound.** Take
+   `c·y²` with `a = b = d = e = f = 0` and `box = 1`: the polynomial bound is
+   `|c|`, while the increment `c·(2y+1)` reaches `3|c|`. A `c` just under
+   `most-positive-fixnum` passes the guard and then overflows on the first
+   `incf`.
+
+The bound is therefore the sum of both parts, each evaluated at `box+1`:
+
+```
+B = (|a|+|b|+|c|+|d|+|e|)·(box+1)² + |f|      ; any value the accumulator holds
+  + (2|c|+|b|)·(box+1) + |c| + |e|            ; any single increment
+```
+
+Summing rather than taking the max is deliberate: it also bounds the
+intermediate `fxy + delta`, not merely each operand. The result is loose — it
 ignores that the `d`, `e` terms are linear — which is the right direction: it
 can refuse a box that would in fact have been safe, but never accepts one that
 would wrap. It costs nothing at runtime, being evaluated once per oracle
@@ -173,11 +213,15 @@ count moves by exactly the number of new assertions.
   prescription: the oracle is what everything else is believed against, so it is
   verified against the incumbent before replacing it. Conversion is follow-up
   work, and until it happens no suite runtime improves.
-- **Per-call compile cost.** Unmeasured, and it is the one thing that could make
-  the conversion not worth doing: the suite's cost is spread over many small
+- **Converting the conversion follow-up's design to account for compile
+  cost.** The cost itself is now measured (`docs/TODO.md` item 25): 20
+  `dio_brute_force` calls at box 0 take 0.017 s total, about 0.85 ms per call,
+  essentially all compile — the box-300 scan itself is under 1.2 ms, so compile
+  time already dominates a single call. That materially changes how the
+  conversion follow-up looks (the suite's cost is spread over many small
   oracles rather than one large one, so thousands of equations means thousands
-  of `compile` calls. Measuring compile-once-per-equation against
-  interpret-per-point belongs with the conversion, not here.
+  of `compile` calls), but designing the conversion around it is follow-up
+  work, not here.
 - **Expressions above degree 2.** Six coefficients only, matching the library's
   own guard (item 23).
 - **The old repo's `pos` flag** (scan only non-negative coordinates). No caller

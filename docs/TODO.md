@@ -2785,11 +2785,45 @@ obstructs, rather than pinning the literal pair, so those assertions stay green
 across either fix. Fixing this item should add assertions that pin the first
 obstructing prime and `stringp` on the message.
 
-## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead
+## 25. Brute-force oracles run in the Maxima interpreter — compile the equation to Lisp instead — PARTIALLY RESOLVED
 
-**Status: open. Test-infrastructure performance. Does not touch the library —
-only the oracles the suite checks it against — so it cannot change an answer,
-only what we can afford to check.**
+**Status: partially resolved (2026-08-01).** The oracle itself is built and
+verified; converting the suite's existing oracles to call it is still open —
+see "What remains open" below. Test-infrastructure performance. Does not touch
+the library — only the oracles the suite checks it against — so it cannot
+change an answer, only what we can afford to check.
+
+**The oracle is built and verified (2026-08-01); no oracle is converted yet.**
+`dio_oracle.lisp` provides `dio_brute_force(a,b,c,d,e,f,box[,fixnump])`, a
+compiled closure with the coefficients spliced in as literals and a
+forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
+**0.002 s at box 300**, against 1.30 s for the `ratsimp(subst(…))` loop — about
+**650×**. Verified against both incumbent oracles as exact list equality,
+including the `c = 0` shapes `%brute_points` raises on. Suite: **801 passed, 0
+failed** (783 before).
+
+**What remains open is the conversion.** The measurement that decides whether
+it is worth doing — **per-call compile cost** — is now in hand: 20
+`dio_brute_force` calls at box 0 take 0.017 s total, about **0.85 ms per
+call**, essentially all compile, against a box-300 scan itself under 1.2 ms.
+So compile time already dominates a single call, and the suite's cost is
+spread over many small oracles rather than one large one — thousands of
+equations means thousands of `compile` calls at ~0.85 ms each. See the fuller
+note below, under the pre-implementation baseline table. Until the conversion
+itself happens, no suite runtime has improved.
+
+**Parked review finding, and an idea for it, from building the fixnum fast
+path.** The fixnum guard's bound is deliberately conservative, and one suite
+assertion pins it less tightly than its name suggests: `guard covers the
+difference term, not only the polynomial` uses a coefficient so large that the
+polynomial term alone already exceeds `most-positive-fixnum`, so it would pass
+even against a guard that dropped the difference term. The guard code itself
+is hand-verified sound — it never accepts a box that wraps. A discriminating
+constant, if the assertion is ever tightened, is `c = 6·10¹⁷` (polynomial term
+2.4·10¹⁸ accepts, `max` 3·10¹⁸ accepts, summed 5.4·10¹⁸ rejects). The stronger
+alternative, deferred as probably overkill: drop the closed-form bound
+entirely and compute the exact extremum — differentiate the polynomial, solve
+for its zeros in Maxima with bignums, and decide accept/reject exactly.
 
 **Where:** every brute-force oracle in `test_diophantine_solver.mac`. Two shapes:
 
@@ -2807,16 +2841,29 @@ simplifier overhead, and Lisp bignums are the same bignums Maxima already uses,
 so nothing is lost at large coefficients.
 
 **Baseline measured (2026-08-01), single equation `x²+10xy−11y²−12x−y−1`, the
-O(box²) shape:**
+O(box²) shape. This is the pre-implementation PROTOTYPE** — a bare Lisp
+`defun` loaded from a file, evaluating the polynomial fresh at every point,
+with no forward differencing — **kept for the record, not superseded outright:
+it measures a different thing from the built oracle above, and the gap
+between the two is itself the evidence that forward differencing was worth
+adding.**
 
-| box | points | Maxima `ratsimp(subst(…))` | Maxima inlined arithmetic | Lisp `defun` loaded from a file |
+| box | points | Maxima `ratsimp(subst(…))` | Maxima inlined arithmetic | Lisp `defun`, prototype, no forward differencing |
 |---|---|---|---|---|
 | 100 | 40,401 | 0.169 s | — | ~0 s |
 | 300 | 361,201 | **1.30 s** | ~1.0 s | **0.005 s** |
 | 1000 | 4,004,001 | (not run; ~14 s extrapolated) | — | **0.055 s** |
 
-So ~**260×** at box 300 on this one equation. Two things that table says beyond
-the headline:
+So ~**260×** at box 300 on this one equation, for the *prototype* — the built,
+forward-differenced oracle (above) measures **0.002 s / ~650×** on the same
+box and equation. The 0.005 s → 0.002 s drop is consistent with what forward
+differencing bought: one subtraction and an increment per point instead of
+re-evaluating the whole polynomial — though at box 300 that is three timer
+ticks against two on a clock whose granularity here is ~1 ms, so the drop
+alone is within the noise. Box 1000 is the pair to cite: the prototype's
+0.055 s against the built oracle's measured **0.008 s** is about **7×**, well
+outside that noise, and is the same comparison. Two things this table says
+beyond the headline, both still true of the built oracle:
 
 - **`ratsimp` is the minority cost.** Dropping it (hand-inlining the arithmetic
   into the loop, still in Maxima) only goes 1.30 s → ~1.0 s. The overhead being
@@ -2832,11 +2879,15 @@ the headline:
 
 **Numbers above are one equation and one machine. Re-measure across the actual
 sweeps before claiming a suite-wide speedup** — the suite's cost is spread over
-many small oracles, not one big one, and per-call `load`/compile overhead has
-not been measured at all. That overhead is the one thing that could make this
-not worth it: if the equation must be compiled per call, a sweep of thousands
-of equations pays thousands of compiles. Measure compile-once-per-equation
-against interpret-per-point before designing anything.
+many small oracles, not one big one. Per-call compile overhead **has now been
+measured** (2026-08-01): 20 `dio_brute_force` calls at box 0 take 0.017 s
+total, about **0.85 ms per call**, essentially all compile — the box-300 scan
+itself is under 1.2 ms, so compile time already dominates a single call. A
+sweep of thousands of equations pays thousands of compiles at ~0.85 ms each,
+which materially changes how the conversion follow-up looks: whether
+`compile`-per-equation still beats interpret-per-point at scale is no longer
+an open unknown but a design question with a number attached. See "What
+remains open" above.
 
 **There is a worked example in the old implementation — ask about it when
 starting this.** `$dio_brute_force` in
@@ -2848,6 +2899,16 @@ different purpose — it is the oracle its design doc wants for constructing an
 extra-period triggering case — so both items want this built. **The intended
 use of the old code is unsettled: ask before porting, copying or taking it as
 the design.**
+
+**Settled (2026-08-01), for the record:** the design
+(`docs/superpowers/specs/2026-08-01-lisp-brute-force-oracle-design.md` §2)
+took two things from the old code — literal splicing with zero-term elision,
+and forward differencing — and deliberately left two others out: unguarded
+`(declare (type fixnum …))` (silently wraps on real item-13-sized equations;
+now an opt-in path with a construction-time guard instead) and compiling into
+a clobberable global named function (this design returns a closure, so
+oracles can coexist). Item 1's use of the same old function for extra-period
+triggering is a separate, still-open question this item does not answer.
 
 One mechanical fact found while measuring, worth not rediscovering: **`:lisp`
 in a batch file reads a single LINE**, so a multi-line `defun` written after
@@ -2862,3 +2923,10 @@ to the suite as a helper alongside `%brute_points`, and convert the oracles to
 it. Keep the existing Maxima oracles until the Lisp one is cross-checked
 against them on a small box — the oracle is the thing everything else is
 believed against, so it is the last place to accept an unverified rewrite.
+
+**The first two clauses of that "Fix" are done (2026-08-01)** — the evaluator
+is built and exposed as `dio_brute_force`, and it is cross-checked against
+both existing oracles as exact list equality, per the status paragraphs at the
+top of this item. **Only the third clause, converting the existing oracles to
+call it, is still open**, gated on the per-call compile-cost measurement
+described above.
