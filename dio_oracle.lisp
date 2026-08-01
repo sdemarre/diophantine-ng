@@ -8,7 +8,7 @@
 ;;; The point is that the Maxima interpreter, not simplification, is what makes
 ;;; the existing oracles slow: on x^2+10xy-11y^2-12x-y-1 over a +-300 box,
 ;;; ratsimp(subst(...)) per point takes 1.30 s, hand-inlining the arithmetic
-;;; still in Maxima takes ~1.0 s, and this file takes 0.001 s.
+;;; still in Maxima takes ~1.0 s, and this file takes 0.002 s -- about 650x.
 
 (in-package :maxima)
 
@@ -78,13 +78,19 @@ The constant c + e is folded into a single literal."
 ;;; ---------------------------------------------------------------------------
 
 (defun make-oracle (a b c d e f box &optional fixnump)
-  "Return a COMPILED closure of no arguments that scans x,y in [-box, box] and
-returns every integer solution of a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 as a Maxima
-list of Maxima pairs, in ascending lexicographic order by (x, y).
+  "Return a COMPILED, niladic function -- coefficients and box are baked in as
+literals, not captured as a closure over lexical bindings -- that scans x,y in
+[-box, box] and returns every integer solution of
+a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0 as a Maxima list of Maxima pairs, in ascending
+lexicographic order by (x, y).
 
 Arithmetic is generic by default, so it promotes to bignum and is correct at any
 coefficient size.  FIXNUMP requests the declared-fixnum fast path, which is
 refused with an error when the box could overflow -- see %oracle-fixnum-safe-p."
+  (unless (every #'integerp (list a b c d e f box))
+    (merror "dio_brute_force: a, b, c, d, e, f and box must all be integers; got a=~a b=~a c=~a d=~a e=~a f=~a box=~a" a b c d e f box))
+  (when (< box 0)
+    (merror "dio_brute_force: box must not be negative, got ~a" box))
   (when (and fixnump (not (%oracle-fixnum-safe-p a b c d e f box)))
     (merror "dio_brute_force: fixnum path would overflow at box ~a; omit the fixnum flag" box))
   (compile nil
@@ -107,10 +113,10 @@ refused with an error when the box could overflow -- see %oracle-fixnum-safe-p."
          (cons '(mlist simp) (nreverse result))))))
 
 (defun $dio_brute_force (a b c d e f box &optional fixnump)
-  "Maxima entry point: dio_brute_force(a, b, c, d, e, f, box).
+  "Maxima entry point: dio_brute_force(a, b, c, d, e, f, box[, fixnump]).
 
 Deliberately a single call that builds and runs the oracle.  A constructor plus
-a runner would let a caller reuse a compiled closure, but no caller wants to --
-every call site has different coefficients -- so the second step would be
-ceremony at every one of them."
+a runner would let a caller reuse the compiled function, but no caller wants
+to -- every call site has different coefficients -- so the second step would
+be ceremony at every one of them."
   (funcall (make-oracle a b c d e f box fixnump)))

@@ -4050,6 +4050,30 @@ test_lisp_oracle_item25() := block(
         errcatch(dio_brute_force(0, 0, 4611686018427387000, 0, 0, 0, 1, true)),
         []),
 
+  /* Input validation.  make-oracle never checked a...f and box were integers.
+     Rationals and symbols happen to fail loudly with a Lisp type error, but a
+     FLOAT does not: it just accumulates rounding error across the forward-
+     differenced row and silently fabricates wrong solutions.  The exact form
+     of this equation has no solutions; with a float coefficient it used to
+     return four fabricated points instead.  errcatch(expr) returns [] when
+     expr raised and a one-element list otherwise. */
+  check("item 25: a float coefficient raises instead of fabricating solutions",
+        errcatch(dio_brute_force(10.0^17, 0, 10^17, 0, 0, -2*10^17+1, 2)),
+        []),
+
+  /* A float box is the same hole from a different argument: it would return
+     pairs of FLOATS, which no caller's = comparison expects. */
+  check("item 25: a float box raises",
+        errcatch(dio_brute_force(1, 0, -1, 0, 0, 0, 3.0)),
+        []),
+
+  /* A negative box used to silently scan zero points and return [] rather
+     than erroring -- indistinguishable from a correct "no solutions"
+     answer. */
+  check("item 25: a negative box raises",
+        errcatch(dio_brute_force(1, 0, -1, 0, 0, 0, -1)),
+        []),
+
   true
 )$
 
