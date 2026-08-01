@@ -669,7 +669,21 @@ test_legendre_homogenize() := block([r, X, Y, lhs_expr, rhs_expr],
   print("")
 )$
 
-test_form_square_scales() := block([],
+/* The pre-item-11 implementation, kept as a test-only oracle so the
+ * factorization-based version can be shown to agree with it EXACTLY rather
+ * than merely on hand-picked values.  The ordering is contract — callers
+ * index into this list — so agreement is asserted as list equality, not as
+ * set equality. */
+%tst_square_scales_trial(n) := block([an, g, out],
+  if n = 0 then return([1]),
+  an : abs(n),
+  out : [],
+  for g : 1 thru %integer_sqrt(an) do
+    if mod(an, g^2) = 0 then out : endcons(g, out),
+  out
+)$
+
+test_form_square_scales() := block([bad, n, t0, elapsed],
   print("--- %form_square_scales ---"),
 
   /* 287719 = 149·1931 is squarefree, which is why Alpertron's worked example
@@ -680,6 +694,59 @@ test_form_square_scales() := block([],
   check("square_scales(-8)",     %form_square_scales(-8),     [1, 2]),
   check("square_scales(-144)",   %form_square_scales(-144),   [1, 2, 3, 4, 6, 12]),
   check("square_scales(0)",      %form_square_scales(0),      [1]),
+
+  /* ---------- item 11: square divisors follow the factorization ----------
+   *
+   * The trial loop ran isqrt(|n|) bignum `mod`s to return a list of length 1
+   * or 2.  `n` is not an input coefficient but the Legendre-transformed
+   * constant, which scales like |f|·D², so two-digit input coefficients reach
+   * n ≈ 10^13 and the loop reaches millions of iterations. */
+
+  /* Exact agreement with the old algorithm, which is the correctness claim.
+     Small n covers the sign handling, 0, ±1 and every square-divisor shape;
+     the structured values cover high prime powers and large smooth n. */
+  bad : [],
+  for n : -400 thru 400 do
+    if %form_square_scales(n) # %tst_square_scales_trial(n) then
+      bad : endcons(n, bad),
+  check("item11: agrees with the trial loop for every n in -400..400", bad, []),
+
+  bad : [],
+  for n in [2^40, 3^21, 2^10*3^6*5^4, 735134400, 10^9 + 7, 6469693230,
+            2869876920, -3306962065, -1207655316, 1024, -1024, 999999999989,
+            -367869727353] do
+    if %form_square_scales(n) # %tst_square_scales_trial(n) then
+      bad : endcons(n, bad),
+  check("item11: agrees with the trial loop on structured and large n", bad, []),
+
+  /* The reproducer.  n = -68552019679610 is the transformed constant of
+     -359y²+135xy-197y+298x²+152x+328, the case the item recorded as "did not
+     return".  Measured on the trial loop: 8,279,614 iterations, 20-26 s.  A
+     budget an order of magnitude under that fails loudly if the O(√n) scan
+     ever comes back. */
+  t0 : elapsed_real_time(),
+  check("item11: the 14-digit reproducer still answers [1]",
+        %form_square_scales(-68552019679610), [1]),
+  elapsed : elapsed_real_time() - t0,
+  check_bool(sconcat("item11: ...and inside 1 s (trial loop: 26 s), took ",
+                     elapsed),
+             is(elapsed < 1)),
+
+  /* The item flagged the opposite risk — that factoring becomes the new
+     bottleneck on a pathological n.  Measured, it does not: these are hard
+     semiprimes with no small factor, where trial division has nothing to find
+     and must run the full √n.  The first is a RUNNABLE reproducer (10^6
+     iterations, 2.4 s on the trial loop); the second is a guard only, since
+     10^12 iterations at the trial loop's measured rate is ~10^6 s and it was
+     never run against the old code. */
+  t0 : elapsed_real_time(),
+  check("item11: a 13-digit hard semiprime has no square divisor",
+        %form_square_scales(1000003*1000033), [1]),
+  check("item11: a 25-digit hard semiprime likewise",
+        %form_square_scales(1000000000039*1000000000061), [1]),
+  elapsed : elapsed_real_time() - t0,
+  check_bool(sconcat("item11: both semiprimes inside 1 s, took ", elapsed),
+             is(elapsed < 1)),
 
   print("")
 )$
@@ -3656,6 +3723,62 @@ test_perfect_square_linear_item2() := block([r, s, pts, fam, tags, ok, t],
   elseif br[1] = fixed_v2 then [t, br[2]]
   else false)$
 
+/* ========== item 11: large transformed constant, end to end ==========
+ *
+ * The suite had no hyperbolic case whose Legendre-transformed constant `n`
+ * exceeded 10^9, which is why the O(√n) scan in %form_square_scales was never
+ * noticed.  These two are the extremes of the item's measured table.  Their
+ * INPUT coefficients are two- and three-digit; it is the transform (n ~ |f|·D²)
+ * that makes n large, so nothing about how they read suggests a long solve.
+ *
+ * Budgets, not exact answers, are the point here — but the budget is paired
+ * with a soundness check, because a wall-clock assertion alone would pass just
+ * as well on a solver that had learned to return garbage quickly.
+ *
+ * Why no exact-set oracle: these seeds run to tens of digits, so a brute-force
+ * box cannot reach them (measured: a ±60 box finds nothing for either).  What
+ * is asserted is that every emitted seed satisfies its equation, plus the
+ * recorded no-solution verdicts from the item's own table. */
+test_legendre_large_n_item11() := block([e4, e6, t0, elapsed, r, bad, cl, sd],
+  print("--- item 11: large transformed constant, end to end ---"),
+
+  e4 : -113*y^2 + 15*x*y - 75*y + 141*x^2 + 22*x + 78,
+  e6 : -359*y^2 + 135*x*y - 197*y + 298*x^2 + 152*x + 328,
+
+  t0 : elapsed_real_time(),
+
+  /* n = -68552019679610, isqrt 8,279,614.  The item recorded this one as
+     "did not return"; %form_square_scales alone measured 26 s on the trial
+     loop.  It is the case that motivated the item. */
+  check("item11: the 'did not return' equation has no solutions",
+        solve_diophantine(e6), []),
+
+  /* n = -367869727353, isqrt 606,522 — 61 s inside the helper, per the item.
+     Infinite, four classes; assert every seed is genuinely on the curve. */
+  r : solve_diophantine(e4, true),
+  check("item11: the 61 s equation is infinite", assoc('infinite_p, r), true),
+  bad : [],
+  for cl in assoc('classes, assoc('solution_data, r)) do (
+    sd : assoc('seed, cl),
+    if subst([x = sd[1], y = sd[2]], e4) # 0 then bad : endcons(sd, bad)),
+  check("item11: ...and every emitted seed satisfies it", bad, []),
+
+  /* The two rows the item measured at 2.7 s apiece, both no-solution. */
+  check("item11: 14y²+90xy-82y+3x²-25x-26 has no solutions",
+        solve_diophantine(14*y^2 + 90*x*y - 82*y + 3*x^2 - 25*x - 26), []),
+  check("item11: -55y²-29xy-60y+24x²-54x+85 has no solutions",
+        solve_diophantine(-55*y^2 - 29*x*y - 60*y + 24*x^2 - 54*x + 85), []),
+
+  elapsed : elapsed_real_time() - t0,
+  /* Measured after the fix: 0.018 + 0.178 + 0.028 + 0.019 s.  Two seconds is
+     generous against machine variance and still two orders of magnitude below
+     the pre-fix cost of the e6 row alone. */
+  check_bool(sconcat("item11: all four solve inside 2 s, took ", elapsed),
+             is(elapsed < 2)),
+
+  print("")
+)$
+
 /* ========== item 3: single-variable equations ==========
  *
  * One variable, integer polynomial of degree <= 2.  See
@@ -3963,6 +4086,7 @@ run_all_tests() := block([],
   test_symbol_hygiene_item16(),
   test_param_alloc_item17(),
   test_perfect_square_linear_item2(),
+  test_legendre_large_n_item11(),
   test_single_variable_item3(),
   print(""),
   print("========================================"),
