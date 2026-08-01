@@ -2802,11 +2802,15 @@ forward-differenced inner loop. Measured on `x²+10xy−11y²−12x−y−1`:
 including the `c = 0` shapes `%brute_points` raises on. Suite: **801 passed, 0
 failed** (783 before).
 
-**What remains open is the conversion**, and with it the only measurement that
-decides whether it is worth doing: **per-call compile cost**. The suite's cost
-is spread over many small oracles rather than one large one, so thousands of
-equations means thousands of `compile` calls, and that has still not been
-measured. Until it is, no suite runtime has improved.
+**What remains open is the conversion.** The measurement that decides whether
+it is worth doing — **per-call compile cost** — is now in hand: 20
+`dio_brute_force` calls at box 0 take 0.017 s total, about **0.85 ms per
+call**, essentially all compile, against a box-300 scan itself under 1.2 ms.
+So compile time already dominates a single call, and the suite's cost is
+spread over many small oracles rather than one large one — thousands of
+equations means thousands of `compile` calls at ~0.85 ms each. See the fuller
+note below, under the pre-implementation baseline table. Until the conversion
+itself happens, no suite runtime has improved.
 
 **Parked review finding, and an idea for it, from building the fixnum fast
 path.** The fixnum guard's bound is deliberately conservative, and one suite
@@ -2852,10 +2856,14 @@ adding.**
 
 So ~**260×** at box 300 on this one equation, for the *prototype* — the built,
 forward-differenced oracle (above) measures **0.002 s / ~650×** on the same
-box and equation. The 0.005 s → 0.002 s drop is exactly what forward
+box and equation. The 0.005 s → 0.002 s drop is consistent with what forward
 differencing bought: one subtraction and an increment per point instead of
-re-evaluating the whole polynomial. Two things this table says beyond the
-headline, both still true of the built oracle:
+re-evaluating the whole polynomial — though at box 300 that is three timer
+ticks against two on a clock whose granularity here is ~1 ms, so the drop
+alone is within the noise. Box 1000 is the pair to cite: the prototype's
+0.055 s against the built oracle's measured **0.008 s** is about **7×**, well
+outside that noise, and is the same comparison. Two things this table says
+beyond the headline, both still true of the built oracle:
 
 - **`ratsimp` is the minority cost.** Dropping it (hand-inlining the arithmetic
   into the loop, still in Maxima) only goes 1.30 s → ~1.0 s. The overhead being
@@ -2871,11 +2879,15 @@ headline, both still true of the built oracle:
 
 **Numbers above are one equation and one machine. Re-measure across the actual
 sweeps before claiming a suite-wide speedup** — the suite's cost is spread over
-many small oracles, not one big one, and per-call `load`/compile overhead has
-not been measured at all. That overhead is the one thing that could make this
-not worth it: if the equation must be compiled per call, a sweep of thousands
-of equations pays thousands of compiles. Measure compile-once-per-equation
-against interpret-per-point before designing anything.
+many small oracles, not one big one. Per-call compile overhead **has now been
+measured** (2026-08-01): 20 `dio_brute_force` calls at box 0 take 0.017 s
+total, about **0.85 ms per call**, essentially all compile — the box-300 scan
+itself is under 1.2 ms, so compile time already dominates a single call. A
+sweep of thousands of equations pays thousands of compiles at ~0.85 ms each,
+which materially changes how the conversion follow-up looks: whether
+`compile`-per-equation still beats interpret-per-point at scale is no longer
+an open unknown but a design question with a number attached. See "What
+remains open" above.
 
 **There is a worked example in the old implementation — ask about it when
 starting this.** `$dio_brute_force` in
