@@ -157,7 +157,93 @@ Worth reusing from the old repo regardless: `$dio_brute_force`
 (`dio_lisp_helpers.lisp:103`) is a compiled exhaustive (x,y) search over a box,
 which is the oracle the design doc asks for when constructing a triggering case.
 
-## 2. Perfect-square-discriminant hyperbolic: linear terms and `a=0` unsupported
+## 2. Perfect-square-discriminant hyperbolic: linear terms and `a=0` unsupported — RESOLVED
+
+**Resolved (2026-08-01).** Both guards are gone; both shapes solve. The two
+cases are unified rather than written separately, which is the main departure
+from [`perfect-square-linear-design.md`](perfect-square-linear-design.md):
+`%factored_split(coeffs)` returns two integer linear forms and a constant with
+`L1·L2 = C`, and `%hyperbolic_factored` then has exactly the two shapes it
+always had — divisor enumeration when `C # 0`, union of lines when `C = 0`.
+
+**The design doc's §2 (`a = 0`) is implemented as the same shape, not a
+separate one.** The doc specified a polynomial division emitting a parametric
+family `[x = −Q(t), y = t]` for its `ρ = 0` case. Clearing denominators gives
+`b²·eqn = (b·y+d)(b²x+bcy+be−cd) + ρ`, so `ρ = 0` is "left factor = 0 OR right
+factor = 0" — a union of two lines, exactly item 20's shape, routed through
+`_solve_linear` like every other line in the library. Writing the doc's version
+would have invented a second parametric output shape for the same geometry,
+which is the thing the doc itself warns against three paragraphs earlier.
+
+**Both identities were verified symbolically before any code was written**,
+and one is stronger than the doc claims: `M1·M2 − C = 4a·k²·eqn` identically
+under `k² = b²−4ac`, so for `a # 0` the relation is an **equivalence** for
+integer points, not merely implied by the equation — a divisor pair cannot
+produce a spurious point. For `a = 0`, `T·S + ρ = b²·eqn` identically. The
+`a = 0` split is genuinely necessary: the `a # 0` construction divides by `2a`.
+
+**Content reduction, and it is load-bearing for performance.** Each form is
+divided by the gcd of its coefficients and `C` by the product of the two. Both
+are sound because `g1 | L1(p)` and `g2 | L2(p)` at every integer point, so any
+solution has `g1·g2 | C` — which also gives a free early exit: a non-integer
+reduced `C` means **no integer solutions**, and callers test `integerp`.
+Without it the general formula enumerates divisors of a constant `k²` times
+larger than the old homogeneous code's, and `_all_divisors` is the O(√n) trial
+loop of items 5 and 11 — so it would have been a `k`-fold **slowdown on cases
+that already worked**. With it, `x²−y²=24` reduces to `(x−y)(x+y)=24`,
+enumerating 24 where the old path enumerated 96.
+
+**The dispatcher's shape test moved from `f = 0` to `C = 0`,** and that is a
+correctness change, not a refactor: `f = 0` was only the homogeneous
+specialization. `3x²+xy−x` factors as `x·(3x+y−1)` — it has `f = 0` *and*
+linear terms — while an equation can equally have `f # 0` and still be a union
+of lines. `%solve_hyperbolic` and `%hyperbolic_factored` both call
+`%factored_split`, so the two tests cannot drift apart.
+
+**One case the design doc did not anticipate: a line with no integer point.**
+Item 20's homogeneous lines pass through the origin, so their constant term is
+`0`, every gcd divides it, and the old code discarded `_solve_linear`'s
+`[true, …]` flag as provably redundant. Affine lines are different — `2x+2y+1 = 0`
+has no integer point — so a branch can drop out and the list can come back
+short or **empty**. An empty list is filed under `'solutions` rather than
+`'solution_form`, because `%answer_infinite_p` reads that key's presence as
+"infinitely many", and pairing it with `soluble = false` would rebuild exactly
+the self-contradictory struct item 10 found.
+
+**`%answer_infinite_p` needed no new row**, contrary to what its own comment
+anticipated: `C # 0` emits `'solutions` (finite, correct) and `C = 0` emits
+`'solution_form` (infinite, correct), both already covered. No fourth shape was
+introduced.
+
+**A bug worth recording, because it is item 18's class in a new place.**
+`lreduce(gcd, L)` silently computes the wrong thing: Maxima has an **option
+variable** also named `gcd` (naming the algorithm, default `spmod`), so the
+bare symbol evaluates to `spmod` and the fold uses that instead of the gcd
+function. Nothing errors at the fold; the failure surfaced far away as an
+unevaluable predicate inside `_all_divisors`. It must be written `lreduce('gcd,
+L)`. Item 18 is about bare *data* symbols; this is the same hazard for a name
+that is a function and a bound variable simultaneously, and item 5's file-wide
+audit should look for others.
+
+**Measured.** Over **14,250** perfect-square-Δ equations (`|a|,|b|,|c| ≤ 3`,
+`|d|,|e|,|f| ≤ 2`, excluding the xy-only layout, brute-force box 14):
+**0 errors raised, 0 emitted points or sampled family points off the curve, 0
+brute-force points lost.** Every reproducer in the table below now solves.
+
+**Tests:** `test_perfect_square_linear_item2`, covering §1 finite, §1 `C = 0`,
+§2 finite, §2 `ρ = 0`, the homogeneous regression, and a trimmed in-suite
+version of the sweep above. Note the oracle comparison is **directional** —
+"solver = brute force" is the wrong assertion and fails on correct output,
+because a box search cannot enumerate solutions outside its box. Measured:
+`x²+10xy−11y²−12x−y−1` has the solution `(143,−12)` and `−2y²−xy−4y+2x−2` has
+`(−49,20)`, both real and both outside a ±40 box. What the oracle asserts is
+soundness plus in-box completeness; out-of-box solutions are covered by exact-set
+pins. Suite: **702 passed, 0 failed** (675 before).
+
+Item 20's two guard assertions, which pinned that these shapes *still raised*,
+now pin that they solve.
+
+The rest of this entry is the original report.
 
 **Where:** `diophantine_solver.mac:1007` (`%hyperbolic_factored`), guards at
 lines 1012 and 1016.

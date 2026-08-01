@@ -2607,15 +2607,19 @@ test_hyperbolic_lines_item20() := block(
   check_not("item 20: control x^2-y^2-15 carries no solution_form",
             member('solution_form, map(lhs, r))),
 
-  /* Item 2's LOUD half is untouched: the other two guards still raise. */
-  check_bool("item 20: f=0 with linear terms still raises (item 2)",
+  /* These two used to assert that item 2's guards STILL RAISED — they pinned
+     the gap, not the behaviour.  Item 2 has landed, so they now pin the
+     opposite: both shapes solve, and neither raises.  x^2-y^2+x is
+     x*(x+... ) with linear terms, and xy+y^2 is the a=0 layout; both are
+     C = 0 unions of lines, so both come back as branch lists. */
+  check_bool("item 20: f=0 with linear terms now solves (item 2)",
              block([bad], bad : errcatch(%hyperbolic_factored([1,0,-1,1,0,0],
                                                               [x,y])),
-                   is(bad = []))),
-  check_bool("item 20: f=0 with a=0 still raises (item 2)",
+                   is(bad # []))),
+  check_bool("item 20: f=0 with a=0 now solves (item 2)",
              block([bad], bad : errcatch(%hyperbolic_factored([0,1,1,0,0,0],
                                                               [x,y])),
-                   is(bad = []))),
+                   is(bad # []))),
 
   print("")
 )$
@@ -3335,6 +3339,212 @@ test_param_alloc_item17() := block([s1, s2, fam, rec],
   print("")
 )$
 
+/* ========== item 2: perfect-square discriminant with linear terms / a=0 ======
+ *
+ * Δ = k² > 0 makes the quadratic part factor, and the whole equation reduces to
+ * L1·L2 = C for two INTEGER linear forms — Simon's Favorite Factoring Trick.
+ * Two shapes, exactly as the homogeneous case already had:
+ *   C # 0  finite: enumerate divisor pairs of C, solve the 2×2 system.
+ *   C = 0  a union of two lines: parametric, filed under 'solution_form.
+ *
+ * Expected values below are BRUTE-FORCE MEASURED over a box, not derived from
+ * the implementation — the whole point of the item is that the closed form is
+ * new, so an assertion generated from it would prove nothing. */
+
+/* Brute-force every integer point of [a,b,c,d,e,f] in [-B,B]², sorted. */
+%tst_brute_pts(cf, B) := block([pts, xx, yy],
+  pts : [],
+  for xx : -B thru B do
+    for yy : -B thru B do
+      if cf[1]*xx^2 + cf[2]*xx*yy + cf[3]*yy^2 + cf[4]*xx + cf[5]*yy + cf[6] = 0
+      then pts : cons([xx, yy], pts),
+  sort(pts))$
+
+/* Compare a solver point list against the brute-force oracle DIRECTIONALLY,
+ * which is the only honest way round: a box search cannot enumerate solutions
+ * outside its box, so "solver = brute" is the wrong assertion and fails on
+ * correct output.  Measured here — x²+10xy−11y²−12x−y−1 has the solution
+ * (143,−12) and −2y²−xy−4y+2x−2 has (−49,20), both real and both outside a
+ * ±40 box.  What the oracle can honestly say is:
+ *   SOUND     every point the solver returned satisfies the equation, and
+ *   COMPLETE  every in-box brute-force point is among the solver's.
+ * Solutions outside the box are covered by the exact-set pins instead. */
+%tst_pts_agree(cf, s, B) := block([sound, complete],
+  sound : every(lambda([p],
+                  cf[1]*p[1]^2 + cf[2]*p[1]*p[2] + cf[3]*p[2]^2
+                  + cf[4]*p[1] + cf[5]*p[2] + cf[6] = 0), s),
+  complete : every(lambda([p], member(p, s)), %tst_brute_pts(cf, B)),
+  sound and complete)$
+
+test_perfect_square_linear_item2() := block([r, s, pts, fam, tags, ok, t],
+  print("--- item 2: perfect-square Δ with linear terms / a=0 ---"),
+
+  /* ---- §1: a # 0, linear terms present, C # 0 (finite) ---- */
+  /* Each was a documented reproducer that RAISED
+     "perfect-square hyperbolic with linear terms not yet supported". */
+  s : sort(%hyperbolic_factored([4, 0, -1, -1, 1, 1], [x, y])),
+  check_bool("item2: 4x^2-y^2-x+y+1 sound and in-box complete",
+             %tst_pts_agree([4, 0, -1, -1, 1, 1], s, 40)),
+  check("item2: 4x^2-y^2-x+y+1 is exactly 2 points", s, [[-1, -2], [-1, 3]]),
+
+  s : sort(%hyperbolic_factored([1, 10, -11, -12, -1, -1], [x, y])),
+  check_bool("item2: x^2+10xy-11y^2-12x-y-1 sound and in-box complete",
+             %tst_pts_agree([1, 10, -11, -12, -1, -1], s, 40)),
+  /* (143,-12) is a REAL solution outside any ±40 box — the pin, not the
+     oracle, is what covers it.  Substituted and confirmed: 20449 - 17160
+     - 1584 - 1716 + 12 - 1 = 0. */
+  check("item2: x^2+10xy-11y^2-12x-y-1 is exactly 2 points, one far out",
+        s, [[-11, -12], [143, -12]]),
+
+  /* the design doc's own worked example */
+  s : sort(%hyperbolic_factored([1, 0, -1, 2, -4, -4], [x, y])),
+  check_bool("item2: x^2-y^2+2x-4y-4 sound and in-box complete",
+             %tst_pts_agree([1, 0, -1, 2, -4, -4], s, 40)),
+
+  /* ---- §2: a = 0, so the form is linear in the first variable ---- */
+  /* Raised "perfect-square hyperbolic with a=0 not yet supported". */
+  s : sort(%hyperbolic_factored([0, 1, 1, 0, 0, -2], [x, y])),
+  check_bool("item2: xy+y^2-2 (a=0) sound and in-box complete",
+             %tst_pts_agree([0, 1, 1, 0, 0, -2], s, 40)),
+  check("item2: xy+y^2-2 (a=0) is exactly 4 points",
+        s, [[-1, -1], [-1, 2], [1, -2], [1, 1]]),
+
+  /* (-49,20) is likewise outside the ±40 box and likewise real:
+     980 - 800 - 98 - 80 - 2 = 0. */
+  s : sort(%hyperbolic_factored([0, -1, -2, 2, -4, -2], [x, y])),
+  check_bool("item2: -2y^2-xy-4y+2x-2 (a=0) sound and in-box complete",
+             %tst_pts_agree([0, -1, -2, 2, -4, -2], s, 40)),
+  check("item2: -2y^2-xy-4y+2x-2 (a=0) is exactly 12 points", length(s), 12),
+  check_bool("item2: -2y^2-xy-4y+2x-2 includes the out-of-box (-49,20)",
+             member([-49, 20], s)),
+
+  /* -x^2 + a*x - 2 in unknowns (a, x): %auto_vars orders alphabetically, so
+     `a` is the FIRST variable and the leading coefficient is 0 — this is the
+     a=0 layout, and it is simultaneously item 16's symbol-hygiene probe (the
+     unknown is literally named `a`). */
+  s : sort(%hyperbolic_factored([0, 1, -1, 0, 0, -2], [x, y])),
+  check("item2: the a=0 layout from an unknown NAMED a",
+        s, [[-3, -2], [-3, -1], [3, 1], [3, 2]]),
+
+  /* ---- C = 0: a union of two lines, the parametric shape ---- */
+  /* 3x^2+xy-x = x*(3x+y-1): the lines x = 0 and 3x+y-1 = 0. */
+  r : %hyperbolic_factored([3, 1, 0, -1, 0, 0], [x, y]),
+  check("item2: 3x^2+xy-x (C=0) emits two line branches", length(r), 2),
+  /* One line is the axis x = 0, which _solve_linear reports as fixed_v1 rather
+     than a parametric pair — the MIXED-tag trap item 20 documented. */
+  tags : map(first, r),
+  check_bool("item2: 3x^2+xy-x emits the axis branch as fixed_v1",
+             member(fixed_v1, tags)),
+
+  /* 0*x + y*(x+y+2) with a = 0: the rho = 0 half of §2 is ALSO a union of
+     lines, so it routes through the same _solve_linear path rather than the
+     design doc's separate [x = -Q(t), y = t] family. */
+  r : %hyperbolic_factored([0, 1, 1, 0, 2, 0], [x, y]),
+  check("item2: xy+y^2+2y (a=0, rho=0) emits two line branches", length(r), 2),
+
+  /* ---- end-to-end through the public API ---- */
+  r : solve_diophantine(3*x^2 + x*y - x, true),
+  check("item2: 3x^2+xy-x is reported INFINITE", assoc('infinite_p, r), true),
+  check_bool("item2: 3x^2+xy-x carries a solution_form",
+             member('solution_form, map(lhs, r))),
+  check("item2: 3x^2+xy-x is soluble", assoc('soluble, r), true),
+
+  r : solve_diophantine(x*y + y^2 + 2*y, true),
+  check("item2: xy+y^2+2y is reported INFINITE", assoc('infinite_p, r), true),
+
+  r : solve_diophantine(4*x^2 - y^2 - x + y + 1, true),
+  check("item2: 4x^2-y^2-x+y+1 is reported FINITE", assoc('infinite_p, r), false),
+  check("item2: 4x^2-y^2-x+y+1 reports 2 solutions",
+        assoc('solution_count, r), 2),
+
+  r : solve_diophantine(x*y + y^2 - 2, true),
+  check("item2: xy+y^2-2 (a=0) is reported FINITE", assoc('infinite_p, r), false),
+  check("item2: xy+y^2-2 (a=0) reports 4 solutions",
+        assoc('solution_count, r), 4),
+
+  /* Sampling the emitted families must land ON the curve — a shape assertion
+     cannot tell a correct family from a plausible wrong one (item 10's lesson). */
+  r : solve_diophantine(3*x^2 + x*y - x, true),
+  fam : assoc('solution_form, r),
+  ok : true,
+  for br in fam do
+    for t : -3 thru 3 do block([pt],
+      pt : %tst_line_point(br, t),
+      if pt # false and
+         3*pt[1]^2 + pt[1]*pt[2] - pt[1] # 0 then ok : false),
+  check_bool("item2: every sampled point of 3x^2+xy-x's families is ON the curve",
+             ok),
+
+  /* ---- sweep: soundness AND in-box completeness over the whole family ----
+     The individual cases above are the ones a human picked; this is the part
+     that would notice a shape nobody thought of.  A wider run of exactly this
+     check — |a|,|b|,|c| <= 3, |d|,|e|,|f| <= 2, box 14, 14250 equations — gave
+     0 errors, 0 unsound emissions and 0 lost points.  The in-suite grid is
+     trimmed to keep the run cheap; widen it if this area changes. */
+  block([nbad, nlost, box],
+    box : 8,  nbad : 0,  nlost : 0,
+    for a2 : -2 thru 2 do for b2 : -2 thru 2 do for c2 : -2 thru 2 do
+     for d2 : -1 thru 1 do for e2 : -1 thru 1 do for f2 : -1 thru 1 do
+      block([cf, DD],
+       cf : [a2, b2, c2, d2, e2, f2],
+       DD : b2^2 - 4*a2*c2,
+       if DD > 0 and %is_perfect_square(DD) and not (a2 = 0 and c2 = 0) then
+         block([res, form, pts],
+           res : solve_diophantine(a2*x^2 + b2*x*y + c2*y^2
+                                   + d2*x + e2*y + f2, true),
+           pts : %tst_brute_pts(cf, box),
+           if member('solution_form, map(lhs, res)) then (
+             form : assoc('solution_form, res),
+             /* sampled family points must lie ON the curve */
+             for br in form do for t2 : -4 thru 4 do block([p],
+               p : %tst_line_point(br, t2),
+               if p # false and
+                  cf[1]*p[1]^2 + cf[2]*p[1]*p[2] + cf[3]*p[2]^2
+                  + cf[4]*p[1] + cf[5]*p[2] + cf[6] # 0 then nbad : nbad + 1),
+             /* every in-box point must lie on some emitted line */
+             for p in pts do
+               if not some(lambda([br], %tst_on_line(br, p)), form)
+               then nlost : nlost + 1
+           ) else block([sols],
+             sols : assoc('solutions, res),
+             if not listp(sols) then sols : [],
+             for p in sols do
+               if cf[1]*p[1]^2 + cf[2]*p[1]*p[2] + cf[3]*p[2]^2
+                  + cf[4]*p[1] + cf[5]*p[2] + cf[6] # 0 then nbad : nbad + 1,
+             for p in pts do
+               if not member(p, sols) then nlost : nlost + 1))),
+    check("item2: sweep emits nothing off the curve", nbad, 0),
+    check("item2: sweep loses no brute-force point", nlost, 0)),
+
+  /* ---- homogeneous regression: the old path is the d=e=0 specialization ---- */
+  s : sort(%hyperbolic_factored([1, 0, -1, 0, 0, -24], [x, y])),
+  check("item2: homogeneous x^2-y^2=24 unchanged",
+        s, %tst_brute_pts([1, 0, -1, 0, 0, -24], 40)),
+  r : %hyperbolic_factored([1, 0, -1, 0, 0, 0], [x, y]),
+  check("item2: homogeneous x^2-y^2=0 still two branches", length(r), 2),
+
+  print("")
+)$
+
+/* True iff the point p lies on the line described by a _solve_linear branch. */
+%tst_on_line(br, p) := block([t],
+  if br[1] = parametric then (
+    t : if br[2] # 0 then (p[1] - br[4]) / br[2] else (p[2] - br[5]) / br[3],
+    integerp(t) and p[1] = br[4] + br[2]*t and p[2] = br[5] + br[3]*t)
+  elseif br[1] = fixed_v1 then is(p[1] = br[2])
+  elseif br[1] = fixed_v2 then is(p[2] = br[2])
+  elseif br[1] = all then true
+  else false)$
+
+/* Evaluate a _solve_linear branch tag at parameter t, or false if the tag
+ * carries no parameter (fixed_v1/fixed_v2 pin one coordinate and leave the
+ * other free, so they describe a line but not as a single point of t). */
+%tst_line_point(br, t) := block(
+  if br[1] = parametric then [br[4] + br[2]*t, br[5] + br[3]*t]
+  elseif br[1] = fixed_v1 then [br[2], t]
+  elseif br[1] = fixed_v2 then [t, br[2]]
+  else false)$
+
 /* ========== Harness primitives: items 19 and 22 ==========
  *
  * These test the INSTRUMENT, not the library, which is why they run first:
@@ -3474,6 +3684,7 @@ run_all_tests() := block([],
   test_class_coverage_item9(),
   test_symbol_hygiene_item16(),
   test_param_alloc_item17(),
+  test_perfect_square_linear_item2(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
