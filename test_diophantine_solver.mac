@@ -2168,8 +2168,8 @@ test_legendre_non_primitive() := block(
                  Pmi[2][1]*q[1] + Pmi[2][2]*q[2] + shi[2]],
             if %tst_form_value(cc, q) # 0 then (
               ok4 : false,  print("    BACKWARD IMAGE VIOLATES F=0: ", cc, " ", q))))),
-      miss : sublist(%fast_points(cc, 120),
-                     lambda([p], not member(p, %points_in_box(r, 120)))),
+      miss : sublist(%fast_points(cc, 3000),
+                     lambda([p], not member(p, %points_in_box(r, 3000)))),
       if miss # [] then (
         ok4 : false,
         print("    BRUTE-FORCE POINT LOST for ", cc, " -> ", miss))),
@@ -2351,9 +2351,9 @@ test_hyperbolic_differential() := block(
 
   /* brute-force ground truth, independent of both paths */
   res : %solve_hyperbolic_legendre([-3, 1, 1, 2, -1, 1], [x, y]),
-  bf  : %fast_points([-3, 1, 1, 2, -1, 1], 300),
+  bf  : %fast_points([-3, 1, 1, 2, -1, 1], 3000),
   check_bool("ground truth: anchor new path covers brute force",
-             sublist(bf, lambda([p], not member(p, %points_in_box(res, 300)))) = []),
+             sublist(bf, lambda([p], not member(p, %points_in_box(res, 3000)))) = []),
 
   /* %brute_points now bounds BOTH x and y to the box, matching
    * %points_in_box's region exactly, so 300 is safe here for the same reason
@@ -2362,9 +2362,9 @@ test_hyperbolic_differential() := block(
    * missing at any of those sizes — the x=34 row's second y-root, 433, is
    * correctly excluded by both helpers alike at box=300, not just one). */
   res : %solve_hyperbolic_legendre([5, -13, 1, -4, -4, -15], [x, y]),
-  bf  : %fast_points([5, -13, 1, -4, -4, -15], 300),
+  bf  : %fast_points([5, -13, 1, -4, -4, -15], 3000),
   check_bool("ground truth: 149-case new path covers brute force",
-             sublist(bf, lambda([p], not member(p, %points_in_box(res, 300)))) = []),
+             sublist(bf, lambda([p], not member(p, %points_in_box(res, 3000)))) = []),
 
   /* performance: the 149-case did not finish in 6.5 minutes on the old path.
      2 s leaves ~100x headroom over the measured cost while still catching a
@@ -2819,7 +2819,7 @@ test_infinite_p_contract() := block([r],
 test_hyperbolic_sweep() := block(
   [box, tris, t0, neq, bad_err, bad_miss, bad_bogus, npts, aa, bb, cc0, tr],
   print("--- Hyperbolic differential sweep ---"),
-  box  : 60,
+  box  : 3000,
   tris : [ [0, 0, -1], [0, 0, 2], [0, 0, -4],
            [1, 1, 0],  [1, -2, -3], [-2, 1, 1] ],
   t0 : elapsed_real_time(),
