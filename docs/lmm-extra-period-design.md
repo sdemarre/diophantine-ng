@@ -1,10 +1,13 @@
 # Design: LMM extra-period branch (`%pell_classes`)
 
-Status: design only — not yet implemented. Tracked in [`TODO.md`](TODO.md) item 2.
+Status: emission still unimplemented; the branch is **guarded** as of
+2026-08-01 (see "Guard" below). Tracked in [`TODO.md`](TODO.md) **item 1** —
+this line used to say item 2, which was wrong; item 2 is the perfect-square
+hyperbolic gap.
 
 ## Motivation
 
-`%pell_classes(D, N)` (`diophantine_solver.mac:827`) implements the
+`%pell_classes(D, N)` (`diophantine_solver.mac:2029`) implements the
 Lagrange–Matthews–Mollin procedure of
 [`pell-algorithms-jetir2202033.md`](pell-algorithms-jetir2202033.md) §7 to emit
 one primitive representative per solution class of `x² − D·y² = N`. Step 4 of
@@ -12,21 +15,37 @@ that procedure has three sub-cases; the code implements the first two and leaves
 the third as a stub:
 
 ```
-diophantine_solver.mac:874-884
-  else (                              /* convergent has norm −m */
+diophantine_solver.mac:2076-2085
+  else (                              /* convergent has norm ≠ m */
     neg : %pell_neg_unit(D),
     if neg # false then ( ... compose with the negative unit ... )
-    /* TODO extra-period branch */    <-- unimplemented
+    else <extra-period arm>           <-- guarded, emission unimplemented
   )
 ```
 
-**When it bites:** a residue class `z` whose first-period PQa convergent at
-`|Q_i| = 1` gives `r² − D·s² = −m` (norm `−m`, not `+m`), **and** `D` has no
-negative Pell unit (`x² − D·y² = −1` is unsolvable, i.e. the period of `√D` is
-even). Today that class representative is **silently dropped**, so the emitted
-class list — and therefore the solution set — is incomplete for such inputs. It
-is not reached by the tested spec cases, but nothing proves it unreachable in
-general.
+**When it is reached:** a residue class `z` whose first-period PQa convergent at
+`|Q_i| = 1` gives `r² − D·s² ≠ m`, **and** `D` has no negative Pell unit
+(`x² − D·y² = −1` is unsolvable, i.e. the period of `√D` is even).
+
+**When it bites is much narrower, and the two must not be conflated.** Reaching
+the arm is a normal, common event — by "Correctness / termination" below, when
+no `Q = +1` marker with norm `+m` exists across both periods the class is
+genuinely empty for that `(f, z)` and emitting nothing is correct. A
+representative is lost only when the arm is reached **and** the second period
+does carry a `+m` marker. Measured over every branch-reaching `(D, N, f, z)`
+with `D ≤ 200`, `|N| ≤ 80`: the arm is reached **8601** times and a `+m` marker
+appears in **0** of them. The narrower case is not reached by the tested spec
+cases either, and no input triggering it has ever been exhibited.
+
+## Guard (implemented 2026-08-01)
+
+The arm now runs the discriminator described under "Implementation sketch"
+below, but stops short of emitting: on a `+m` marker in period 2 it raises,
+naming `D, N, f, z, m` and the seed it would have emitted; otherwise it returns
+nothing, silently and correctly. This converts the only shape that would be a
+wrong answer into a loud one, and makes the guard a detector for the triggering
+case that the emission half needs. It does not fire on anything the suite
+covers (654 passed, 0 failed).
 
 ## The fix (doc §7, step 4, third bullet)
 
@@ -42,11 +61,11 @@ before the next `Q_i = 1` yields `r² − D·s² = +m`, giving the missing seed.
 
 ## Implementation sketch
 
-The blocker is that `%pqa(P0, Q0, D)` (`diophantine_solver.mac:770`) is
-**self-terminating on the first state repeat** — it returns exactly one period.
-The extra-period branch needs a second period of rows.
-
-Two options:
+The blocker described here is **resolved**: `%pqa(P0, Q0, D)`
+(`diophantine_solver.mac:964`) is still self-terminating on the first state
+repeat, returning exactly one period, but option 1 below was built —
+`%pqa_periods` (`diophantine_solver.mac:1014`) — and the guard already uses it.
+The two options are kept for the record.
 
 1. **Two-period variant.** Add `%pqa_periods(P0, Q0, D, nper)` (or a
    `%pqa` keyword) that continues the `(P, Q)` recurrence until the starting
@@ -105,5 +124,6 @@ seeds, so no currently-passing case changes.
 
 Touches `%pell_classes` (the stub) and adds `%pqa_periods` (or the resume hook)
 next to `%pqa`. No public API change: `%pell_solve` / `solve_diophantine` consume
-the class list unchanged. Once landed, remove the TODO comment at
-`diophantine_solver.mac:883` and this file's TODO reference.
+the class list unchanged. Once landed, replace the guard's `error()` at
+`diophantine_solver.mac:2085` with the seed emission and clear this file's
+TODO reference.
