@@ -495,7 +495,9 @@ classify_form(eqn) := block([result],
 )$
 
 /* Test local solubility at multiple primes */
-/* Returns true (no obstruction) or [p, "obstruction mod p"] */
+/* Returns true (no obstruction) or [p, "obstruction mod p"], where p is the
+   FIRST obstructing prime of the scanned list and the second slot is a real
+   string -- neither was true before item 24; see the loop below. */
 test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction,
                                one_var, ok],
   eqn : %normalize_eqn(eqn),
@@ -517,13 +519,22 @@ test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction,
   primes : [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31],
 
   obstruction : true,
-  for i : 1 thru length(primes) do (
-    if obstruction # true then break,
+  /* `unless` on the loop header, not a bare `break` inside the body (item 24).
+     `break` is not a Maxima loop keyword -- it is the interactive-debugger
+     function, and written bare it evaluates to a symbol and does nothing, so
+     the scan used to run all eleven primes and, overwriting `obstruction` on
+     each hit, report the LAST obstructing prime rather than the first.  This is
+     the loop-escape hazard of item 5, whose table this mechanism now joins. */
+  for i : 1 thru length(primes) unless obstruction # true do (
     p : primes[i],
     ok : if one_var then %local_test_1var_p(coeffs, p)
          else %local_test_p(eqn, coeffs, vars, p),
+    /* `sconcat`, not `+`: Maxima's `+` on two strings is symbolic addition, so
+       `"obstruction mod " + string(p)` built an unevaluated noun and this pair's
+       documented second slot was never a string (item 24).  `sconcat`
+       stringifies its arguments, so `string(p)` is unnecessary. */
     if not ok then
-      obstruction : [p, "obstruction mod " + string(p)]
+      obstruction : [p, sconcat("obstruction mod ", p)]
   ),
 
   obstruction

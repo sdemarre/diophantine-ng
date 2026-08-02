@@ -513,7 +513,7 @@ Two caveats found while checking:
   |---|---|---|
   | `return(v)` | **no** | value becomes the loop's value, block continues |
   | `go(tag)` | **no** | errors with `do loop: 'go' not within 'block'`. Usable only for a jump with no loop in between, or *as* a loop (backward jump) — **not** an escape hatch |
-  | bare `break` | **no** | not a loop keyword at all: `break` is the interactive-debugger *function*, and written bare it evaluates to the symbol and does nothing. The only mechanism here that fails with **no error and no effect** — `go` at least errors. Measured live in `test_solubility`, see item 24 |
+  | bare `break` | **no** | not a loop keyword at all: `break` is the interactive-debugger *function*, and written bare it evaluates to the symbol and does nothing. The only mechanism here that fails with **no error and no effect** — `go` at least errors. Measured live in `test_solubility`, see item 24 (RESOLVED — that site now uses the `unless` row) |
   | `for … unless flag` / `for … while flag` | **yes**, that loop | `while`/`unless` are `do`-clauses combinable with `for …  in` and `for … thru`; needs one clause per nesting level |
   | `catch` / `throw` | **yes**, any depth | crosses function boundaries; independent of `error`/`errcatch` (a `catch` does *not* intercept `error`); a bare `throw` is a loud error |
 
@@ -2828,7 +2828,43 @@ makes the boundary honest. Item 3's single-variable path will need the same
 guard one variable down — `x³−8` would otherwise extract as `0·x²+0·x−8` and
 report "no solution" when `x = 2` is a root.
 
-## 24. `test_solubility` has two pre-existing defects: a `break` that is a no-op, and a `+` that does not concatenate
+## 24. `test_solubility` has two pre-existing defects: a `break` that is a no-op, and a `+` that does not concatenate — RESOLVED
+
+**Status: RESOLVED (2026-08-02).** Both fixed exactly as prescribed below:
+`for i : 1 thru length(primes) unless obstruction # true do (…)` for (a), and
+`sconcat("obstruction mod ", p)` for (b). Suite: **842 passed, 0 failed**
+(833 before, plus 9 new in `test_solubility_item24`).
+
+**Two corrections to the report, both found while fixing it:**
+
+- **"No assertion in the suite pins a specific prime today" was wrong — two
+  do**, and it was luck that they survived. Section D's
+  `"obstruction mod 17 for 3x²-17y²-19"` and `test_full_integration`'s
+  `"obstruction: prime 17"` both pin 17, but 17 is the *sole* obstructing
+  prime of that equation in the scanned list, so first and last coincide and
+  the behaviour change is invisible there. Had the item been fixed on the
+  strength of that sentence without checking, the risk was real; the measured
+  obstruction sets are what made it safe.
+- **The predicted behaviour change needed a two-variable witness, and the
+  report's own example is one-variable.** `x²−2` (obstructions
+  {3,5,11,13,19,29}, reported 29, now 3) exercises only the item-3 route.
+  The two-variable path — where both defects actually live — needed a search:
+  multi-obstruction two-variable forms are uncommon. `x²−15y²−2`
+  (obstructions {3,5}, reported 5, now 3) is the witness the new tests use,
+  alongside `x²−21y²−5` and `3x²−5y²−11` from the same sweep.
+
+**Tests added (9), in `test_solubility_item24`:** the first obstructing prime
+on both paths, `stringp` plus exact message text on both, a check that the
+reported prime genuinely obstructs (so a loop that exits *too* early cannot
+pass by accident), and the two unchanged ends of the contract — bare `true`
+for a soluble equation, and 17 still reported for `3x²−17y²−19`.
+
+**Also updated:** item 5's loop-escape table (the `break` row now records the
+site as fixed), `test_solubility`'s header comment, and `README.md`'s Public
+API section — the last two documented a return shape that, per (b), the
+function had never actually produced.
+
+### Original report
 
 **Where:** `test_solubility` (`diophantine_solver.mac:466`), the prime loop.
 

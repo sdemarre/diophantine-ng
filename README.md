@@ -62,11 +62,12 @@ The second element is the discriminant `b² − 4ac`, which drives the classific
 
 ### Testing solubility
 
-`test_solubility` returns `true` when no local obstruction is found, or `[p, "obstruction mod p"]` when the equation has no solutions modulo some prime `p`:
+`test_solubility` returns `true` when no local obstruction is found, or `[p, "obstruction mod p"]` when the equation has no solutions modulo some prime `p`. The scan stops at the **first** obstructing prime of `2, 3, 5, …, 31`, and the second slot is a genuine string:
 
 ```maxima
 test_solubility(x^2 - 3*y^2 - 1);   =>  true
 test_solubility(x^2 + y^2 - 3);     =>  true   /* no local obstruction here */
+test_solubility(x^2 - 15*y^2 - 2);  =>  [3, "obstruction mod 3"]
 ```
 
 ### Finite (elliptic) — the complete solution list
