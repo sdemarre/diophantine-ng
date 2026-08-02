@@ -4580,6 +4580,162 @@ test_solubility_item24() := block([r],
   print("")
 )$
 
+/* ========== item 13: the elliptic scan, compiled ============================
+ *
+ * %solve_elliptic walks every integer x in [x_min, x_max] and, at each one,
+ * tests whether the y-discriminant is a perfect square.  The algorithm is
+ * right — it is Alpertron's — but it ran in the Maxima interpreter, and the
+ * interpreter, not the arithmetic, was the cost.  Measured on
+ * 11y²+18xy+73x²−45122731130000 (1,658,273 iterations, 11.15 s):
+ *
+ *   timer(all), timer_devalue:true      calls        self s
+ *     %is_perfect_square             1,658,271         7.62
+ *     %solve_elliptic (own body)             1         7.14
+ *     %integer_sqrt                  1,658,273         2.03
+ *     everything else in the library        ~25        <0.01
+ *
+ * and sb-sprof puts $ISQRT — the actual number theory — at 1 sample out of
+ * 11,077.  The time is symbol-plist lookup (SB-IMPL::GET3 21.5%, GETL 12.0%)
+ * and block-local bind/unbind (%MEMBER-EQ 10.6%, DELETE 5.7% via
+ * MUNBIND-MAKUNBOUND): the per-CALL cost of 3.3M interpreted calls, not the
+ * per-ITERATION cost of the work.
+ *
+ * So the fix is not a better algorithm — it is the same algorithm compiled,
+ * which is item 25's finding applied to the library instead of the oracle.
+ *
+ * ORDER IS CONTRACT.  Within one x, %solve_elliptic emits the +√Δ root before
+ * the −√Δ root, which for c > 0 is descending y.  That is NOT ascending
+ * lexicographic, and dio_points (the item 25 oracle) deliberately sorts the
+ * other way — so this scan cannot simply reuse it, and the assertions below
+ * pin the emitted order exactly rather than as a set. */
+test_elliptic_scan_item13() := block([t0, elapsed, r],
+  print("--- %elliptic_scan (item 13: the scan, compiled) ---"),
+
+  /* The load-bearing assertion: same points, same ORDER, as the interpreted
+     loop it replaces.  x²+y²−25 is the discriminating case because it has two
+     y at the same x — a set comparison would pass on the wrong order. */
+  check("item13: x²+y²−25 scan matches the interpreted loop exactly",
+        %elliptic_scan(1, 0, 1, 0, 0, -25, -5, 5),
+        [[-5,0],[-4,3],[-4,-3],[-3,4],[-3,-4],[0,5],[0,-5],
+         [3,4],[3,-4],[4,3],[4,-3],[5,0]]),
+
+  /* The two pins item 13 has always asked for and never had.  The elliptic
+     path had NO large-|f| case, which is exactly why its cost went unmeasured
+     long enough for item 5's isqrt row to fix 94% of it unnoticed.
+
+     |f| = 4.5×10¹³ scans 1,658,273 values of x.  Interpreted that was 11.15 s;
+     the budget is 2 s because that is the suite's convention, and the gap
+     being closed is two orders of magnitude, so a loose budget still catches
+     any regression to the interpreted loop. */
+  t0 : elapsed_real_time(),
+  r : solve_diophantine(11*y^2 + 18*x*y + 73*x^2 - 45122731130000, true),
+  elapsed : elapsed_real_time() - t0,
+  check("item13: large-|f| elliptic solves correctly",
+        assoc('solutions, r), [[-729900,1558000],[729900,-1558000]]),
+  if elapsed >= 2.0 then print("    elapsed: ", elapsed, " s"),
+  check_bool("item13: large-|f| elliptic completes in under 2 s", elapsed < 2.0),
+
+  /* The other half of the pin: a dense elliptic with MANY solutions, which is
+     a good positive test in its own right and guards the compiled scan against
+     losing points in the ordinary case.
+
+     Checked against dio_points — the item 25 oracle — and NOT against
+     %brute_points, for two independent reasons.  %brute_points is the same
+     scan written in Maxima, so after this item it would be checking a
+     compiled implementation against an interpreted copy of itself rather than
+     against ground truth; dio_oracle.lisp stays independent of
+     dio_elliptic.lisp precisely so this comparison means something.  And the
+     box has to be 5000, not the 40 that would be natural: |Δ| = 8 here makes
+     the ellipse extremely thin, so the solutions run out to |y| = 4705 and a
+     small box would silently compare two truncations.
+
+     Compared SORTED.  dio_points emits ascending lexicographic and
+     %solve_elliptic emits the +√Δ root first; the emitted order is pinned by
+     the x²+y²−25 assertion above, so this one is about the point SET. */
+  check("item13: dense elliptic matches the independent oracle exactly",
+        sort(assoc('solutions,
+              solve_diophantine(-27*y^2 - 98*x*y + 73*y - 89*x^2 - 65*x + 96, true))),
+        dio_points(-89, -98, -27, -65, 73, 96, 5000)),
+
+  /* --- the contract's edges, none of which the interpreted loop ever had a
+         test for --- */
+
+  /* Sign of c flips which root comes first.  "+√Δ first" is the rule; for
+     c < 0 that lands ASCENDING, the opposite of the c > 0 case pinned above.
+     Same equation as above, negated — same points, order flipped within each
+     x — which is what makes this pin the RULE rather than one orientation. */
+  check("item13: c < 0 emits the +√Δ root first, i.e. ascending",
+        %elliptic_scan(-1, 0, -1, 0, 0, 25, -5, 5),
+        [[-5,0],[-4,-3],[-4,3],[-3,-4],[-3,4],[0,-5],[0,5],
+         [3,-4],[3,4],[4,-3],[4,3],[5,0]]),
+
+  /* Δ_y = 0 is a double root: the two branches coincide and it must be
+     emitted ONCE.  x = ±5 above is that case and is already covered, but
+     implicitly — this asserts it on its own so a regression cannot hide as
+     "one extra point in a list of twelve". */
+  check("item13: a double root is emitted once, not twice",
+        %elliptic_scan(1, 0, 1, 0, 0, -25, 5, 5), [[5,0]]),
+
+  /* Bignum, sized against a MEASURED threshold rather than a guessed one.
+     Δ_y = (10¹⁶+1)² ≈ 10³² here, and the two roots y = 5000000000000000 and
+     −5000000000000001 are both past 2⁵³, so nothing on this path fits in a
+     double or (for Δ_y) in a fixnum.  dio_elliptic.lisp declares no types
+     anywhere, deliberately — |f| is unbounded and Δ_y grows with it.
+
+     The size is not arbitrary and two weaker versions of this test were
+     discarded before it.  Δ_y = 1.6×10¹⁹ (past most-positive-fixnum) and
+     Δ_y = 4×10²⁶ both SURVIVE replacing (isqrt dy) with
+     (floor (sqrt (float dy 1d0))), because IEEE sqrt is correctly rounded and
+     recovers perfect squares far past the point where the value itself stops
+     being representable: measured, the first m whose m² a float round-trip
+     mishandles is 10¹⁶+1.  So that is the m used here — anything smaller pins
+     the claim in the comment rather than the behaviour of the code.
+
+     The range is [0,0] deliberately: %solve_elliptic's own bounds for this
+     equation are ±5×10¹⁵, and none of the arithmetic under test needs them. */
+  check("item13: a perfect square past double precision is not lost",
+        %elliptic_scan(1, 0, 1, 0, 1, -25000000000000005000000000000000, 0, 0),
+        [[0,5000000000000000],[0,-5000000000000001]]),
+
+  /* An empty range is not an error and must not be one: %solve_elliptic
+     widens its bounds by ±1, so an equation whose admissible interval holds
+     no integer can legitimately arrive inverted. */
+  check("item13: an inverted range scans nothing",
+        %elliptic_scan(1, 0, 1, 0, 0, -25, 5, -5), []),
+
+  /* c = 0 is not an elliptic form (Δ would be b² ≥ 0), so reaching the scan
+     with it means the DISPATCHER is wrong.  Loud, because a silent [] would
+     be indistinguishable from "no solutions" — item 10's exact defect.
+
+     These two assert the MESSAGE, not merely that something errored, and the
+     difference is the whole test.  Measured: with both guards deleted, c = 0
+     still errors — as a raw SBCL `arithmetic error DIVISION-BY-ZERO signalled,
+     Operation was (/ 0 0)` from the truncate — and a bare
+     `errcatch(...) = []` check PASSES against the unguarded code.  So the bare
+     form pins nothing.  What the guards buy is a named, actionable error
+     naming the function and the offending argument instead of a Lisp
+     backtrace, and that is only pinned by reading `error`. */
+  check_bool("item13: c = 0 errors rather than returning []",
+             errcatch(%elliptic_scan(1, 0, 0, 0, 0, -25, -5, 5)) = []),
+  check("item13: the c = 0 error names the library, not Lisp arithmetic",
+        error[1],
+        "%elliptic_scan: c must be nonzero (c = 0 is not an elliptic form)"),
+  check_bool("item13: a non-integer coefficient errors",
+             errcatch(%elliptic_scan(1, 0, 1, 0, 0, -25/7, -5, 5)) = []),
+  /* `error` holds merror's UNFORMATTED template followed by its arguments —
+     nine elements here, not one rendered string — so the template is checked
+     against the raw ~a form and the offending value is read out of the
+     argument it landed in (f is the sixth, hence error[7]).  The c = 0 guard
+     above passes no arguments, which is why that one is a single element. */
+  check("item13: the non-integer error is this library's, with ~a intact",
+        error[1],
+        "%elliptic_scan: a, b, c, d, e, f, xmin and xmax must all be integers; got a=~a b=~a c=~a d=~a e=~a f=~a xmin=~a xmax=~a"),
+  check("item13: the non-integer error carries the offending coefficient",
+        error[7], -25/7),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -4642,6 +4798,7 @@ run_all_tests() := block([],
   test_lisp_oracle_item25(),
   test_fast_oracle_item25b(),
   test_solubility_item24(),
+  test_elliptic_scan_item13(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

@@ -112,6 +112,35 @@ load("solve_rec")$
  * paid once. */
 load("to_poly_solve")$
 
+/* The elliptic scan, compiled (TODO item 13).  Section G walks every integer
+ * x in a bounded range; the algorithm is Alpertron's and is not the problem,
+ * but running it in the Maxima interpreter cost 3.3M interpreted calls on a
+ * single 1.66M-iteration solve — measured 11.15 s, of which sb-sprof put the
+ * actual arithmetic ($ISQRT) at 1 sample in 11,077.  Compiled: 0.06 s.
+ * dio_elliptic.lisp's header carries the full measurement.
+ *
+ * Loaded UNCONDITIONALLY, like to_poly_solve above and for the same reason —
+ * no load-on-demand branch to get wrong.  It must be a separate .lisp file
+ * rather than inline `:lisp`, which reads a single LINE in a batch file.
+ *
+ * NOT dio_oracle.lisp, deliberately: that file is the independent oracle the
+ * suite checks this solver against, and sharing an implementation with it
+ * would stop it being one.  The two also differ in contract — see ORDER in
+ * dio_elliptic.lisp's header.
+ *
+ * Resolved against load_pathname — the directory THIS file was loaded from —
+ * not by bare name.  A bare load("dio_elliptic.lisp") searches
+ * file_search_maxima and the working directory, so it works when the caller
+ * happens to sit in the project directory (which the test suite does) and
+ * fails everywhere else: measured, loading this library by absolute path from
+ * another directory raised `file_search1: dio_elliptic.lisp not found` and
+ * then carried on, leaving %elliptic_scan undefined and every elliptic solve
+ * broken.  This library was a single self-contained .mac file before item 13
+ * and the sibling file must not quietly take that away.  load_pathname is
+ * false when this file is batched rather than loaded, hence the fallback. */
+load(if load_pathname = false then "dio_elliptic.lisp"
+     else sconcat(pathname_directory(load_pathname), "dio_elliptic.lisp"))$
+
 /* Global verbosity switch. When false (default) solve_diophantine and
  * %solve_diophantine_full emit no trace; set true to see the step-by-step
  * classification/solve trace. print_solutions is a separate explicit
@@ -788,15 +817,11 @@ _pell_fundamental(D) := block(
   a, b, c, d, e, f, v1, v2,
   quad_A, quad_B, quad_C,
   disc_quad, sqrt_disc,
-  root1, root2, x_min, x_max,
-  x_val, disc_y, sqrt_disc_y, y_num1, y_num2, y_den,
-  y_val1, y_val2, solutions
+  root1, root2, x_min, x_max
 ],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
   v1 : vars[1], v2 : vars[2],
-
-  solutions : [],
 
   /* Discriminant as quadratic in x: (b²-4ac)x² + 2(be-2cd)x + (e²-4cf) >= 0 */
   quad_A : b^2 - 4*a*c,    /* < 0 since Δ < 0 */
@@ -823,32 +848,23 @@ _pell_fundamental(D) := block(
   x_min : ceiling(min(float(root1), float(root2))) - 1,
   x_max : floor(max(float(root1), float(root2))) + 1,
 
-  /* For each integer x in [x_min, x_max], solve the quadratic in y */
-  for x_val : x_min thru x_max do (
-    /* Δ_y = (b·x+e)² - 4c(a·x²+d·x+f) */
-    disc_y : (b*x_val + e)^2 - 4*c*(a*x_val^2 + d*x_val + f),
-
-    if disc_y >= 0 and %is_perfect_square(disc_y) then (
-      sqrt_disc_y : %integer_sqrt(disc_y),
-      y_num1 : -(b*x_val + e) + sqrt_disc_y,
-      y_num2 : -(b*x_val + e) - sqrt_disc_y,
-      y_den : 2*c,
-
-      /* Check y = y_num1 / y_den is integer */
-      if y_den # 0 and mod(y_num1, y_den) = 0 then (
-        y_val1 : y_num1 / y_den,
-        solutions : endcons([x_val, y_val1], solutions)
-      ),
-
-      /* Check y = y_num2 / y_den is integer (distinct from y_num1) */
-      if disc_y # 0 and y_den # 0 and mod(y_num2, y_den) = 0 then (
-        y_val2 : y_num2 / y_den,
-        solutions : endcons([x_val, y_val2], solutions)
-      )
-    )
-  ),
-
-  solutions
+  /* For each integer x in [x_min, x_max], solve the quadratic in y.
+   *
+   * ITEM 13.  This was an interpreted `for x_val : x_min thru x_max` loop
+   * that rebuilt Δ_y from the six coefficients and called %is_perfect_square
+   * at every x.  The algorithm is unchanged and lives in dio_elliptic.lisp;
+   * only the evaluator moved.  The loop was never arithmetic-bound — measured
+   * on |f| = 4.5×10¹³ (1,658,273 iterations) it made 3.3M interpreted calls
+   * for 11.15 s, with sb-sprof putting $ISQRT at 1 sample in 11,077 and the
+   * rest in symbol-plist lookup and block-local bind/unbind.  Compiled, the
+   * same scan is 0.06 s.  Cheapening the inner test instead was measured and
+   * is not competitive: a mod-64 prefilter gave 10.29 s → 7.61 s.
+   *
+   * Note what this does NOT change: the emitted order.  Within one x the
+   * +√Δ root still precedes the −√Δ root, and a double root is still emitted
+   * once.  See ORDER in dio_elliptic.lisp — it is contract, and it is not the
+   * ascending order dio_oracle.lisp's scan uses. */
+  %elliptic_scan(a, b, c, d, e, f, x_min, x_max)
 )$
 
 /* ================================================================ */
