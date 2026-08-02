@@ -70,6 +70,16 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > Items 11–13 are the performance findings; item 11 is the
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
+> **Items 11 and 13 are now RESOLVED, leaving 12 and 15.** Item 13's resolution
+> adds a third failure mode to the two recorded above, and it is the one most
+> likely to recur: **the entry named the right symptom and the wrong cause.** It
+> filed a `Θ(√|f|)` complaint about the scan's width; profiling found the width
+> was fine and the cost was the Maxima interpreter's per-CALL overhead — 3.3M
+> interpreted calls, with the actual arithmetic at 1 profiler sample in 11,077.
+> Its own proposed fix (cheapen the inner test) was measured at 1.35× against
+> 290× for compiling the loop unchanged. **Profile before designing, not just
+> before scheduling**; a plausible cause written into an entry survives a
+> re-measurement of the *number* untouched.
 
 > **Item 16 is RESOLVED.** It was the third silent-wrong-answer item and the
 > one a caller could trigger by accident: the library used bare symbols —
@@ -433,10 +443,17 @@ the output rather than assume one.
 - `%extract_coeffs` (`diophantine_solver.mac:161`) — pulls `d` and `e` out with
   `ratcoeff(eqn, v1) - b*v2`, i.e. it corrects for a known `ratcoeff` quirk by
   hand instead of asking Maxima for the coefficient it actually wants.
-- `%solve_elliptic` (`diophantine_solver.mac:453`) — for each candidate `x` it
-  rebuilds `Δ_y = (b·x+e)² − 4c(a·x²+d·x+f)` from the six coefficients and
-  applies the quadratic formula by hand (`y_num1`, `y_num2`, `y_den`), rather
-  than substituting `v1 = x_val` into `eqn` and solving the residual quadratic.
+- ~~`%solve_elliptic` — for each candidate `x` it rebuilds
+  `Δ_y = (b·x+e)² − 4c(a·x²+d·x+f)` from the six coefficients and applies the
+  quadratic formula by hand (`y_num1`, `y_num2`, `y_den`), rather than
+  substituting `v1 = x_val` into `eqn` and solving the residual quadratic.~~
+  **GONE with item 13** — that loop is no longer Maxima code. It is
+  `dio_elliptic.lisp`, where the hand-rolled arithmetic is the point rather
+  than the problem: `subst` into `eqn` is precisely the interpreter round-trip
+  that cost 11 s. This site is closed, and it is the one place in this item
+  where the "prefer `subst` over rebuilding the form" rule is *inverted* — a
+  compiled inner loop wants the coefficients, not the expression. The rest of
+  the sites below are unaffected; none of them is a per-iteration hot path.
 - `%hyperbolic_factored` (`diophantine_solver.mac:1007`) — inverts the 2×2 split
   system `2a·x+(b∓k)y = d1,d2` with hand-derived `ynum`/`xnum` numerators and
   divisibility checks, where `linsolve` on the two factor equations gives the
@@ -498,7 +515,7 @@ tree 5.46) — no package load required unless noted:
 | `%expr_symbols:130` | walks the expression and dedupes by hand | `listofvars(expr)` |
 | `%mat_all_integer:1043` | nested `for r/for c` over a 3×3 | `every(integerp, flatten(args(Mx)))` |
 | `%quadratic_int_roots:563` | quadratic formula by hand (`num`/`den`, divisibility checks) | `solve(...)` + `integerp` filter |
-| `%solve_elliptic:489` | `ceiling(min(float(root1), float(root2))) - 1`, widened by ±1 to absorb float rounding | keep the surds exact and let `ceiling`/`floor` work on the algebraic value — no widening, no rounding guard |
+| ~~`%solve_elliptic:489`~~ | ~~`ceiling(min(float(root1), float(root2))) - 1`, widened by ±1 to absorb float rounding~~ | **DONE** — now exact integer arithmetic via `isqrt`, no float and no widening. This row was filed as a tidy-up and was a **silent wrong answer**; see below |
 | `%issquare_mod_n:107` | scans every residue mod `n` | `%sqrt_mod(a, n) # []` — `%sqrt_mod` is now sub-linear (see [`modular-sqrt-design.md`](modular-sqrt-design.md)). Note `zn_nth_root` is **not** a valid replacement here: it is only correct for units, and this is called with non-units |
 | loop at `242` | scans every residue mod `n` | same — route through `%sqrt_mod` rather than `zn_nth_root` |
 
@@ -627,14 +644,73 @@ Two things worth carrying forward:
   is the more expensive one. Look for it wherever a `for … thru` bound is
   anything but a plain integer variable.
 
+### The `%solve_elliptic` float-widening row is DONE, and it was a silent wrong answer
+
+Filed as the mild one — "correctness-adjacent", the row where the code was
+"genuinely less correct than the primitive". That undersold it the way the
+`_all_divisors` row was undersold: **it was a live silent `[]` on the public
+API**, item 10's and item 20's defect class in a third place.
+
+The old code floated both roots of the discriminant parabola, took
+`ceiling`/`floor`, and widened by ±1 to absorb the rounding. The reasoning
+attached to it was sound — a wider range is harmless because every `x` is
+re-verified — but its premise was never checked. **A double carries ~15–16
+significant digits, so past roots of ~10¹⁶ the error exceeds 1 and no fixed
+widening absorbs it.** Measured over 4,000 random `(quad_A, quad_B, quad_C)`
+with `|quad_B|, quad_C ≤ 10¹⁸`: the float range failed to contain the exact
+range **433 times**, overshooting by as much as 11.
+
+**Reproducer**, and note what shape it had to have. A *wide* range at large
+magnitude is not scannable anyway, so the reachable case is a **narrow range
+far from the origin** — both roots ≈ 10¹⁷ and half a unit apart, so exactly one
+integer `x` is admissible and the float bounds miss it completely:
+
+```
+x² + y² − (2·10¹⁷+10)x + y + (10³⁴+10¹⁸+25) = 0
+  exact bounds  [10¹⁷+5, 10¹⁷+5]      float bounds  [10¹⁷−1, 10¹⁷+1]
+  solutions     (10¹⁷+5, 0) and (10¹⁷+5, −1), both verified by substitution
+  old answer    []
+```
+
+The fix is exact integer arithmetic, which is what the row asked for — though
+**not by the route it proposed.** The row said to "keep the surds exact and let
+`ceiling`/`floor` work on the algebraic value". `isqrt` is better: with
+`M = −2·quad_A > 0` and `s = isqrt(disc_quad)`, `ceiling((quad_B−s)/M)` and
+`floor((quad_B+s)/M)` are the true ceiling and floor, because an integer lying
+between the true bound and the computed one would need `k·M` strictly between
+two consecutive integers. Perfect-square `disc_quad` is the equality case and
+needs no branch. `ceiling`/`floor` of an exact rational were always exact in
+Maxima — **only the `float()` ever made them approximate**, so no cleverness
+about algebraic values is required.
+
+This is the third row in this item where `isqrt` was the answer, after
+`%integer_sqrt` and `%is_perfect_square`. **The pattern is worth naming: every
+place this file reached for a float to get an integer was wrong**, and the two
+that looked like tidy-ups were the two that were losing answers.
+
+**Measured, because removing the ±1 NARROWS the scanned range and that is the
+direction that can lose solutions.** Over **35,750** elliptic equations
+(`|a|,|b|,|c| ≤ 3` with `Δ < 0`, `|d|,|e| ≤ 2`, `|f| ≤ 6`), checked against
+`dio_points` over a box of 30: **0 in-box oracle points lost, 0 emitted points
+off the curve.** The check is directional — a box cannot enumerate solutions
+outside itself, and this item's own reproducer has its solutions at 10¹⁷ — so
+it asserts soundness plus in-box completeness, with the out-of-box case pinned
+exactly by `test_elliptic_bounds_item5`.
+
+**Tests:** `test_elliptic_bounds_item5` (4 assertions), which pins the two
+solutions by substitution *first* so the expected values do not come from the
+solver being tested.
+
 **Fix (remaining rows):** go over the file case by case and replace
 hand-computation with the Maxima primitive. Same discipline as item 4:
 behaviour-preserving, run against `test_diophantine_solver.mac`, and any
 conversion that changes output means the hand-rolled version had a latent bug —
-report it rather than silently adopting the new answer. With the `isqrt` rows
-done, **the `%solve_elliptic` float widening is the remaining site where the
-current code is genuinely less correct than the primitive**, so it is the
-natural next one.
+report it rather than silently adopting the new answer. With the `isqrt` and
+float-widening rows done, the remaining rows are the genuinely cosmetic ones
+(`%extended_gcd` → `gcdex`, `%legendre` → `jacobi`, `%expr_symbols` →
+`listofvars`, `%mat_all_integer` → `every`) plus the three `unless found`
+early-exit one-liners, which are the only remaining rows with a measurable
+effect.
 
 ## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance) — RESOLVED
 
@@ -1570,11 +1646,121 @@ Deepening the PQa scan from 2 periods to 8 — item 9's rejected symptom fix —
 would still multiply the 11.4 s above by roughly 4, which remains an
 independent reason it was not shipped.
 
-## 13. Elliptic solver scans every integer `x` in range, so cost grows with `√|f|`
+## 13. Elliptic solver scans every integer `x` in range, so cost grows with `√|f|` — RESOLVED
 
-**Status: open ASYMPTOTICALLY, but its measured cost was already fixed by item
-5 and this entry's headline number is stale by 12×. Re-measured 2026-08-02 —
-see below before doing any work.** The scan is still `Θ(√|f|)` and still tests
+**Resolved (2026-08-02) by compiling the scan, not by changing it.** The
+algorithm is untouched — it is still Alpertron's, still `Θ(√|f|)`, still tests
+every integer in the range. Only the evaluator moved, into
+[`dio_elliptic.lisp`](../dio_elliptic.lisp), called from `%solve_elliptic`.
+
+| `\|f\|` | interpreted | compiled |
+|---|---|---|
+| 4.5 × 10⁹ | 0.13 s | **0.009 s** |
+| 4.5 × 10¹¹ | 1.14 s | **0.013 s** |
+| 4.5 × 10¹³ | 11.30 s | **0.039 s** |
+
+**The asymptotic complaint in the heading is therefore still literally true and
+no longer worth acting on**: the scan remains `Θ(√|f|)`, but at ~15 ns per
+iteration rather than ~6.7 µs, so the Cornacchia rewrite in "Fix direction"
+below stays unwritten and should stay unwritten until a case justifies it.
+
+### What the profiling actually found, because it was not what this entry assumed
+
+The entry assumed the cost was the scan's width. It was not — it was the
+Maxima interpreter's per-CALL overhead. Three independent methods on
+`11y²+18xy+73x²−45122731130000` (1,658,273 iterations, 11.15 s):
+
+`timer(all)` with `timer_devalue : true` — the whole library, sorted:
+
+| function | calls | self s |
+|---|---|---|
+| `%is_perfect_square` | 1,658,271 | 7.62 |
+| `%solve_elliptic` (own body) | 1 | 7.14 |
+| `%integer_sqrt` | 1,658,273 | 2.03 |
+| `%issquare_mod_n` | 147 | 0.008 |
+| everything else in the library | ~25 | <0.001 |
+| **total** | **3,316,721** | 16.80 |
+
+(`timer` adds ~35% of its own: instrumented wall 17.03 s against 11.26 s.)
+
+`sb-sprof`, same solve, puts **`$ISQRT` — the actual number theory — at 1
+sample out of 11,077**. The time is `SB-IMPL::GET3` 21.5% and `GETL` 12.0%
+(symbol-plist lookups resolving each call's function definition), `%MEMBER-EQ`
+10.6% and `DELETE` 5.7% (block-local bind/unbind maintaining `$values`, via
+`MUNBIND-MAKUNBOUND`), `MEVAL1` 7.1%. Predicate evaluation `MEVALP`→`MEVALP1`
+is 66% inclusive.
+
+Decomposing the loop body over the same iteration count confirms it:
+
+| loop body | cumulative | delta |
+|---|---|---|
+| empty loop | 1.44 s | 1.44 |
+| + `disc_y` arithmetic | 3.62 s | 2.18 |
+| + `dy >= 0` | 4.96 s | 1.34 |
+| + `%is_perfect_square(dy)` | 10.58 s | **5.62** |
+| the same test written inline | 6.07 s | 1.11 |
+
+So **~4.4 s of 10.5 s was the cost of *calling* two Maxima functions 1.66M
+times**, not of what they did. `%integer_sqrt` — the one-line `isqrt` wrapper
+at `diophantine_solver.mac:143` — is 0.84 s of that by itself.
+
+**This entry's own fix direction 1 was measured and is not competitive.** A
+mod-64 square-table prefilter, rejecting 75% of candidates, gives 10.29 s →
+7.61 s. The prefilter *alone*, with no exact test at all, is already 6.44 s, so
+a cleverer modulus cannot buy much more: the floor for any in-Maxima
+rearrangement is ~5 s, since the empty loop plus `disc_y` is 3.6 s. Compiling
+gives 0.039 s.
+
+### Why a new file rather than `dio_oracle.lisp`
+
+Item 25's `dio-points-scan` is *the same textbook scan*, already compiled, and
+reusing it was the obvious move. It was rejected for two reasons, one of
+principle and one measured:
+
+- `dio_oracle.lisp` is the **independent oracle this solver is checked
+  against**. An oracle that shares an implementation with the thing it checks
+  has stopped being one. `test_elliptic_scan_item13` compares the solver's
+  dense-elliptic output against `dio_points` precisely because the two are
+  independent.
+- The **contracts differ**. `dio-points-scan` bounds `|y| ≤ box`; the elliptic
+  solver bounds `x` only, and every `y` found at an admissible `x` is genuine.
+  Measured: at box 829,136 — the correct `x` range — `dio_points` returns `[]`
+  on the 4.5×10¹³ case, because the solutions have `|y| = 1,558,000`. It also
+  sorts each row ascending, where `%solve_elliptic` emits the `+√Δ` root first;
+  on `x²+y²−25` that is `[-4,-3],[-4,3]` against `[-4,3],[-4,-3]`. **Order is
+  contract here and is pinned exactly**, since the suite compares exact lists.
+
+### Two notes for whoever writes the next compiled scan
+
+- **"It errors" is not a test.** Deleting both of `%elliptic_scan`'s argument
+  guards leaves `c = 0` still erroring — as a raw SBCL
+  `arithmetic error DIVISION-BY-ZERO` from the `truncate` — so a bare
+  `errcatch(…) = []` assertion passes against the unguarded code and pins
+  nothing. What the guards buy is a *named* error, and that is only visible by
+  reading the `error` variable. Note `merror` stores its **unformatted
+  template plus arguments** there (nine elements for the integer guard), not a
+  rendered string.
+- **Exceeding fixnum range is not the property that matters for `isqrt`;
+  exceeding *double* range is, and it is much further out than it looks.**
+  Two candidate bignum assertions were written and discarded because both
+  survived replacing `isqrt` with `floor(sqrt(float(·)))`: IEEE `sqrt` is
+  correctly rounded and recovers perfect squares long past the point where the
+  value itself is representable. Measured: the first `m` whose `m²` a float
+  round-trip mishandles is **10¹⁶+1**, so that is the size the surviving
+  assertion uses.
+
+**Tests:** `test_elliptic_scan_item13`, 13 assertions. Every one was verified
+to fail under a mutation of the specific code it claims to pin — the
+double-root guard, the emitted order, the exact `isqrt`, and both argument
+guards. Suite: **855 passed, 0 failed** (842 before).
+
+The rest of this entry is the original report.
+
+### Original report
+
+**Status at filing: open ASYMPTOTICALLY, but its measured cost was already
+fixed by item 5 and this entry's headline number is stale by 12×. Re-measured
+2026-08-02.** The scan is still `Θ(√|f|)` and still tests
 every integer, so the complaint stands in principle; what changed is that the
 constant fell 17×, moving the pain threshold out by ~100× in `|f|`.
 
