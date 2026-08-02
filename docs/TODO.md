@@ -37,6 +37,15 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > and item 26 later measured that attribution and found it wrong. If an
 > attribution here was written during another item's resolution rather than
 > during its own, re-measure before trusting it.
+> **A second, quieter failure mode was found on 2026-08-02: a number can go
+> stale because an item resolved somewhere ELSE fixed it, with nobody
+> looking.** Item 5's one-line `isqrt` row silently collected ~94% of item 13's
+> cost, and item 13 went on advertising 2.5 s for a 0.14 s solve. Item 15's
+> magnitude claim failed the same way from the other end — it was never
+> measured at all, and at the sizes it names the effect is below the clock.
+> **Before working any performance item here, re-measure it first**; three of
+> the four (12, 13, 15) had headline numbers that did not survive contact with
+> a clock, and in each case the error pointed toward doing unnecessary work.
 > Two of them were silent wrong answers on the *public* API and are now
 > **both RESOLVED** together, since they were one defect seen from opposite
 > sides: **item 10** (`solve_diophantine` returned `[]` for equations with
@@ -1563,22 +1572,66 @@ independent reason it was not shipped.
 
 ## 13. Elliptic solver scans every integer `x` in range, so cost grows with `√|f|`
 
-**Status: open. Performance, and arguably by design — recorded so the cost is a
-known quantity rather than a surprise.**
+**Status: open ASYMPTOTICALLY, but its measured cost was already fixed by item
+5 and this entry's headline number is stale by 12×. Re-measured 2026-08-02 —
+see below before doing any work.** The scan is still `Θ(√|f|)` and still tests
+every integer, so the complaint stands in principle; what changed is that the
+constant fell 17×, moving the pain threshold out by ~100× in `|f|`.
 
 **Where:** the `for x_val : x_min thru x_max` loop in `%solve_elliptic`
-(`diophantine_solver.mac:509`).
+(`diophantine_solver.mac:827`; this entry originally said `:509`, which the
+file has since outgrown).
+
+### Item 5's `isqrt` row already fixed the measured cost
+
+The 2.5 s below is two things at once: a slower machine, and a `%is_perfect_square`
+that no longer exists. Separated by measurement, on one machine:
+
+| tree | `11y²+18xy+73x²−4512273113` |
+|---|---|
+| at this item's filing commit (`2298430`), as filed | **1.75 s** (not 2.5 s — machine difference) |
+| same commit, with ONLY item 5's `isqrt` conversion patched in | **0.100 s** |
+| today | **0.14 s** |
+
+So the perfect-square predicate was ~94% of this item's cost, and item 5's
+one-line row — `floor(sqrt(n))` → `isqrt(n)` — collected essentially all of it.
+Isolated, over 16,600 calls: old `floor(sqrt(n))` **0.927 s**, new `isqrt`-based
+**0.065 s** (14×), with **zero disagreements** over a 4,000-value sample, so it
+is the same predicate.
+
+The candidate rate this entry quotes — "roughly 7,000 candidates/second" — is
+now about **147,000/s**. The scan width is unchanged at 16,585 iterations.
+
+### The asymptotic complaint is intact, just 100× further out
+
+Same form, growing constant term, measured today — clean `√|f|` scaling, 100×
+in `|f|` buying 10× in time:
+
+| `|f|` | time |
+|---|---|
+| 4.5 × 10⁹ | 0.13 s |
+| 4.5 × 10¹¹ | 1.14 s |
+| 4.5 × 10¹³ | 11.30 s |
+
+So the fix directions below are still the right ones *if* a large-`|f|` case
+ever matters; they are simply no longer urgent. **The suite additions this item
+asks for are the part still worth doing** — they are cheap and they pin a cost
+that is currently unpinned.
 
 **Issue.** The elliptic path derives exact bounds on `x` from the discriminant
 parabola and then tests every integer in between. The bound is correct and tight,
 but its *width* is `Θ(√(|f|/|Δ|))`, so a large constant term costs proportionally,
 regardless of how few solutions there are.
 
-**Measured:** `11y² + 18xy + 73x² − 4512273113 = 0` scans `x ∈ [−8292, 8292]` —
-about 16,600 iterations — and takes **2.5 s** to return its two solutions
+**Measured (as filed; superseded above — it is now 0.14 s):** `11y² + 18xy +
+73x² − 4512273113 = 0` scans `x ∈ [−8292, 8292]` — about 16,600 iterations —
+and takes **2.5 s** to return its two solutions
 `[±7299, ∓15580]`. By contrast `−27y²−98xy+73y−89x²−65x+96` (a dense elliptic
 with many solutions but a small constant term) solves in **0.12 s**: the cost
-tracks `|f|`, not the answer size.
+tracks `|f|`, not the answer size. (That second equation is **0.028 s** today,
+and was 0.113 s at the filing commit — the same isqrt effect, smaller in
+absolute terms because the scan is short.) The *ratio* the sentence is making a
+point about survives both re-measurements; only the absolute numbers moved.
 
 **Both belong in the suite regardless of whether this item is ever fixed** — the
 elliptic path has no large-`|f|` case today, and `−27y²−98xy+73y−89x²−65x+96` is
@@ -1679,8 +1732,10 @@ raises from the other side:
 
 ## 15. Repeated `endcons` is quadratic — build with `cons` and reverse
 
-**Status: open. Performance and idiom, file-wide. Cheap to fix, and interacts
-with items 11–13: several of the hot loops profiled above accumulate this way.**
+**Status: open as an IDIOM item only. Its performance justification was
+measured on 2026-08-02 and does not survive — see "Measured, and the magnitude
+claim is wrong" below. Cheap to fix; no longer interacts with items 11–13 in
+any way that shows up on a clock.**
 
 **Where:** 60 call sites in `diophantine_solver.mac` against 4 uses of `cons`,
 plus 13 in `test_diophantine_solver.mac`.
@@ -1708,6 +1763,33 @@ recombines to **216** roots on `x²−1621y²−900900` and `%form_norm1_seeds` 
 item is therefore worth doing as a *sweep* (the pattern is mechanical and
 uniform), with the loops named above done first because they are the ones on the
 measured hot path.
+
+### Measured, and the magnitude claim is wrong
+
+The paragraph above identifies the right sites and then asserts they are large
+enough to matter. **They are not.** Building a list one element at a time,
+`endcons` versus `cons` + one `reverse`, at exactly the sizes named:
+
+| `k` | `endcons` | `cons` + `reverse` |
+|---|---|---|
+| 216 (the `%form_class_roots` recombination) | 0.000 s | 0.001 s |
+| 896 (the raw seeds into the lift gate) | 0.001 s | 0.001 s |
+| 5,000 | **0.030 s** | 0.005 s |
+
+At 216 and 896 the difference is not merely small, it is **below the clock's
+resolution and occasionally the wrong sign** — the quadratic term has not
+started. Against `x²−1621y²−900900`'s 1.81 s solve, converting both hot lists
+buys on the order of **1 ms, ~0.05%**. The crossover where this becomes real
+is somewhere near `k ≈ 5,000`, and no measured path reaches it.
+
+**What this does and does not change.** It does not make the item wrong: 60
+`endcons` sites against 4 `cons` is a real idiom inconsistency, the conversion
+is mechanical, and `O(k²)` accumulation is a genuine trap for whoever next
+writes a loop that *does* reach `k = 5,000`. It does mean **this item must not
+be scheduled as a performance fix, or measured as one afterwards** — a sweep
+that lands with "no measurable change" is the correct outcome here, not a
+regression. Both cautions below (order is observable; behaviour-preserving)
+still apply, and are now the *only* reasons to be careful.
 
 **Fix.** Mechanical: `acc : endcons(x, acc)` → `acc : cons(x, acc)` in the loop,
 then `reverse(acc)` at the point of return. Two cautions:
