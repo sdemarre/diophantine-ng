@@ -1094,6 +1094,66 @@ test_form_reduce_definite() := block([r, ok, a, b, c, U, ar, br, cr, X, Y, lhs_e
   print("")
 )$
 
+/* Representations of 1 by a reduced positive definite form -- i.e. the unit
+ * group of the order.
+ *
+ * TODO item 27.  The counts 6 / 4 / 2 for D = -3 / -4 / anything else are the
+ * thing item 27 warned must NOT be hardcoded, and they are not: they fall out
+ * of the bounded search.  The 6-vs-4 ratio is why the hexagonal form beats the
+ * circle by exactly 3/2. */
+test_definite_rep_ones() := block([r, ok, a, b, c],
+  print("--- %definite_rep_ones (item 27) ---"),
+
+  /* D = -3: the Eisenstein units, six of them */
+  r : %definite_rep_ones(1, 1, 1),
+  check("rep_ones: D=-3 has 6 units", length(r), 6),
+
+  /* D = -4: the Gaussian units, four */
+  r : %definite_rep_ones(1, 0, 1),
+  check("rep_ones: D=-4 has 4 units", length(r), 4),
+  check("rep_ones: D=-4 exact set", sort(r), sort([[1,0],[-1,0],[0,1],[0,-1]])),
+
+  /* generic D: just +-1 */
+  check("rep_ones: D=-20 has 2 units", length(%definite_rep_ones(1, 0, 5)), 2),
+  check("rep_ones: D=-8 has 2 units",  length(%definite_rep_ones(1, 0, 2)), 2),
+  check("rep_ones: D=-7 has 2 units",  length(%definite_rep_ones(1, 1, 2)), 2),
+
+  /* a # 1 cannot represent 1: the minimum of a reduced form is its leading
+     coefficient.  This IS the class filter. */
+  check("rep_ones: non-principal reduced form represents nothing",
+        %definite_rep_ones(2, 2, 3), []),
+  check("rep_ones: (3,0,5) represents nothing", %definite_rep_ones(3, 0, 5), []),
+
+  /* every returned pair really is a representation of 1, and the count is
+     exactly 6/4/2 by discriminant, across every reduced form in a sweep */
+  ok : true,
+  for a : 1 thru 6 do for b : -6 thru 6 do for c : 1 thru 8 do
+    if b^2 - 4*a*c < 0 and abs(b) <= a and a <= c
+       and not ((abs(b) = a or a = c) and b < 0) then
+      block([rr, p, D, want],
+        rr : %definite_rep_ones(a, b, c),
+        D : b^2 - 4*a*c,
+        for p in rr do
+          if a*p[1]^2 + b*p[1]*p[2] + c*p[2]^2 # 1 then ok : false,
+        want : if a # 1 then 0 elseif D = -3 then 6 elseif D = -4 then 4 else 2,
+        if length(rr) # want then ok : false),
+  check_bool("rep_ones: every pair represents 1, counts are 6/4/2 by D", ok),
+
+  /* closed under negation, which is what makes the caller's negation append
+     unnecessary (unlike the hyperbolic %form_norm1_seeds) */
+  ok : true,
+  for a : 1 thru 4 do for b : -4 thru 4 do for c : 1 thru 6 do
+    if b^2 - 4*a*c < 0 and abs(b) <= a and a <= c
+       and not ((abs(b) = a or a = c) and b < 0) then
+      block([rr, p],
+        rr : %definite_rep_ones(a, b, c),
+        for p in rr do
+          if not member([-p[1], -p[2]], rr) then ok : false),
+  check_bool("rep_ones: closed under negation", ok),
+
+  print("")
+)$
+
 /* 2×2 nested-list matrix product. The library represents matrices as nested
  * lists, not Maxima `matrix` objects, so `.` does not apply. */
 %tst_matmul(A, B) := [[A[1][1]*B[1][1] + A[1][2]*B[2][1],
@@ -4902,6 +4962,7 @@ run_all_tests() := block([],
   test_form_square_scales(),
   test_form_class_roots(),
   test_form_reduce_definite(),
+  test_definite_rep_ones(),
   test_form_norm1_seeds(),
   test_form_automorph(),
   test_invert_recurrence(),
