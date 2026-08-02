@@ -1214,8 +1214,11 @@ _pell_fundamental(D) := block(
  * test_elliptic_congruence_item27() counted primary 27,198 / dual 6,603 /
  * unimodular 4,960 rung hits over the suite's own inputs -- the third rung
  * carries routine traffic on the elliptic path.  Pinned in
- * test_elliptic_congruence_item27() against [2,-1,2,0,0,-2], one of the
- * smallest hits, verified against %solve_elliptic_scan_path. */
+ * test_elliptic_congruence_item27() against [2,-5,4,0,0,-2] (fa=2 != fc=4,
+ * chosen so the pin is sensitive to a transposed or mis-signed seed
+ * mapping -- an fa=fc tuple's solution set is swap/sign symmetric and
+ * several plausible one-line bugs in the mapping go undetected), verified
+ * against %solve_elliptic_scan_path. */
 %solve_elliptic_congruence(coeffs, vars) := block(
   [a, b, c, d, e, f, D, csign, cg, fa, fb, fc, fD, hom, n, al, be, sc,
    raw, g, out, p, xv, yv],

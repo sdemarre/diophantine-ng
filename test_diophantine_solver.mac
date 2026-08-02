@@ -4946,18 +4946,31 @@ test_elliptic_congruence_item27() := block(
      gcd(fc,n') > 1, so %form_unimodular_sub must change basis before the
      congruence roots mean anything.  The tuple below was found by
      instrumenting the ladder: an exhaustive search over 1<=a,c<=12,
-     |b|<=12, -200<=f<=-1 with Delta<0 found 122,638 rung-3 hits, of which
-     this is one of the smallest by |a|+|b|+|c|+|f|.  Confirmed directly
-     (not just via the search replay) by tracing %solve_elliptic_congruence's
-     own stage 1b/1c/2 arithmetic: cg=1, fa=2, fc=2, and for g=1 the reduced
-     modulus n'=2 gives gcd(fa,n')=2 and gcd(fc,n')=2, so both the primary and
+     |b|<=12, -200<=f<=-1 with Delta<0 found 122,638 rung-3 hits.  Confirmed
+     directly (not just via the search replay) by tracing
+     %solve_elliptic_congruence's own stage 1b/1c/2 arithmetic: cg=1, fa=2,
+     fc=4, and form_square_scales(n) = [1], so the only g gives reduced
+     modulus n'=2 with gcd(fa,n')=2 and gcd(fc,n')=2 -- both the primary and
      dual rungs are rejected and %form_unimodular_sub fires.  Separately, an
      independent reviewer instrumented all three rungs over the whole of this
      function's test suite and counted primary 27,198 / dual 6,603 /
      unimodular 4,960 hits -- the third rung is reached routinely on the
-     elliptic path, not a corner case. */
+     elliptic path, not a corner case.
+
+     fa != fc IS DELIBERATE, not incidental.  An earlier pin used
+     [2,-1,2,0,0,-2] (fa=fc=2), whose solution set {(-1,0),(0,1),(0,-1),(1,0)}
+     is invariant under (x,y)<->(y,x) and under sign negation -- so a
+     transposed seed mapping, an i2<->j2 swap in the x-formula, or a
+     sign-flipped m2 all reproduce the SAME final set and go undetected once
+     both sides are canonicalised through %elliptic_sort.  Verified by
+     actually making each of those three mutations (plus a j2 sign-flip and
+     an off-by-one on q2) to the seed-mapping line in
+     %solve_elliptic_congruence and re-running this assertion: the old tuple
+     let three of the five through; this tuple, with fa=2 != fc=4 and a
+     solution set with a genuine off-axis point, is caught by all five. Do
+     not "simplify" this back to a symmetric a=c tuple. */
   block([r, eqn, got, want],
-    r : [2, -1, 2, 0, 0, -2],
+    r : [2, -5, 4, 0, 0, -2],
     eqn : r[1]*x^2 + r[2]*x*y + r[3]*y^2 + r[4]*x + r[5]*y + r[6],
     want : %solve_elliptic_scan_path(eqn, r, [x, y]),
     got : %solve_elliptic_congruence(r, [x, y]),
