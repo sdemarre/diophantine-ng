@@ -701,6 +701,54 @@ exactly by `test_elliptic_bounds_item5`.
 solutions by substitution *first* so the expected values do not come from the
 solver being tested.
 
+#### Centring the ellipse first: considered, measured, REFUTED
+
+The natural alternative — translate the ellipse to the origin so the bound
+arithmetic never sees large magnitudes, and float would be safe again. It is
+sound geometry and it buys nothing. Recorded so nobody re-derives it.
+
+The exact centre is **rational, not integer**: it solves
+`[[2a,b],[b,2c]]·(x,y) = (−d,−e)`, so its denominator divides `4ac−b² = −Δ`.
+For the reproducer above it is exactly `(10¹⁷+5, −1/2)` — and that half is not
+incidental, the two solutions sit at `y = 0` and `y = −1` straddling a centre no
+lattice point occupies. So one can only translate to the *nearest* lattice
+point, which is still fine: an integer translation is a bijection of ℤ².
+
+Done idiomatically that is three lines with no coefficient algebra at all — the
+centre is where both partials vanish, and `subst` does the move:
+
+```maxima
+centre(eqn, vars)  := linsolve([diff(eqn,vars[1])=0, diff(eqn,vars[2])=0], vars)
+shift_by(eqn,v,mn) := expand(subst([v[1]=v[1]+mn[1], v[2]=v[2]+mn[2]], eqn))
+```
+
+**Measured, and the scan width is the whole point:**
+
+| equation | range before | range after | width (both) | solve before/after |
+|---|---|---|---|---|
+| dense elliptic | `[−2666, 0]` | `[−1333, 1333]` | **2667** | 0.009 / 0.010 s |
+| item 13 large-`\|f\|` | `[−829135, 829135]` | unchanged | **1658271** | 0.037 / 0.038 s |
+| radius-½ circle at 10¹⁷ | `[10¹⁷+5, 10¹⁷+5]` | `[0, 0]` | **1** | 0.010 / 0.009 s |
+
+**The width is identical every time, and it has to be**: translation is an
+isometry of ℤ², so the number of admissible `x` is a geometric invariant of the
+ellipse. Centring moves the interval, it cannot shorten it. No speedup, in
+theory or on the clock.
+
+**It does not even reliably shrink the coefficients**, which was the other
+hoped-for benefit. `f` goes `10³⁴ → 0` on the circle, but `96 → 131760` on the
+dense elliptic — **1372× bigger**. Centring replaces "how far the ellipse is
+from the origin" with "how big the ellipse is", and only the first of those was
+ever large in the pathological case. Item 13's large-`|f|` case has `d = e = 0`,
+so it is *already* centred and the transform is the identity.
+
+What centring would genuinely have done is prevent the float bug, by keeping
+the bound arithmetic small. But `isqrt` already does that **exactly and
+unconditionally**, in fewer lines, without adding a shift-back contract on
+every emitted solution — and a shift-back is precisely the kind of bookkeeping
+whose failure mode is a silent wrong answer, which is the defect class this
+file exists to track.
+
 **Fix (remaining rows):** go over the file case by case and replace
 hand-computation with the Maxima primitive. Same discipline as item 4:
 behaviour-preserving, run against `test_diophantine_solver.mac`, and any
