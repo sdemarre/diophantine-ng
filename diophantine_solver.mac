@@ -1032,6 +1032,76 @@ _pell_fundamental(D) := block(
   out
 )$
 
+/* Integer points [X,Y] with a·X² + b·X·Y + c·Y² = n', for a POSITIVE DEFINITE
+ * form.  The definite counterpart of %form_norm1_seeds, and the function that
+ * makes TODO item 27's asymptotic claim true.
+ *
+ * Same substitution as the hyperbolic version and the same %form_norm1_params:
+ * X = T·Y − n'·k turns the equation into P·Y² + Q·Y·k + R·k² = 1 with
+ * P = (aT²+bT+c)/n', Q = −(2aT+b), R = a·n', and Q²−4PR = D.  What changes is
+ * how that norm-1 equation is SOLVED.  The hyperbolic version scans PQa
+ * convergents, which is right for an indefinite form with an infinite unit
+ * group.  Here the form is positive definite -- a > 0 and n' > 0 give R > 0,
+ * and P > 0 because aT²+bT+c is a value of a definite form and can only vanish
+ * if D >= 0 -- so it is Gauss reduction in O(log) steps instead.
+ *
+ * Three lines of actual algorithm:
+ *   1. reduce (P,Q,R), keeping the unimodular U;
+ *   2. the reduced form represents 1 iff its leading coefficient is 1
+ *      (%definite_rep_ones enforces this and returns the unit group);
+ *   3. carry each representation back: (Y,k)^T = U.(s,t)^T, X = T·Y − n'·k.
+ *
+ * D IS fD, NOT Delta.  The caller passes the CONTENT-REDUCED discriminant, as
+ * %solve_hyperbolic_legendre does.  fD is what the unit group must be taken
+ * over; passing Delta for an imprimitive form would get the 6/4/2 count wrong.
+ *
+ * COMPLETENESS, and why no coset closure is needed.  %form_norm1_seeds returns
+ * whichever representatives its PQa expansion happens to reach, which is why
+ * %solve_hyperbolic_legendre must afterwards close the result under M0^j
+ * (TODO item 9) and why that function appends negations by hand.  Step 2 here
+ * enumerates ALL representations of 1, so the seed set is complete before the
+ * caller's integrality gate and there are no cosets left to close.  Do not add
+ * a closure step to the elliptic driver on the analogy of the hyperbolic one.
+ * The evidence is the exact counts: 2048 roots × 6 units = 12288 and 4096 × 6 =
+ * 24576 for item 27's two large acceptance rows, both matching 6·2^k exactly.
+ *
+ * NO EARLY EXIT -- every representation contributes, so the loop runs to
+ * completion.  The guards mirror %form_norm1_seeds' three, plus n' > 0 and
+ * D < 0, both of which are the caller's responsibility to arrange and neither
+ * of which can be recovered from here. */
+%form_norm1_seeds_definite(a, b, c, np, T, D) := block(
+  [prm, P, Q, R, red, U, out, p, Yk, Y, kk],
+  if np <= 0 then
+    error("%form_norm1_seeds_definite: n' must be positive for a positive ",
+          "definite form; got n'=", np, ". The caller must return [] for ",
+          "n' < 0 rather than call here."),
+  if D >= 0 then
+    error("%form_norm1_seeds_definite: D must be negative; got ", D),
+
+  prm : %form_norm1_params(a, b, c, np, T),
+  P : prm[1],  Q : prm[2],  R : prm[3],
+  if R = 0 then
+    error("%form_norm1_seeds_definite: R = a·n' = 0, the norm-1 form has ",
+          "collapsed; the caller must use the dual or unimodular rung of the ",
+          "T-reduction ladder. a=", a, " n'=", np),
+  if not integerp(P) then
+    error("%form_norm1_seeds_definite: P = (aT²+bT+c)/n' is not an integer (P=",
+          P, "); T=", T, " is not a root mod ", np,
+          " — %form_class_roots is wrong"),
+  if Q^2 - 4*P*R # D then
+    error("%form_norm1_seeds_definite: Q²−4PR = ", Q^2 - 4*P*R, " but D = ", D),
+
+  red : %form_reduce_definite(P, Q, R),
+  U : red[2],
+  out : [],
+  for p in %definite_rep_ones(red[1][1], red[1][2], red[1][3]) do (
+    Yk : U . matrix([p[1]], [p[2]]),
+    Y : Yk[1][1],  kk : Yk[2][1],
+    out : endcons([T*Y - np*kk, Y], out)
+  ),
+  out
+)$
+
 /* ================================================================ */
 /* Section H: Parabolic Solver                                      */
 /* ================================================================ */

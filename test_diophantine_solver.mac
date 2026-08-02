@@ -1154,6 +1154,63 @@ test_definite_rep_ones() := block([r, ok, a, b, c],
   print("")
 )$
 
+/* The definite replacement for %form_norm1_seeds' PQa convergent scan.
+ *
+ * TODO item 27.  Same contract as the hyperbolic version -- integer points
+ * [X,Y] with a X² + b X Y + c Y² = n' -- but the returned set is COMPLETE under
+ * the form's automorph group, where the PQa scan's is partial.  That completeness
+ * is why the elliptic driver needs no %form_coset_closure and no negation
+ * append; it is asserted directly below. */
+test_form_norm1_seeds_definite() := block([r, ok, n, T, pts],
+  print("--- %form_norm1_seeds_definite (item 27) ---"),
+
+  /* x²+y² = 5, D = -4.  Roots of T²+1 = 0 mod 5 are T = 2 and T = 3. */
+  r : %form_norm1_seeds_definite(1, 0, 1, 5, 2, -4),
+  ok : true,
+  for pts in r do if pts[1]^2 + pts[2]^2 # 5 then ok : false,
+  check_bool("norm1_def: every emitted point represents n'", ok),
+  check("norm1_def: D=-4 root gives 4 points", length(r), 4),
+
+  /* the two roots together give all 8 representations of 5 */
+  r : append(%form_norm1_seeds_definite(1, 0, 1, 5, 2, -4),
+             %form_norm1_seeds_definite(1, 0, 1, 5, 3, -4)),
+  check("norm1_def: both roots give all 8 representations",
+        length(listify(setify(r))), 8),
+
+  /* D = -3, the hexagonal form: 6 points per root */
+  check("norm1_def: D=-3 root gives 6 points",
+        length(%form_norm1_seeds_definite(1, 1, 1, 7, 2, -3)), 6),
+
+  /* class number 2: a root whose class is NOT principal yields nothing.
+     D = -20, n' = 3.  3 is represented by 2x²+2xy+3y², not by x²+5y². */
+  ok : true,
+  for T in %form_class_roots(1, 0, 5, 3) do
+    if %form_norm1_seeds_definite(1, 0, 5, 3, T, -20) # [] then ok : false,
+  check_bool("norm1_def: non-principal class contributes nothing", ok),
+
+  /* ... while n' = 21 is represented, by all four of its roots */
+  ok : true,
+  for T in %form_class_roots(1, 0, 5, 21) do
+    if length(%form_norm1_seeds_definite(1, 0, 5, 21, T, -20)) # 2 then ok : false,
+  check_bool("norm1_def: principal class contributes 2 points per root", ok),
+
+  /* NOTE: the completeness sweep against the scan lives in Task 5's
+     test_elliptic_congruence_item27, not here -- it needs
+     %solve_elliptic_scan_path, which Task 4 creates.  Everything in THIS
+     function is self-contained, so this task ends at 0 failed like every
+     other. */
+
+  /* guards */
+  check_bool("norm1_def: rejects non-positive n'",
+             errcatch(%form_norm1_seeds_definite(1, 0, 1, -5, 2, -4)) = []),
+  check_bool("norm1_def: rejects a T that is not a congruence root",
+             errcatch(%form_norm1_seeds_definite(1, 0, 1, 5, 1, -4)) = []),
+  check_bool("norm1_def: rejects a mismatched discriminant",
+             errcatch(%form_norm1_seeds_definite(1, 0, 1, 5, 2, -8)) = []),
+
+  print("")
+)$
+
 /* 2×2 nested-list matrix product. The library represents matrices as nested
  * lists, not Maxima `matrix` objects, so `.` does not apply. */
 %tst_matmul(A, B) := [[A[1][1]*B[1][1] + A[1][2]*B[2][1],
@@ -4963,6 +5020,7 @@ run_all_tests() := block([],
   test_form_class_roots(),
   test_form_reduce_definite(),
   test_definite_rep_ones(),
+  test_form_norm1_seeds_definite(),
   test_form_norm1_seeds(),
   test_form_automorph(),
   test_invert_recurrence(),
