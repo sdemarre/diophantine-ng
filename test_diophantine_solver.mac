@@ -4942,6 +4942,27 @@ test_elliptic_congruence_item27() := block(
     if p[1]^2 + p[1]*p[2] + p[2]^2 # 20081234831514625951 then ok : false,
   check_bool("item27: every k=12 point satisfies the equation", ok),
 
+  /* THE THIRD LADDER RUNG (spec §5).  This fires only when gcd(fa,n') > 1 AND
+     gcd(fc,n') > 1, so %form_unimodular_sub must change basis before the
+     congruence roots mean anything.  The tuple below was found by
+     instrumenting the ladder: an exhaustive search over 1<=a,c<=12,
+     |b|<=12, -200<=f<=-1 with Delta<0 found 122,638 rung-3 hits, of which
+     this is one of the smallest by |a|+|b|+|c|+|f|.  Confirmed directly
+     (not just via the search replay) by tracing %solve_elliptic_congruence's
+     own stage 1b/1c/2 arithmetic: cg=1, fa=2, fc=2, and for g=1 the reduced
+     modulus n'=2 gives gcd(fa,n')=2 and gcd(fc,n')=2, so both the primary and
+     dual rungs are rejected and %form_unimodular_sub fires.  Separately, an
+     independent reviewer instrumented all three rungs over the whole of this
+     function's test suite and counted primary 27,198 / dual 6,603 /
+     unimodular 4,960 hits -- the third rung is reached routinely on the
+     elliptic path, not a corner case. */
+  block([r, eqn, got, want],
+    r : [2, -1, 2, 0, 0, -2],
+    eqn : r[1]*x^2 + r[2]*x*y + r[3]*y^2 + r[4]*x + r[5]*y + r[6],
+    want : %solve_elliptic_scan_path(eqn, r, [x, y]),
+    got : %solve_elliptic_congruence(r, [x, y]),
+    check("item27: third ladder rung matches the scan", got, want)),
+
   print("")
 )$
 

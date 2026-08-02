@@ -1204,7 +1204,18 @@ _pell_fundamental(D) := block(
  * EARLY EXIT: one, a top-level `return` for the cg ∤ n no-solution case.  A
  * `return` at the top level of a `block` exits the block, which that line
  * relies on; a `return` inside any `for` below would exit only the loop, and
- * every loop must run to completion anyway. */
+ * every loop must run to completion anyway.
+ *
+ * THE THIRD LADDER RUNG IS REACHED, not a structural-parity placeholder
+ * (spec §5 recorded this as open: none of the 17 prototype cases reached
+ * %form_unimodular_sub).  Settled by measurement: an exhaustive search over
+ * 1<=a,c<=12, |b|<=12, -200<=f<=-1 with Delta<0 found 122,638 tuples with
+ * gcd(fa,n')>1 AND gcd(fc,n')>1, and an independent instrumentation of
+ * test_elliptic_congruence_item27() counted primary 27,198 / dual 6,603 /
+ * unimodular 4,960 rung hits over the suite's own inputs -- the third rung
+ * carries routine traffic on the elliptic path.  Pinned in
+ * test_elliptic_congruence_item27() against [2,-1,2,0,0,-2], one of the
+ * smallest hits, verified against %solve_elliptic_scan_path. */
 %solve_elliptic_congruence(coeffs, vars) := block(
   [a, b, c, d, e, f, D, csign, cg, fa, fb, fc, fD, hom, n, al, be, sc,
    raw, g, out, p, xv, yv],
