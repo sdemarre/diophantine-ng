@@ -39,6 +39,20 @@
  *      corrupts the key symmetrically and the lookup still matches by
  *      accident, so quoting only the reads breaks solves that used to work.
  *
+ *      The same applies to the BRANCH TAG vocabulary — 'all, 'param,
+ *      'parametric, 'fixed_v1, 'fixed_v2 — which is data in exactly the same
+ *      sense: produced by _solve_linear / _solve_xy_only / the parabolic path,
+ *      consumed by %parabolic_from_linear, %all_branches_constant,
+ *      %lines_solution_set, solution_set and print_solutions.  Quote it on
+ *      both sides.  Symmetric corruption hides the control-flow half of this
+ *      but not the other two: the caller's value LEAKS INTO the emitted
+ *      answer (solution_form came back [99,3,-2,1,-1]), and ALIASING one tag
+ *      to another merges two cases rather than cancelling.
+ *
+ *      `all` is the one member a caller cannot reach — Maxima protects it as
+ *      a read-only keyword, so even a block local named `all` errors.  It is
+ *      quoted for uniformity, not because it was ever exploitable.
+ *
  *   2. Subscripted names built from a USER variable use arraymake(v, [i]),
  *      not subvar(v, i).  `subvar` evaluates v's value, so a caller with
  *      anything bound to the user's variable name gets that value spliced
@@ -50,7 +64,9 @@
  *      left-hand side.  This is why seeds stayed correct while the
  *      recurrence around them was being corrupted.
  *
- * Regression tests: test_symbol_hygiene_item16 in test_diophantine_solver.mac.
+ * Regression tests: test_symbol_hygiene_item16 (assoc keys, subvar) and
+ * test_symbol_hygiene_item18 (the branch tag vocabulary) in
+ * test_diophantine_solver.mac.
  * ----------------------------------------------------------------------
  * HOUSE RULE: infinite_p is DERIVED, never written by a solver branch.
  *
@@ -564,7 +580,7 @@ test_solubility(eqn) := block([result, coeffs, vars, primes, p, obstruction,
 
 /* Solve d*x + e*y + f = 0 */
 /* Returns [solvable_p, solution_form] where solution_form is:
- *   [parametric, x_step, y_step, x0, y0] meaning
+ *   ['parametric, x_step, y_step, x0, y0] meaning
  *   x = x0 + x_step * t, y = y0 + y_step * t */
 _solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
@@ -572,7 +588,7 @@ _solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
 
   if d = 0 and e = 0 then (
     if f = 0 then
-      return([true, [all, "all (v1,v2) pairs are solutions"]])
+      return([true, ['all, "all (v1,v2) pairs are solutions"]])
     else
       return([false, "no solution (0 ≠ 0)"])
   ),
@@ -580,7 +596,7 @@ _solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
   if d = 0 then (
     /* e*y + f = 0 */
     if mod(f, e) = 0 then
-      return([true, [fixed_v2, -f/e]])
+      return([true, ['fixed_v2, -f/e]])
     else
       return([false, "no integer solution"])
   ),
@@ -588,7 +604,7 @@ _solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
   if e = 0 then (
     /* d*x + f = 0 */
     if mod(f, d) = 0 then
-      return([true, [fixed_v1, -f/d]])
+      return([true, ['fixed_v1, -f/d]])
     else
       return([false, "no integer solution"])
   ),
@@ -605,7 +621,7 @@ _solve_linear(coeffs, vars) := block([d, e, f, v1, v2, egcd, g, u, v],
   u : egcd[2], v : egcd[3],
   /* Particular solution: x0 = -(f/g)*u, y0 = -(f/g)*v */
   /* General: x = x0 + (e/g)*t, y = y0 - (d/g)*t */
-  return([true, [parametric, e/g, -(d/g), -(f/g)*u, -(f/g)*v]])
+  return([true, ['parametric, e/g, -(d/g), -(f/g)*u, -(f/g)*v]])
 )$
 
 /* Solve b*xy + d*x + e*y + f = 0 */
@@ -621,7 +637,7 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
     /* (b*x+e)(b*y+d) = 0 means b*x+e = 0 OR b*y+d = 0: the solution set is one
        or TWO LINES, not a finite point set (TODO item 10).
 
-       Emit _solve_linear's tag vocabulary ([fixed_v1, k] / [fixed_v2, k], see
+       Emit _solve_linear's tag vocabulary (['fixed_v1, k] / ['fixed_v2, k], see
        :344 and :352) rather than a bespoke shape.  The previous shape,
        [fixed_v1 = -e/b, "v2 is any integer"], put an English sentence in a
        list element; nothing downstream could read it, so solution_set's
@@ -639,9 +655,9 @@ _solve_xy_only(coeffs, vars) := block([b, d, e, f, v1, v2, M, divs, solutions, d
        guards back into d-then-e reading order: solution_set and the tests
        depend on the emitted order. */
     if mod(d, b) = 0 then
-      solutions : cons([fixed_v2, -d/b], solutions),
+      solutions : cons(['fixed_v2, -d/b], solutions),
     if mod(e, b) = 0 then
-      solutions : cons([fixed_v1, -e/b], solutions),
+      solutions : cons(['fixed_v1, -e/b], solutions),
     return(solutions)
   ),
 
@@ -833,7 +849,7 @@ _pell_fundamental(D) := block(
  * Return shape — %solve_parabolic (and its helpers below) return a LIST
  * of "branches". Each branch is one of:
  *
- *   [param, [xA,xB,xC], [yA,yB,yC]]
+ *   ['param, [xA,xB,xC], [yA,yB,yC]]
  *     For every integer t:
  *       x = xA*t^2 + xB*t + xC
  *       y = yA*t^2 + yB*t + yC
@@ -841,7 +857,7 @@ _pell_fundamental(D) := block(
  *     (xA/yA = 0 gives a linear-in-t, i.e. straight-line, branch — the
  *     common case; both nonzero gives a genuinely quadratic-in-t curve).
  *     t ranges over ALL of ℤ for a single branch.
- *   [all]
+ *   ['all]
  *     Every integer pair (x,y) is a solution (degenerate 0=0 case).
  *
  * An empty list [] means the equation is parabolic but PROVABLY has no
@@ -891,7 +907,7 @@ _pell_fundamental(D) := block(
 
 /* Solve alpha*x + gamma*y = target for all integer (x,y), alpha > 0.
  * Returns [] if unsolvable, else a single-element list holding one
- * [param, [xA,xB,xC], [yA,yB,yC]] branch (linear in t). */
+ * ['param, [xA,xB,xC], [yA,yB,yC]] branch (linear in t). */
 %parabolic_line(alpha, gamma, target) := block([egcd, g, u, v, x0, y0],
   egcd : %extended_gcd(alpha, gamma),
   g : egcd[1], u : egcd[2], v : egcd[3],
@@ -899,7 +915,7 @@ _pell_fundamental(D) := block(
   if mod(target, g) # 0 then return([]),
   x0 : (target/g) * u,
   y0 : (target/g) * v,
-  [[param, [0, gamma/g, x0], [0, -alpha/g, y0]]]
+  [['param, [0, gamma/g, x0], [0, -alpha/g, y0]]]
 )$
 
 /* Shared helper for the "quadratic numerator over a fixed denominator"
@@ -922,7 +938,7 @@ _pell_fundamental(D) := block(
     ny : yA*r^2 + yB*r + yC,
     if mod(nx, DEN) = 0 and mod(ny, DEN) = 0 then
       branches : endcons(
-        [param,
+        ['param,
          [xA*m*sgn, sgn*(2*xA*r + xB), nx/DEN],
          [yA*m*sgn, sgn*(2*yA*r + yB), ny/DEN]],
         branches)
@@ -932,19 +948,19 @@ _pell_fundamental(D) := block(
 
 /* Degenerate case a = c = 0 (then b = 0 too, since D = b² = 0):
  * d*x + e*y + f = 0. Delegate to the existing linear solver (Section E)
- * and translate its result into the [param,...] / [all] shape. */
+ * and translate its result into the ['param,...] / ['all] shape. */
 %parabolic_from_linear(coeffs, vars) := block([lin, form],
   lin : _solve_linear(coeffs, vars),
   if lin[1] = false then return([]),
   form : lin[2],
-  if form[1] = all then return([[all]]),
-  if form[1] = parametric then
-    /* form = [parametric, xstep, ystep, x0, y0] */
-    return([[param, [0, form[2], form[4]], [0, form[3], form[5]]]]),
-  if form[1] = fixed_v1 then
-    return([[param, [0, 0, form[2]], [0, 1, 0]]]),
-  if form[1] = fixed_v2 then
-    return([[param, [0, 1, 0], [0, 0, form[2]]]]),
+  if form[1] = 'all then return([['all]]),
+  if form[1] = 'parametric then
+    /* form = ['parametric, xstep, ystep, x0, y0] */
+    return([['param, [0, form[2], form[4]], [0, form[3], form[5]]]]),
+  if form[1] = 'fixed_v1 then
+    return([['param, [0, 0, form[2]], [0, 1, 0]]]),
+  if form[1] = 'fixed_v2 then
+    return([['param, [0, 1, 0], [0, 0, form[2]]]]),
   []
 )$
 
@@ -958,7 +974,7 @@ _pell_fundamental(D) := block(
     roots : %quadratic_int_roots(c, e, f),
     branches : [],
     for r0 in roots do
-      branches : endcons([param, [0, 1, 0], [0, 0, r0]], branches),
+      branches : endcons(['param, [0, 1, 0], [0, 0, r0]], branches),
     return(branches)
   ),
 
@@ -976,7 +992,7 @@ _pell_fundamental(D) := block(
     roots : %quadratic_int_roots(a, d, f),
     branches : [],
     for r0 in roots do
-      branches : endcons([param, [0, 0, r0], [0, 1, 0]], branches),
+      branches : endcons(['param, [0, 0, r0], [0, 1, 0]], branches),
     return(branches)
   ),
 
@@ -1043,7 +1059,7 @@ _pell_fundamental(D) := block(
   %parabolic_general(coeffs, vars)
 )$
 
-/* Verify one [param, [xA,xB,xC], [yA,yB,yC]] branch by substituting a
+/* Verify one ['param, [xA,xB,xC], [yA,yB,yC]] branch by substituting a
  * concrete integer t into the original equation and checking for 0. */
 %parabolic_branch_check(eqn, v1, v2, branch, t_val) := block([xp, yp, xv, yv],
   xp : branch[2], yp : branch[3],
@@ -2472,7 +2488,7 @@ _pell_fundamental(D) := block(
  * Each line is handed to _solve_linear rather than parametrised here — it
  * already reduces by the gcd and already owns the tag vocabulary.  It also
  * handles a vanishing coefficient DIFFERENTLY: such a line is a coordinate
- * axis and comes back as [fixed_v1, ·] or [fixed_v2, ·] rather than a
+ * axis and comes back as ['fixed_v1, ·] or ['fixed_v2, ·] rather than a
  * parametric pair, so THE BRANCH LIST IS MIXED and a consumer assuming one tag
  * is wrong (TODO item 20; x²+xy and 5x²−5xy are the reproducers, one per sign
  * of b, and 3x²+xy−x is the with-linear-terms one).
@@ -2782,11 +2798,11 @@ _pell_fundamental(D) := block(
 )$
 
 /* True iff EVERY parabolic branch has both coordinate polynomials constant,
- * i.e. every branch is [param, [0,0,C], [0,0,C']] and so describes a single
+ * i.e. every branch is ['param, [0,0,C], [0,0,C']] and so describes a single
  * point rather than a family.
  *
- * A branch is [param, [xA,xB,xC], [yA,yB,yC]] meaning v = A*t^2 + B*t + C, or
- * the degenerate [all] (both variables free), which is never constant and is
+ * A branch is ['param, [xA,xB,xC], [yA,yB,yC]] meaning v = A*t^2 + B*t + C, or
+ * the degenerate ['all] (both variables free), which is never constant and is
  * only ONE element long — so test br[1] before indexing br[2]/br[3].
  *
  * Not observed on any input: x^2+2xy+y^2+x-y-2 gives branches with non-zero t
@@ -2798,7 +2814,7 @@ _pell_fundamental(D) := block(
   if form = [] then return(false),
   res : true,
   for br in form do
-    if br[1] = all then res : false
+    if br[1] = 'all then res : false
     elseif br[2][1] # 0 or br[2][2] # 0
         or br[3][1] # 0 or br[3][2] # 0 then res : false,
   res)$
@@ -2915,8 +2931,10 @@ _pell_fundamental(D) := block(
 
 /* Top-level dispatcher: classify, test local solubility, then route to
  * the case-specific solver (Sections E–I). Returns a `key = value`
- * association list — read fields with assoc(key, result), NOT
+ * association list — read fields with assoc('key, result), NOT
  * result[key] (integer-indexing does not do a symbolic lookup here).
+ * Quote the key: a caller who has bound e.g. `type` reads a corrupted one
+ * otherwise (file-header HOUSE RULE).
  *
  * Common fields on every result: equation, coefficients, type,
  * discriminant, soluble, obstruction, infinite_p, method.  infinite_p is on
@@ -3330,12 +3348,12 @@ solve_diophantine(eqn, [opt]) := block([full, details],
 %lines_solution_set(form, v1, v2, tt) := block([res, br],
   res : [],
   for br in form do (
-    if br[1] = fixed_v1 then
+    if br[1] = 'fixed_v1 then
       res : endcons([v1 = br[2], v2 = tt], res)
-    elseif br[1] = fixed_v2 then
+    elseif br[1] = 'fixed_v2 then
       res : endcons([v1 = tt, v2 = br[2]], res)
-    elseif br[1] = parametric then
-      /* [parametric, x_step, y_step, x0, y0] */
+    elseif br[1] = 'parametric then
+      /* ['parametric, x_step, y_step, x0, y0] */
       res : endcons([v1 = br[4] + br[2]*tt, v2 = br[5] + br[3]*tt], res)
   ),
   res
@@ -3408,14 +3426,14 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
       block([form, tt, ss, res],
         form : assoc('solution_form, result),
         tt : %param_sym('t),
-        if form[1] = all then (
+        if form[1] = 'all then (
           ss : %param_sym('s),
           res : [[v1 = tt, v2 = ss]]
-        ) else if form[1] = fixed_v1 then
+        ) else if form[1] = 'fixed_v1 then
           res : [[v1 = form[2], v2 = tt]]
-        else if form[1] = fixed_v2 then
+        else if form[1] = 'fixed_v2 then
           res : [[v1 = tt, v2 = form[2]]]
-        else if form[1] = parametric then
+        else if form[1] = 'parametric then
           res : [[v1 = form[4] + form[2]*tt, v2 = form[5] + form[3]*tt]]
         else
           res : [],
@@ -3430,11 +3448,11 @@ solution_set(result) := block([type_str, vs, v1, v2, sols, pts, s],
         tt : %param_sym('t),
         res : [],
         for br in form do (
-          if br[1] = all then (
+          if br[1] = 'all then (
             ss : %param_sym('s),
             res : endcons([v1 = tt, v2 = ss], res)
           ) else
-            /* br = [param, [xA,xB,xC], [yA,yB,yC]] : v = A*t^2 + B*t + C */
+            /* br = ['param, [xA,xB,xC], [yA,yB,yC]] : v = A*t^2 + B*t + C */
             res : endcons(
               [v1 = br[2][1]*tt^2 + br[2][2]*tt + br[2][3],
                v2 = br[3][1]*tt^2 + br[3][2]*tt + br[3][3]],

@@ -75,6 +75,18 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > a sixth emitted parameter the analysis had missed and left one follow-up,
 > item 21(c).
 
+> **Item 18 is RESOLVED**, closing the symbol-hygiene family that items 16 and
+> 17 opened: the branch-tag vocabulary (`all`, `param`, `parametric`,
+> `fixed_v1`, `fixed_v2`) is now quoted on both the produce and consume sides,
+> as are the suite's 143 bare `assoc` reads and 15 `%tst_nassoc` calls. Suite:
+> **825 passed, 0 failed** (818 before, plus 7 new). **It filed itself as a
+> latent trap and was in fact a live public-API defect**: a caller holding
+> `parametric` got `solution_form = [99, 3, -2, 1, -1]` back and
+> `print_solutions` rendered it, because the symmetric cancellation the item
+> reasoned from protects control flow but not the emitted answer — and does not
+> survive aliasing one tag to another at all. See item 18 for both measurements
+> and for why `all` was never exploitable.
+
 ## 1. PQa depth: the LMM extra-period stub, and the live path's class-enumeration depth
 
 **Where:** `diophantine_solver.mac:2085` (the extra-period arm), inside the LMM
@@ -2108,9 +2120,84 @@ stable equivalent — but it argues for keeping the blast radius small:
   symbol with the integer feature — since that is the failure the manual warns
   about and it is silent.
 
-## 18. Bare data symbols: the tag vocabulary and some `assoc` keys are still unquoted
+## 18. Bare data symbols: the tag vocabulary and some `assoc` keys are still unquoted — RESOLVED
 
-**Status: open. Pre-existing HOUSE RULE gap, shared by `_solve_linear`,
+**Resolved (2026-08-02)** by the single symmetric sweep this item asked for.
+Suite **818 → 825 passed, 0 failed** (7 new assertions,
+`test_symbol_hygiene_item18`). The original report is preserved below; what
+follows is what the work changed and, more usefully, the two things the report
+got wrong.
+
+**The sweep, by the numbers.** The tag vocabulary (`all`, `param`,
+`parametric`, `fixed_v1`, `fixed_v2`) was quoted at **6 producer and 13
+consumer sites** in `diophantine_solver.mac` and ~20 in the suite. The
+`assoc`-key half was **143 bare reads plus 15 `%tst_nassoc` call sites** in
+`test_diophantine_solver.mac` — not "a handful" and not "the four reads in
+`%points_in_box`" as filed. That estimate was not wrong when written; the suite
+has roughly doubled (about 460 assertions to 818) since, and the pattern grew
+with it. The three genuinely-bare survivors are correct and must stay: the
+HOUSE RULE's own counterexample at `diophantine_solver.mac:34`, the `key`
+metavariable in two prose comments, and `%param_sym`'s `slot`/`%tst_nassoc`'s
+`key`, which are real variables rather than data.
+
+### The report's symmetric-cancellation argument was incomplete
+
+The item justified its "a partial fix is worse than none" rule with symmetric
+cancellation: bare on both sides, a caller's binding corrupts producer and
+consumer alike and the lookup still matches. That is true, and it is why the
+suite never caught this — but **cancellation protects the control flow only. It
+does not protect the answer, and it does not survive aliasing.** Both were
+measured on the unfixed library:
+
+1. **The caller's value leaks into the emitted result.** With `parametric : 99`
+   held by the caller, `solve_diophantine(6x+9y+3, true)` returned
+   `solution_form = [99, 3, -2, 1, -1]`, and `print_solutions` rendered it that
+   way. The branch dispatch was right the whole time; the data handed back was
+   garbage. Same for `fixed_v1`, `fixed_v2` and `param` on their paths.
+2. **Aliasing one tag to another merges two cases instead of cancelling.** With
+   `fixed_v1 : parametric`, `%solve_parabolic(3x+6, …)` reads the two-slot
+   `[fixed_v1, k]` form through `%parabolic_from_linear`'s five-slot parametric
+   arm and **errors outright** (`errcatch` → `[]` where clean returns
+   `[['param, [0,0,-2], [0,1,0]]]`).
+
+So this was a live defect on the public API, not only a latent-trap item. Both
+vectors are pinned by `test_symbol_hygiene_item18`, in item 16's style: every
+dirty answer is compared against the same solve from a clean caller, so the
+expected value is derived rather than transcribed.
+
+### `all` was never exploitable, and that is a Maxima fact worth keeping
+
+**`all` is a read-only Maxima keyword.** `all : 99` errors with
+`assignment: attempting to assign read-only variable all`, and so does
+`block([all], all : 99, …)` and a function parameter named `all`. Maxima
+refuses the binding at every level, so the one tag the report listed first is
+the one a caller could never reach. It is quoted for uniformity with the rest
+of the vocabulary, not because it was a hazard. Two assertions pin this so the
+reason is on record rather than rediscovered — and note the general lesson for
+the rest of the file: **protected symbols are immune to the whole item 16/18
+defect class**, so checking `errcatch(sym : 1) = []` is a cheap way to tell a
+real vector from a theoretical one.
+
+### One process note, because it nearly shipped a half-sweep
+
+The rewrite and its verification used the same regex, anchored `\b(assoc|…)\(`.
+`\b` does not match before `%`, and inside `%tst_nassoc(` the substring
+`assoc(` is preceded by a word character — so **all 15 `%tst_nassoc` call sites
+were invisible to both the fix and the "nothing left to do" check**, which
+reported clean. They were caught only by re-scanning with an unanchored
+pattern. A grep that finds no matches is evidence about the pattern, not about
+the file; for a sweep whose whole premise is that partial application is worse
+than none, verify with a pattern built independently of the one used to edit.
+
+**HOUSE RULE header updated** (`diophantine_solver.mac:33-53`): rule 1 now
+names the branch-tag vocabulary explicitly alongside `assoc` keys, records that
+cancellation does not cover leakage or aliasing, and notes the `all` exception.
+`%points_in_box`'s header comment, which pointed here as the reason its reads
+were bare, now records them as swept.
+
+### Original report
+
+**Status: was open. Pre-existing HOUSE RULE gap, shared by `_solve_linear`,
 `_solve_xy_only` and `solution_set`, plus a handful of `assoc` reads in the
 test suite. Deliberately not fixed here — see "Why this was not fixed"
 below.**
@@ -2550,9 +2637,9 @@ still consults the argument in one place — the fallback for a degenerate close
 form with no free symbol — where the substitution is a no-op either way, so the
 fallback goes with it.
 
-**Related:** item 18 (bare data symbols) and item 19
-(`check_bool`/`check_not` silently no-op) are the other two follow-ups filed
-from the same branch. Item 19 is the reason (b) is worth caring about: a suite
+**Related:** item 18 (bare data symbols, RESOLVED) and item 19
+(`check_bool`/`check_not` silently no-op, RESOLVED) are the other two
+follow-ups filed from the same branch, leaving this one the last of the three. Item 19 is the reason (b) is worth caring about: a suite
 with no total-count assertion cannot tell a vacuous pass from a real one — and
 item 17's implementation hit exactly that: a `check_not(..., boundp(u))`
 assertion printed nothing at all instead of failing, because Maxima has no
