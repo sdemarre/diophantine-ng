@@ -4807,6 +4807,144 @@ test_solubility_item24() := block([r],
  * lexicographic, and dio_points (the item 25 oracle) deliberately sorts the
  * other way — so this scan cannot simply reuse it, and the assertions below
  * pin the emitted order exactly rather than as a set. */
+
+/* ========== item 27: the congruence elliptic solver ========================
+ *
+ * The scan is Theta(sqrt n) while the output is O(n^eps): 1,019,708,311 scan
+ * steps for 12,288 answers.  %solve_elliptic_congruence replaces it with a
+ * congruence solve whose cost follows the factorisation of n.
+ *
+ * TWO KINDS OF ASSERTION HERE, and they are doing different jobs.  The
+ * differential sweep is the CORRECTNESS gate -- the retained scan is an
+ * independent implementation and the two must agree element for element,
+ * including order.  The acceptance set is the ASYMPTOTIC gate: its counts come
+ * from the closed form 6*2^k for squarefree n with k primes = 1 mod 3, so they
+ * are known independently of both implementations, and the last row is one the
+ * scan cannot deliver at all in reasonable time.
+ *
+ * ELEMENT-BY-ELEMENT, not set comparison.  %elliptic_sort exists precisely so
+ * this can be `=` on two lists; weakening it to setify() would stop testing the
+ * published order and would let an ordering regression through. */
+test_elliptic_congruence_item27() := block(
+  [ok, cnt, t0, elapsed, r, p, cf, a, b, c, d, e, f],
+  print("--- %solve_elliptic_congruence (item 27) ---"),
+
+  /* ---- differential sweep against the retained scan ---- */
+  ok : true,  cnt : 0,
+  t0 : elapsed_real_time(),
+  for a : 1 thru 3 do for b : -2 thru 2 do for c : 1 thru 3 do
+    if b^2 - 4*a*c < 0 then
+      for d : -1 thru 1 do for e : -1 thru 1 do for f : -20 thru 0 do
+        block([eqn, sgn, aa, bb, cc, dd, ee, ff, got, want],
+          /* both definiteness signs: sgn = -1 negates the whole equation, which
+             preserves the solution set and exercises stage 1a */
+          for sgn in [1, -1] do (
+            aa : sgn*a, bb : sgn*b, cc : sgn*c,
+            dd : sgn*d, ee : sgn*e, ff : sgn*f,
+            eqn : aa*x^2 + bb*x*y + cc*y^2 + dd*x + ee*y + ff,
+            want : %solve_elliptic_scan_path(eqn, [aa,bb,cc,dd,ee,ff], [x, y]),
+            got  : %solve_elliptic_congruence([aa,bb,cc,dd,ee,ff], [x, y]),
+            cnt : cnt + 1,
+            if got # want then (
+              ok : false,
+              if cnt < 2000 then (
+                print("    DIFFERENTIAL MISMATCH for ",
+                      [aa,bb,cc,dd,ee,ff]),
+                print("      congruence: ", got),
+                print("      scan      : ", want))))),
+  elapsed : elapsed_real_time() - t0,
+  print("    (differential sweep: ", cnt, " equations in ", elapsed, " s)"),
+  check_bool("item27: congruence matches the scan element-for-element", ok),
+
+  /* ---- structured cases the sweep's small coefficients cannot reach ---- */
+  ok : true,
+  for cf in [ [1, 0, 1, 0, 0, -25],         /* square scale g = 5        */
+             [1, 0, 1, 0, 0, -1105],        /* four prime factors        */
+             [2, 2, 2, 0, 0, -42],          /* content cg = 2            */
+             [3, 0, 3, 6, 9, -30],          /* content cg = 3, d,e != 0  */
+             [1, 0, 5, 0, 0, -21],          /* class number 2, soluble   */
+             [1, 0, 5, 0, 0, -3],           /* class number 2, insoluble */
+             [5, 0, 1, 0, 0, -21],          /* dual ladder rung          */
+             [1, 1, 1, 7, -3, -100],        /* hexagonal, d,e != 0       */
+             [4, 2, 3, 0, 0, -44],
+             [6, 3, 2, 1, 1, -60],
+             [1, 0, 1, 0, 0, 1],            /* insoluble, n < 0          */
+             [1, 0, 1, 0, 0, 0],            /* degenerate, n = 0         */
+             [1, 0, 1, -4, -6, 4] ] do
+    block([eqn, got, want],
+      eqn : cf[1]*x^2 + cf[2]*x*y + cf[3]*y^2 + cf[4]*x + cf[5]*y + cf[6],
+      want : %solve_elliptic_scan_path(eqn, cf, [x, y]),
+      got  : %solve_elliptic_congruence(cf, [x, y]),
+      if got # want then (
+        ok : false,
+        print("    STRUCTURED MISMATCH for ", cf),
+        print("      congruence: ", got),
+        print("      scan      : ", want))),
+  check_bool("item27: congruence matches the scan on the structured cases", ok),
+
+  /* ---- %form_norm1_seeds_definite is COMPLETE, which is the claim that
+         replaces %form_coset_closure (spec §4).  The union over all congruence
+         roots must be the entire PRIMITIVE solution set of the homogeneous
+         equation -- imprimitive representations are the driver's g-scaling
+         pass, not this function's job.  Lives here rather than in
+         test_form_norm1_seeds_definite because it needs the scan. ---- */
+  ok : true,
+  for cnt : 1 thru 60 do block([got, want, T],
+    got : [],
+    for T in %form_class_roots(1, 1, 1, cnt) do
+      got : append(got, %form_norm1_seeds_definite(1, 1, 1, cnt, T, -3)),
+    got  : sort(listify(setify(got))),
+    want : sort(sublist(%solve_elliptic_scan_path(x^2 + x*y + y^2 - cnt,
+                                                  [1,1,1,0,0,-cnt], [x, y]),
+                        lambda([p], gcd(p[1], p[2]) = 1))),
+    if got # want then (
+      ok : false,
+      print("    INCOMPLETE at n = ", cnt),
+      print("      got : ", got),
+      print("      want: ", want))),
+  check_bool("item27: seeds are complete -- union over roots = all primitive reps, n<=60",
+             ok),
+
+  /* ---- acceptance set: counts from 6*2^k, independent of both paths ---- */
+  check("item27: x²+xy+y²=53599 has 96 solutions",
+        length(%solve_elliptic_congruence([1,1,1,0,0,-53599], [x, y])), 96),
+  check("item27: x²+xy+y²=1983163 has 192 solutions",
+        length(%solve_elliptic_congruence([1,1,1,0,0,-1983163], [x, y])), 192),
+  check("item27: x²+xy+y²=85276009 has 384 solutions",
+        length(%solve_elliptic_congruence([1,1,1,0,0,-85276009], [x, y])), 384),
+
+  /* k = 11.  The scan needs 1,019,708,311 steps and 18.4 s for this. */
+  t0 : elapsed_real_time(),
+  r : %solve_elliptic_congruence([1,1,1,0,0,-194963444966161417], [x, y]),
+  elapsed : elapsed_real_time() - t0,
+  check("item27: k=11 has 12288 solutions", length(r), 12288),
+  print("    (k=11: ", elapsed, " s; the scan takes 18.4 s)"),
+  check_bool("item27: k=11 completes in under 30 s", elapsed < 30.0),
+
+  /* the sheared version -- same n, same solution set under y -> y+5x */
+  check("item27: 31x²+11xy+y²=k11 also has 12288 solutions",
+        length(%solve_elliptic_congruence([31,11,1,0,0,-194963444966161417],
+                                          [x, y])), 12288),
+
+  /* k = 12.  THE TARGET: item 27 filed this row as currently intractable --
+     10,348,909,077 scan steps, ~5 minutes, with Delta_y crossing into bignum. */
+  t0 : elapsed_real_time(),
+  r : %solve_elliptic_congruence([1,1,1,0,0,-20081234831514625951], [x, y]),
+  elapsed : elapsed_real_time() - t0,
+  check("item27: k=12 has 24576 solutions", length(r), 24576),
+  print("    (k=12: ", elapsed, " s; the scan is ~5 min)"),
+  check_bool("item27: k=12 completes in under 60 s", elapsed < 60.0),
+
+  /* verify the k=12 points rather than trusting the count.  `p` is a distinct
+     loop variable -- `for r in r` would rebind the list it is iterating. */
+  ok : true,
+  for p in r do
+    if p[1]^2 + p[1]*p[2] + p[2]^2 # 20081234831514625951 then ok : false,
+  check_bool("item27: every k=12 point satisfies the equation", ok),
+
+  print("")
+)$
+
 test_elliptic_scan_item13() := block([t0, elapsed, r],
   print("--- %elliptic_scan (item 13: the scan, compiled) ---"),
 
@@ -5056,6 +5194,7 @@ run_all_tests() := block([],
   test_lisp_oracle_item25(),
   test_fast_oracle_item25b(),
   test_solubility_item24(),
+  test_elliptic_congruence_item27(),
   test_elliptic_scan_item13(),
   test_elliptic_bounds_item5(),
   print(""),
