@@ -827,8 +827,16 @@ _pell_fundamental(D) := block(
  * the true bound and the computed one would need k·M strictly between two
  * consecutive integers.  Perfect-square disc_quad is the equality case and
  * needs no separate branch.  No widening, and none wanted: a widened range
- * would now be scanning x values already proven inadmissible. */
-%solve_elliptic(eqn, coeffs, vars) := block([
+ * would now be scanning x values already proven inadmissible.
+ *
+ * RETAINED, NOT DISPATCHED (TODO item 27).  This is the Theta(sqrt n) scan.
+ * %solve_elliptic now dispatches to %solve_elliptic_congruence instead, and
+ * this function survives as the differential oracle for it -- exactly as item 6
+ * retained %solve_hyperbolic_old_path.  It is only fast enough to serve as one
+ * because item 13 compiled its inner loop; when item 13 was filed it was not.
+ * Its output ORDER is the published contract that the congruence path sorts
+ * itself into, so changing the order here breaks that path's tests too. */
+%solve_elliptic_scan_path(eqn, coeffs, vars) := block([
   a, b, c, d, e, f, v1, v2,
   quad_A, quad_B, quad_C,
   disc_quad, scan_M, scan_s,
@@ -1102,6 +1110,195 @@ _pell_fundamental(D) := block(
   out
 )$
 
+/* Sort points into the scan's emitted order: x ascending, and within one x the
+ * +sqrt(Delta_y) root before the −sqrt(Delta_y) root.
+ *
+ * TODO item 27.  `csign` is the ORIGINAL c, before %solve_elliptic_congruence's
+ * negate-if-negative-definite step, because the order is a property of the
+ * equation the caller asked about.  For c > 0 the +sqrt root is the LARGER y,
+ * so the tie-break is descending; for c < 0 it is ascending.  Both measured
+ * against the scan on x²+y²=25 and −x²−y²+25=0:
+ *
+ *   c > 0:  [-5,0], [-4,3], [-4,-3], [-3,4], [-3,-4], [0,5], [0,-5], ...
+ *   c < 0:  [-5,0], [-4,-3], [-4,3], [-3,-4], [-3,4], [0,-5], [0,5], ...
+ *
+ * WHY SORTING IS ALLOWED HERE.  dio_elliptic.lisp's ORDER note says "do not
+ * tidy this into a sort", and that instruction is about THE SCAN, whose emitted
+ * order is the published contract.  It does not forbid sorting a DIFFERENT
+ * implementation into that same contract -- which is the only way the two paths
+ * can be compared element by element rather than as sets.  Measured at 0.014 s
+ * for 24,576 points, so it is free next to the solve.
+ *
+ * c = 0 cannot reach here: Delta = b²−4ac would be b² >= 0, not elliptic. */
+%elliptic_sort(pts, csign) := block([],
+  if csign = 0 then
+    error("%elliptic_sort: c = 0 is not an elliptic form"),
+  if csign > 0 then
+    sort(pts, lambda([p, q],
+      if p[1] # q[1] then p[1] < q[1] else p[2] > q[2]))
+  else
+    sort(pts, lambda([p, q],
+      if p[1] # q[1] then p[1] < q[1] else p[2] < q[2]))
+)$
+
+/* Solve a·x²+b·x·y+c·y²+d·x+e·y+f = 0 for Delta < 0 by congruence roots and
+ * definite-form reduction.  Returns ALL integer solutions as [[x1,y1], ...].
+ *
+ * TODO item 27, spec §1.  Replaces the Theta(sqrt n) scan
+ * (%solve_elliptic_scan_path), which is retained as this function's differential
+ * oracle.  Measured on item 27's two large acceptance rows:
+ *
+ *   n = 194963444966161417    12,288 points   0.878 s   (scan 18.4 s)
+ *   n = 20081234831514625951  24,576 points   2.167 s   (scan ~5 min)
+ *
+ * the second being the row item 27 called "currently intractable".
+ *
+ * SIX STAGES, mirroring %solve_hyperbolic_legendre stage for stage.  Only
+ * stage 4 and the dedup/sort are new code; 1b, 1c, 2, 3 and 5 are that
+ * function's helpers called unchanged:
+ *   1a. negate when a < 0                        (definite sign, below)
+ *   1b. content cg = gcd(a,b,c), fD = Delta/cg²
+ *   1c. %legendre_homogenize    D·x = X+alpha, D·y = Y+beta  ⇒  aX²+bXY+cY² = n
+ *   2.  %form_square_scales     per g with g²|n, solve n/g² primitively
+ *   3.  %form_class_roots       roots of a·T²+b·T+c ≡ 0 (mod n')
+ *   4.  %form_norm1_seeds_definite   reduce, filter on leading coeff 1, pull back
+ *   5.  integrality gate        x = (X+alpha)/sc, y = (Y+beta)/sc
+ *   6.  hashed dedup, then %elliptic_sort
+ *
+ * Reusing 1b–3 and 5 is why item 27's three listed hazards need no new work:
+ * d,e ≠ 0 landing on a coset is handled by the Legendre transform plus the
+ * stage-5 gate, non-primitive n by %form_square_scales, imprimitive forms by
+ * the content reduction.
+ *
+ * STAGE 1a.  Delta < 0 gives a definite form, but possibly NEGATIVE definite
+ * (a < 0, c < 0).  Gauss reduction assumes positive definite and stage 4
+ * requires R = a·n' > 0, so negating all six coefficients -- which preserves the
+ * solution set exactly -- runs unconditionally when a < 0 and nothing downstream
+ * needs a sign branch.  a = 0 cannot occur: Delta = b² >= 0 would not be
+ * elliptic, so a and c are both nonzero and share a sign.  The ORIGINAL c is
+ * kept in `csign` for stage 6, because the emitted order belongs to the
+ * equation the caller asked about, not to the negated one.
+ *
+ * DEGENERATE n, all three finite rather than erroneous:
+ *   cg ∤ n   -- genuine no-solution;
+ *   n < 0    -- a positive definite form takes no negative values;
+ *   n = 0    -- aX²+bXY+cY² = 0 with Delta < 0 forces X = Y = 0, so there is
+ *               exactly one candidate, which then faces the stage-5 gate like
+ *               any other.  Same degenerate-FINITE reasoning as
+ *               %solve_hyperbolic_legendre's n = 0 branch, reached by a
+ *               different route (there, Delta non-square).
+ *
+ * NO COSET CLOSURE AND NO NEGATION APPEND, unlike %solve_hyperbolic_legendre.
+ * Those exist because the PQa scan leaves the seed set partial before the gate;
+ * stage 4 here is complete.  See %form_norm1_seeds_definite's header.
+ *
+ * DEDUP IS HASHED, not `member` against a list.  Measured on the 24,576-point
+ * row, a member-based dedup costs 4.244 s -- twice the entire solve -- and
+ * removes nothing.  The hashed array follows %pqa_periods' precedent, including
+ * the `local(seen)` that stops the table persisting between calls; an unset
+ * entry evaluates to the noun seen[x,y], which is not `true`, so no
+ * initialisation pass is needed.  Dedup is kept rather than dropped because
+ * "removed nothing" is one measurement, not a proof that no g pass can collide
+ * with another.
+ *
+ * EARLY EXIT: one, a top-level `return` for the cg ∤ n no-solution case.  A
+ * `return` at the top level of a `block` exits the block, which that line
+ * relies on; a `return` inside any `for` below would exit only the loop, and
+ * every loop must run to completion anyway. */
+%solve_elliptic_congruence(coeffs, vars) := block(
+  [a, b, c, d, e, f, D, csign, cg, fa, fb, fc, fD, hom, n, al, be, sc,
+   raw, g, out, p, xv, yv],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  D : b^2 - 4*a*c,
+  if D >= 0 then
+    error("%solve_elliptic_congruence: expected Δ < 0, got ", D),
+
+  csign : c,
+
+  /* stage 1a */
+  if a < 0 then (
+    a : -a,  b : -b,  c : -c,  d : -d,  e : -e,  f : -f
+  ),
+
+  /* stage 1b */
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
+
+  /* stage 1c */
+  hom : %legendre_homogenize([a, b, c, d, e, f]),
+  n : hom[1],  al : hom[2],  be : hom[3],  sc : hom[4],
+  if cg > 1 then (
+    if not integerp(n/cg) then return([]),
+    n : n/cg
+  ),
+
+  raw : [],
+  if n = 0 then raw : [[0, 0]]
+  elseif n > 0 then
+    /* stage 2 */
+    for g in %form_square_scales(n) do block([npr, T, sd],
+      npr : n/g^2,
+      /* stage 3, on the T-reduction ladder; stage 4 inside */
+      if gcd(fa, npr) = 1 then (
+        for T in %form_class_roots(fa, fb, fc, npr) do
+          for sd in %form_norm1_seeds_definite(fa, fb, fc, npr, T, fD) do
+            raw : endcons([g*sd[1], g*sd[2]], raw)
+      ) elseif gcd(fc, npr) = 1 then (
+        /* dual rung: solve with (c,b,a) and swap the coordinates back */
+        for T in %form_class_roots(fc, fb, fa, npr) do
+          for sd in %form_norm1_seeds_definite(fc, fb, fa, npr, T, fD) do
+            raw : endcons([g*sd[2], g*sd[1]], raw)
+      ) else block([sub, i2, j2, m2, q2, a2, b2, c2],
+        sub : %form_unimodular_sub(fa, fb, fc, npr),
+        i2 : sub[1], j2 : sub[2], m2 : sub[3], q2 : sub[4],
+        a2 : sub[5], b2 : sub[6], c2 : sub[7],
+        for T in %form_class_roots(a2, b2, c2, npr) do
+          for sd in %form_norm1_seeds_definite(a2, b2, c2, npr, T, fD) do
+            raw : endcons([g*(i2*sd[1] + j2*sd[2]),
+                           g*(m2*sd[1] + q2*sd[2])], raw)
+      )
+    ),
+
+  /* stages 5 and 6 */
+  block([seen],
+    local(seen),
+    out : [],
+    for p in raw do (
+      xv : (p[1] + al)/sc,
+      yv : (p[2] + be)/sc,
+      if integerp(xv) and integerp(yv) and seen[xv, yv] # true then (
+        seen[xv, yv] : true,
+        out : endcons([xv, yv], out)
+      )
+    )
+  ),
+
+  %elliptic_sort(out, csign)
+)$
+
+/* Solve a·x²+b·x·y+c·y²+d·x+e·y+f = 0 for Delta < 0 (definite form).
+ * Returns ALL integer solutions as [[x1,y1], [x2,y2], ...].
+ *
+ * TODO item 27.  A dispatcher since the congruence rewrite: the Theta(sqrt n)
+ * scan that used to be this function's body is %solve_elliptic_scan_path, which
+ * is retained, still tested, and no longer dispatched to.  Item 6 set that
+ * precedent with %solve_hyperbolic_old_path, and the reason is the same -- one
+ * live path means one correctness surface, and the retired path becomes a
+ * differential oracle worth more than a second dispatch target.
+ *
+ * NO THRESHOLD.  Choosing the scan for narrow ranges and the congruence path
+ * above some width was considered and rejected: it keeps two live paths and a
+ * tuning constant, and it hides congruence-path bugs behind exactly the small
+ * cases the suite covers most heavily.
+ *
+ * `eqn` is unused, and `vars` is passed through unused as well.  Both are kept
+ * because %solve_diophantine_full calls this as
+ * %solve_elliptic(eqn, coeffs, vars) and %solve_elliptic_scan_path takes the
+ * same three arguments; changing the signature would desynchronise the two
+ * paths for no gain. */
+%solve_elliptic(eqn, coeffs, vars) := %solve_elliptic_congruence(coeffs, vars)$
+
 /* ================================================================ */
 /* Section H: Parabolic Solver                                      */
 /* ================================================================ */
@@ -1333,6 +1530,11 @@ _pell_fundamental(D) := block(
 /* ================================================================ */
 /* Section I: Hyperbolic Solver                                     */
 /* ================================================================ */
+
+/* NOTE (TODO item 27): %legendre_homogenize, %form_square_scales,
+ * %form_class_roots, %form_norm1_params and %form_unimodular_sub below are
+ * SHARED with Section G's %solve_elliptic_congruence, not hyperbolic-only.
+ * They live here for history, not because the elliptic path is a guest. */
 
 /* All z in [0, p^e - 1] with z² ≡ a (mod p^e).
  *
