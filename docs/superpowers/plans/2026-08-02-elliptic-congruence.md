@@ -534,26 +534,11 @@ test_form_norm1_seeds_definite() := block([r, ok, n, T, pts],
     if length(%form_norm1_seeds_definite(1, 0, 5, 21, T, -20)) # 2 then ok : false,
   check_bool("norm1_def: principal class contributes 2 points per root", ok),
 
-  /* COMPLETENESS: the union over all roots is the entire solution set of the
-     homogeneous equation, matching the scan.  This is the claim that replaces
-     %form_coset_closure. */
-  ok : true,
-  for n : 1 thru 60 do block([got, want],
-    got : [],
-    for T in %form_class_roots(1, 1, 1, n) do
-      got : append(got, %form_norm1_seeds_definite(1, 1, 1, n, T, -3)),
-    got  : sort(listify(setify(got))),
-    /* the scan finds imprimitive representations too, so compare only against
-       the primitive ones -- the g-scaling pass is the driver's job, not this
-       function's */
-    want : sort(sublist(%solve_elliptic_scan_path(x^2+x*y+y^2-n, [1,1,1,0,0,-n],
-                                                  [x, y]),
-                        lambda([p], gcd(p[1], p[2]) = 1))),
-    if got # want then (ok : false,
-      print("    INCOMPLETE at n = ", n), print("      got : ", got),
-      print("      want: ", want))),
-  check_bool("norm1_def: union over roots = all primitive representations, n<=60",
-             ok),
+  /* NOTE: the completeness sweep against the scan lives in Task 5's
+     test_elliptic_congruence_item27, not here -- it needs
+     %solve_elliptic_scan_path, which Task 4 creates.  Everything in THIS
+     function is self-contained, so this task ends at 0 failed like every
+     other. */
 
   /* guards */
   check_bool("norm1_def: rejects non-positive n'",
@@ -573,7 +558,7 @@ Register in `run_all_tests()` after `test_definite_rep_ones(),`:
   test_form_norm1_seeds_definite(),
 ```
 
-Note this test calls `%solve_elliptic_scan_path`, which Task 4 creates. Until then it will fail on that assertion — that is expected and is why Task 3's Step 2 checks only the assertions that do not depend on it.
+Everything in this test is self-contained — it calls no function that a later task creates — so this task ends at `0 failed` like every other. The completeness-against-the-scan sweep lives in Task 5.
 
 - [ ] **Step 2: Run the test to verify it fails**
 
@@ -659,9 +644,9 @@ Insert in `diophantine_solver.mac` after `%definite_rep_ones`:
 
 - [ ] **Step 4: Run the test**
 
-Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -E "norm1_def|Results:"`
+Run: `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | grep -E "FAIL|Results:"`
 
-Expected: every `norm1_def` assertion PASSes **except** `norm1_def: union over roots = all primitive representations, n<=60`, which still fails because `%solve_elliptic_scan_path` does not exist yet. Task 4 fixes it. Confirm the others pass before moving on.
+Expected: no `FAIL` lines; `Results:` count risen again, 0 failed.
 
 - [ ] **Step 5: Commit**
 
@@ -1099,6 +1084,29 @@ test_elliptic_congruence_item27() := block(
         print("      congruence: ", got),
         print("      scan      : ", want))),
   check_bool("item27: congruence matches the scan on the structured cases", ok),
+
+  /* ---- %form_norm1_seeds_definite is COMPLETE, which is the claim that
+         replaces %form_coset_closure (spec §4).  The union over all congruence
+         roots must be the entire PRIMITIVE solution set of the homogeneous
+         equation -- imprimitive representations are the driver's g-scaling
+         pass, not this function's job.  Lives here rather than in
+         test_form_norm1_seeds_definite because it needs the scan. ---- */
+  ok : true,
+  for cnt : 1 thru 60 do block([got, want, T],
+    got : [],
+    for T in %form_class_roots(1, 1, 1, cnt) do
+      got : append(got, %form_norm1_seeds_definite(1, 1, 1, cnt, T, -3)),
+    got  : sort(listify(setify(got))),
+    want : sort(sublist(%solve_elliptic_scan_path(x^2 + x*y + y^2 - cnt,
+                                                  [1,1,1,0,0,-cnt], [x, y]),
+                        lambda([p], gcd(p[1], p[2]) = 1))),
+    if got # want then (
+      ok : false,
+      print("    INCOMPLETE at n = ", cnt),
+      print("      got : ", got),
+      print("      want: ", want))),
+  check_bool("item27: seeds are complete -- union over roots = all primitive reps, n<=60",
+             ok),
 
   /* ---- acceptance set: counts from 6*2^k, independent of both paths ---- */
   check("item27: x²+xy+y²=53599 has 96 solutions",
