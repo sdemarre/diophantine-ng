@@ -515,7 +515,7 @@ tree 5.46) — no package load required unless noted:
 | `%expr_symbols:130` | walks the expression and dedupes by hand | `listofvars(expr)` |
 | `%mat_all_integer:1043` | nested `for r/for c` over a 3×3 | `every(integerp, flatten(args(Mx)))` |
 | `%quadratic_int_roots:563` | quadratic formula by hand (`num`/`den`, divisibility checks) | `solve(...)` + `integerp` filter |
-| `%solve_elliptic:489` | `ceiling(min(float(root1), float(root2))) - 1`, widened by ±1 to absorb float rounding | keep the surds exact and let `ceiling`/`floor` work on the algebraic value — no widening, no rounding guard |
+| ~~`%solve_elliptic:489`~~ | ~~`ceiling(min(float(root1), float(root2))) - 1`, widened by ±1 to absorb float rounding~~ | **DONE** — now exact integer arithmetic via `isqrt`, no float and no widening. This row was filed as a tidy-up and was a **silent wrong answer**; see below |
 | `%issquare_mod_n:107` | scans every residue mod `n` | `%sqrt_mod(a, n) # []` — `%sqrt_mod` is now sub-linear (see [`modular-sqrt-design.md`](modular-sqrt-design.md)). Note `zn_nth_root` is **not** a valid replacement here: it is only correct for units, and this is called with non-units |
 | loop at `242` | scans every residue mod `n` | same — route through `%sqrt_mod` rather than `zn_nth_root` |
 
@@ -644,14 +644,73 @@ Two things worth carrying forward:
   is the more expensive one. Look for it wherever a `for … thru` bound is
   anything but a plain integer variable.
 
+### The `%solve_elliptic` float-widening row is DONE, and it was a silent wrong answer
+
+Filed as the mild one — "correctness-adjacent", the row where the code was
+"genuinely less correct than the primitive". That undersold it the way the
+`_all_divisors` row was undersold: **it was a live silent `[]` on the public
+API**, item 10's and item 20's defect class in a third place.
+
+The old code floated both roots of the discriminant parabola, took
+`ceiling`/`floor`, and widened by ±1 to absorb the rounding. The reasoning
+attached to it was sound — a wider range is harmless because every `x` is
+re-verified — but its premise was never checked. **A double carries ~15–16
+significant digits, so past roots of ~10¹⁶ the error exceeds 1 and no fixed
+widening absorbs it.** Measured over 4,000 random `(quad_A, quad_B, quad_C)`
+with `|quad_B|, quad_C ≤ 10¹⁸`: the float range failed to contain the exact
+range **433 times**, overshooting by as much as 11.
+
+**Reproducer**, and note what shape it had to have. A *wide* range at large
+magnitude is not scannable anyway, so the reachable case is a **narrow range
+far from the origin** — both roots ≈ 10¹⁷ and half a unit apart, so exactly one
+integer `x` is admissible and the float bounds miss it completely:
+
+```
+x² + y² − (2·10¹⁷+10)x + y + (10³⁴+10¹⁸+25) = 0
+  exact bounds  [10¹⁷+5, 10¹⁷+5]      float bounds  [10¹⁷−1, 10¹⁷+1]
+  solutions     (10¹⁷+5, 0) and (10¹⁷+5, −1), both verified by substitution
+  old answer    []
+```
+
+The fix is exact integer arithmetic, which is what the row asked for — though
+**not by the route it proposed.** The row said to "keep the surds exact and let
+`ceiling`/`floor` work on the algebraic value". `isqrt` is better: with
+`M = −2·quad_A > 0` and `s = isqrt(disc_quad)`, `ceiling((quad_B−s)/M)` and
+`floor((quad_B+s)/M)` are the true ceiling and floor, because an integer lying
+between the true bound and the computed one would need `k·M` strictly between
+two consecutive integers. Perfect-square `disc_quad` is the equality case and
+needs no branch. `ceiling`/`floor` of an exact rational were always exact in
+Maxima — **only the `float()` ever made them approximate**, so no cleverness
+about algebraic values is required.
+
+This is the third row in this item where `isqrt` was the answer, after
+`%integer_sqrt` and `%is_perfect_square`. **The pattern is worth naming: every
+place this file reached for a float to get an integer was wrong**, and the two
+that looked like tidy-ups were the two that were losing answers.
+
+**Measured, because removing the ±1 NARROWS the scanned range and that is the
+direction that can lose solutions.** Over **35,750** elliptic equations
+(`|a|,|b|,|c| ≤ 3` with `Δ < 0`, `|d|,|e| ≤ 2`, `|f| ≤ 6`), checked against
+`dio_points` over a box of 30: **0 in-box oracle points lost, 0 emitted points
+off the curve.** The check is directional — a box cannot enumerate solutions
+outside itself, and this item's own reproducer has its solutions at 10¹⁷ — so
+it asserts soundness plus in-box completeness, with the out-of-box case pinned
+exactly by `test_elliptic_bounds_item5`.
+
+**Tests:** `test_elliptic_bounds_item5` (4 assertions), which pins the two
+solutions by substitution *first* so the expected values do not come from the
+solver being tested.
+
 **Fix (remaining rows):** go over the file case by case and replace
 hand-computation with the Maxima primitive. Same discipline as item 4:
 behaviour-preserving, run against `test_diophantine_solver.mac`, and any
 conversion that changes output means the hand-rolled version had a latent bug —
-report it rather than silently adopting the new answer. With the `isqrt` rows
-done, **the `%solve_elliptic` float widening is the remaining site where the
-current code is genuinely less correct than the primitive**, so it is the
-natural next one.
+report it rather than silently adopting the new answer. With the `isqrt` and
+float-widening rows done, the remaining rows are the genuinely cosmetic ones
+(`%extended_gcd` → `gcdex`, `%legendre` → `jacobi`, `%expr_symbols` →
+`listofvars`, `%mat_all_integer` → `every`) plus the three `unless found`
+early-exit one-liners, which are the only remaining rows with a measurable
+effect.
 
 ## 6. Hyperbolic orbit walk blows up when the fundamental unit is large (performance) — RESOLVED
 

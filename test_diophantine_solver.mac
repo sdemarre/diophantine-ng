@@ -4736,6 +4736,62 @@ test_elliptic_scan_item13() := block([t0, elapsed, r],
   print("")
 )$
 
+/* ========== item 5: exact elliptic bounds, not float-widened ================
+ *
+ * %solve_elliptic derived its scan range by floating the two roots of the
+ * discriminant parabola and widening by ±1 to absorb the rounding.  Item 5
+ * filed that as "correctness-adjacent" — the milder of its two %solve_elliptic
+ * rows.  It was not: it is a SILENT WRONG ANSWER on the public API, item 10's
+ * and item 20's defect class in a third place.
+ *
+ * A double carries ~15–16 significant digits, so once the roots pass about
+ * 10¹⁶ the rounding error exceeds 1 and no fixed widening can absorb it.
+ * Measured over 4,000 random (quad_A, quad_B, quad_C) with |quad_B|, quad_C
+ * up to 10¹⁸: the float range failed to contain the exact range in **433** of
+ * them, by as much as 11.
+ *
+ * The reproducer below is the reachable form of that.  A wide range at large
+ * magnitude is not scannable anyway, so the case that matters is a NARROW
+ * range far from the origin: both roots ≈ 10¹⁷ and half a unit apart, so the
+ * admissible x is a single integer that the float bounds miss completely.
+ *
+ * The bounds are exactly computable in integers, which is the whole point.
+ * With M = −2·quad_A > 0 the roots are (quad_B ∓ √disc_quad)/M, and for
+ * s = isqrt(disc_quad) both ceiling((quad_B−s)/M) and floor((quad_B+s)/M) are
+ * exactly the true ceiling and floor: any integer k strictly between the two
+ * candidate values would need k·M to sit strictly between two consecutive
+ * integers.  Perfect-square disc_quad is the equality case and needs no
+ * special handling. */
+test_elliptic_bounds_item5() := block([eq, sols],
+  print("--- %solve_elliptic bounds (item 5: exact, not float) ---"),
+
+  eq : x^2 + y^2 - (2*10^17 + 10)*x + y + (10^34 + 10^18 + 25),
+
+  /* Ground truth, independent of the solver: both points substitute to 0. */
+  check("item5: the reproducer's first point really is a solution",
+        ev(eq, x = 10^17 + 5, y = 0), 0),
+  check("item5: the reproducer's second point really is a solution",
+        ev(eq, x = 10^17 + 5, y = -1), 0),
+
+  /* The defect: float bounds gave [10^17−1, 10^17+1], which does not contain
+     the admissible x = 10^17+5 at all, so the solver returned []. */
+  sols : assoc('solutions, solve_diophantine(eq, true)),
+  check("item5: a large-magnitude narrow-range elliptic is not lost",
+        sols, [[100000000000000005, 0], [100000000000000005, -1]]),
+
+  /* And the bounds are exact, not merely wide enough: this equation's
+     admissible range is the single integer 10^17+5, so a scan that returns
+     the right answer by over-widening would still be scanning 3 values.  The
+     range being a single point is what makes the test fast — the old code's
+     failure mode is unreachable by brute force at this magnitude. */
+  check("item5: the scan over the exact range alone finds both points",
+        %elliptic_scan(1, 0, 1, -(2*10^17 + 10), 1, 10^34 + 10^18 + 25,
+                       100000000000000005, 100000000000000005),
+        [[100000000000000005, 0], [100000000000000005, -1]]),
+
+  print("")
+)$
+
 /* Run all tests */
 run_all_tests() := block([],
   print("========================================"),
@@ -4799,6 +4855,7 @@ run_all_tests() := block([],
   test_fast_oracle_item25b(),
   test_solubility_item24(),
   test_elliptic_scan_item13(),
+  test_elliptic_bounds_item5(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

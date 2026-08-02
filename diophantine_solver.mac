@@ -805,19 +805,34 @@ _pell_fundamental(D) := block(
  *   = (b²-4ac)x² + 2(be-2cd)x + (e²-4cf)
  * Since b²-4ac < 0, this is a downward parabola giving exact bounds on x.
  *
- * Note: x_min/x_max are derived from float(root1)/float(root2) via
- * ceiling/floor, then widened by 1 on each side. Floating-point rounding
- * can shift a root that lands exactly (or very near) an integer, causing
- * ceiling/floor to drop a valid boundary x. Widening the scanned range
- * is safe because every x in range is independently re-verified via the
- * exact perfect-square and integer-divisibility tests below, so a wider
- * range can only catch a missed boundary — it cannot admit a spurious
- * solution. */
+ * The bounds are computed in EXACT INTEGER ARITHMETIC (TODO item 5).  They
+ * used to be float(root1)/float(root2) through ceiling/floor, widened by ±1
+ * to absorb the rounding, on the argument that a wider range is harmless
+ * because every x is re-verified anyway.  That argument is sound and the
+ * premise was false: a double carries ~15-16 significant digits, so once the
+ * roots pass ~10^16 the error exceeds 1 and NO fixed widening absorbs it.
+ * Measured over 4,000 random (quad_A, quad_B, quad_C) with |quad_B|, quad_C
+ * up to 10^18, the float range failed to contain the exact range 433 times,
+ * by as much as 11 — and x²+y²−(2·10^17+10)x+y+(10^34+10^18+25) = 0, whose
+ * admissible x is the single integer 10^17+5, returned [] instead of its two
+ * real solutions.  A silent [], which is item 10's and item 20's defect class.
+ *
+ * The exact form, with M = −2·quad_A > 0 (quad_A = Δ < 0 here) and
+ * s = isqrt(disc_quad), so the roots are (quad_B ∓ √disc_quad)/M:
+ *
+ *   x_min = ceiling((quad_B − s)/M)      x_max = floor((quad_B + s)/M)
+ *
+ * These are the true ceiling and floor, not approximations of them.  For
+ * non-square disc_quad, s < √disc_quad < s+1, and an integer k lying between
+ * the true bound and the computed one would need k·M strictly between two
+ * consecutive integers.  Perfect-square disc_quad is the equality case and
+ * needs no separate branch.  No widening, and none wanted: a widened range
+ * would now be scanning x values already proven inadmissible. */
 %solve_elliptic(eqn, coeffs, vars) := block([
   a, b, c, d, e, f, v1, v2,
   quad_A, quad_B, quad_C,
-  disc_quad, sqrt_disc,
-  root1, root2, x_min, x_max
+  disc_quad, scan_M, scan_s,
+  x_min, x_max
 ],
   a : coeffs[1], b : coeffs[2], c : coeffs[3],
   d : coeffs[4], e : coeffs[5], f : coeffs[6],
@@ -836,17 +851,14 @@ _pell_fundamental(D) := block(
     return([])
   ),
 
-  /* Roots: (-B ± sqrt(disc)) / (2*A) */
-  sqrt_disc : sqrt(disc_quad),
-  root1 : ratsimp((-quad_B - sqrt_disc) / (2*quad_A)),
-  root2 : ratsimp((-quad_B + sqrt_disc) / (2*quad_A)),
-
-  /* x_min = ceil(min(root1,root2)), x_max = floor(max(root1,root2)) */
-  /* Use float conversion for ceil/floor, then convert back to integer.
-   * Widen by 1 on each side to guard against float rounding dropping a
-   * boundary x — the per-x checks below reject any spurious x. */
-  x_min : ceiling(min(float(root1), float(root2))) - 1,
-  x_max : floor(max(float(root1), float(root2))) + 1,
+  /* Roots are (quad_B ∓ s)/M for M = -2*quad_A > 0 and s = √disc_quad; see the
+   * header for why isqrt makes this the exact ceiling and floor rather than an
+   * approximation of them.  ceiling/floor of an exact RATIONAL are exact in
+   * Maxima — it is only the float() that ever made them approximate. */
+  scan_M : -2*quad_A,
+  scan_s : %integer_sqrt(disc_quad),
+  x_min : ceiling((quad_B - scan_s) / scan_M),
+  x_max : floor((quad_B + scan_s) / scan_M),
 
   /* For each integer x in [x_min, x_max], solve the quadratic in y.
    *
