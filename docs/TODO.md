@@ -31,7 +31,12 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > **Items 10–15 come from an ad-hoc test-case sweep** (originally collected in
 > `testcases.md`) and were each re-measured against the library before being
 > written here — every reproducer, timing and hot-spot attribution below is
-> observed, not inferred.
+> observed, not inferred. **That guarantee held for the items as filed but not
+> for the edits made to them afterwards**: when item 11 resolved, its two
+> still-slow rows were reassigned to item 12 by inference from item 11's table,
+> and item 26 later measured that attribution and found it wrong. If an
+> attribution here was written during another item's resolution rather than
+> during its own, re-measure before trusting it.
 > Two of them were silent wrong answers on the *public* API and are now
 > **both RESOLVED** together, since they were one defect seen from opposite
 > sides: **item 10** (`solve_diophantine` returned `[]` for equations with
@@ -1260,15 +1265,19 @@ figure, "after" is measured now:
 |---|---|---|
 | `14y²+90xy−82y+3x²−25x−26` | 2.7 s | **0.028 s** |
 | `−55y²−29xy−60y+24x²−54x+85` | 2.7 s | **0.019 s** |
-| `−48y²−13xy+16y+44x²−28x+20` | 4.9 s | 3.20 s |
+| `−48y²−13xy+16y+44x²−28x+20` | 4.9 s | 3.20 s → **0.42 s** (item 26) |
 | `−113y²+15xy−75y+141x²+22x+78` | ≫61 s | **0.178 s** |
-| `150y²−47xy−107y−196x²−18x+78` | ≫110 s | 52.0 s |
+| `150y²−47xy−107y−196x²−18x+78` | ≫110 s | 52.0 s → **1.65 s** (item 26) |
 | `−359y²+135xy−197y+298x²+152x+328` | did not return | **0.018 s** |
 
 **Rows 3 and 5 are not this item's cost and are not fixed by it** — their
-`%form_square_scales` calls are now instant and the remaining 3.2 s and 52 s are
-the `#scales × #roots` product of **item 12**. Row 5 is the largest known solve
-time in the library and belongs to that item now; it is recorded there.
+`%form_square_scales` calls are now instant. ~~The remaining 3.2 s and 52 s are
+the `#scales × #roots` product of **item 12**.~~ **That attribution was wrong,
+and was inferred rather than measured — see item 26, which measured it and
+found the cost is per-call, not in the call count.** Row 5 makes 24
+`%form_norm1_seeds` calls, not the hundreds item 12 describes; each cost 1.9 s
+because of a quadratic period scan inside `%pqa_periods`. With item 26 fixed the
+two rows are **0.42 s** and **1.65 s**.
 
 ### Factoring did not become the new bottleneck
 
@@ -1375,12 +1384,30 @@ and pinned as literals rather than recomputed. The same constraint governs item
 
 ## 12. `%form_norm1_seeds` is called once per class root, and the root count is unbounded
 
-**Status: open. Performance. The second hot spot, distinct from item 11 and not
+**Status: open, but MUCH smaller than this entry claims, and every timing below
+is superseded by item 26.** The `#scales × #roots` product is real, but the
+per-call cost it multiplies was itself inflated ~10× by a quadratic period scan
+in `%pqa_periods` (item 26). With that fixed, this item's own reproducer
+`x²−1621y²−900900` went **13.6 s → 1.76 s** and `9y²+42y−425x²+5100x−15226`
+went **1.8 s → 0.47 s**, with no change to the call counts at all.
+
+**The paragraph below claiming `150y²−47xy−107y−196x²−18x+78` "now belongs to
+this item" was wrong.** It was inferred from item 11's table, never measured;
+that equation makes only 2 scales × 24 roots = 24 calls, and its 52 s was
+entirely item 26's per-call cost. It is now 1.65 s and is not evidence for this
+item. Re-profile before doing any work here — what remains may not be worth
+fixing.
+
+<details><summary>Original status (superseded)</summary>
+
+Performance. The second hot spot, distinct from item 11 and not
 fixed by it — now confirmed by measurement rather than by prediction: with item
 11 resolved, `%form_square_scales` is instant on every equation in its table and
 two of them are still slow, at 3.2 s and 52 s. The 52 s one,
 `150y²−47xy−107y−196x²−18x+78`, is the largest known solve time in the library
-and now belongs to this item.**
+and now belongs to this item.
+
+</details>
 
 **Where:** `%form_norm1_seeds` (`diophantine_solver.mac:1200`), called from the
 per-root loops in `%solve_hyperbolic_legendre` (`diophantine_solver.mac:1642`,
@@ -3007,3 +3034,95 @@ during the conversion once measurement showed `dio_brute_force`'s O(box²)
 algorithm would have been a regression at the boxes the suite uses. See
 "Resolved" above for the full story, including a second per-call-compile
 mistake made and fixed inside `dio_points` itself.
+
+## 26. `%pqa_periods` detected the period by rescanning a list — quadratic in the period length — RESOLVED
+
+**Status: RESOLVED (2026-08-02).** Reported as "`150y²−47xy−107y−196x²−18x+78`
+is very very slow to solve (60 seconds)" — an equation already in this file
+twice, attributed to the wrong cause both times.
+
+**Where:** `%pqa_periods` (`diophantine_solver.mac:1199`).
+
+### Issue
+
+The repeat test that closes the period was a linear rescan of everything seen so
+far, with a *symbolic* comparison per element:
+
+```maxima
+hits : sublist_indices(seen, lambda([z], is(z = [P, Q])))
+```
+
+That is O(period²) Maxima-level comparisons per call. `seen` is a set-membership
+test and nothing else — the index list `hits` was computed and then never read
+beyond `# []`, and the period index is just the current `i`. An undeclared
+subscripted symbol in Maxima is already a hashed array, so the same test costs
+O(1) with no new machinery.
+
+The reason it stayed invisible: every existing `%pqa_periods` assertion used
+`D = 13`, whose period is 5. The defect needs a long period to show, and the
+period of `√D` is bounded by nothing the caller controls.
+
+### Measurements
+
+`D = 119809` (prime, period **630**) is the discriminant of the reported
+equation. `%form_norm1_seeds` runs **two** 2-period expansions per call, so
+1260 rows is the live cost unit:
+
+| | before | after |
+|---|---|---|
+| `%pqa_periods(0,1,119809,2)` | 0.852 s | **0.014 s** |
+| one `%form_norm1_seeds` call | 1.9 s | ~0.03 s |
+| the reported solve (24 such calls) | 50.9 s | **1.54 s** |
+
+The cost split was measured directly, because the obvious suspect was the wrong
+one — over 1260 items, the `sublist_indices` scan costs **1.04 s** while the
+`endcons` beside it (item 15's quadratic) costs **0.003 s**. Item 15 is not
+what was slow here.
+
+### What this corrects elsewhere in this file
+
+The reported equation was recorded under **item 12** as the `#scales × #roots`
+product. It is not: it makes 2 scales × 24 roots = **24** calls, where item 12's
+own reproducer makes 216. The attribution was inferred from item 11's table when
+item 11 was resolved, and never measured. Item 12's status has been corrected.
+
+Item 12's *own* reproducers were also inflated by this, since the per-call cost
+it multiplies was the thing at fault:
+
+| equation | item 12 recorded | now |
+|---|---|---|
+| `x²−1621y²−900900` | 13.6 s | **1.76 s** |
+| `9y²+42y−425x²+5100x−15226` | 1.8 s | **0.47 s** |
+| `−48y²−13xy+16y+44x²−28x+20` | 3.20 s | **0.42 s** |
+| `150y²−47xy−107y−196x²−18x+78` | 52.0 s | **1.65 s** |
+
+Call counts are unchanged in every row. Item 12 remains open but is now a much
+smaller item than its entry describes, and should be re-profiled before anyone
+works on it.
+
+**`%pqa` was deliberately left alone.** It has the same O(n²) shape
+(`member([P,Q], seen)` plus `endcons`), but with a Lisp-level equality instead of
+a symbolic one it measures 0.015 s at this same `D` — 20× cheaper than what was
+removed, and not on any measured hot path. That is item 15's territory.
+
+### Tests
+
+`%tst_pqa_periods_scan` — the old scan kept as test-only code, differing from the
+live version *only* in the detection step — is the differential oracle, asserted
+as exact list equality (row order is contract: `%form_norm1_seeds` indexes
+`row[5]`, `row[6]`, and "two periods" is meaningless without it). Asserted over
+a sweep of `(P0,Q0) ∈ {(0,1), (1,2), (−1,2)}` × 15 values of `D` × `nper` 1..3,
+and again at `D = 119809` where the old assertions could not reach.
+
+`test_pqa_long_period_item26` adds the two wall-clock budgets — 0.3 s on the
+unit expansion, 8 s end to end — each paired with a correctness assertion
+(period length 630, `infinite_p`, 24 classes, and every emitted seed substituted
+back into the equation), because a budget alone would pass on a solver that had
+learned to return garbage quickly. No exact-set oracle: the seeds run to tens of
+digits, the same constraint as item 11's test.
+
+Both budgets were watched to FAIL first, at 0.86 s and 52.2 s.
+
+Suite: **826 passed, 0 failed** (818 before), wall time **32.20 s** — *down*
+from 35.45 s despite the new end-to-end test, since other suite cases exercise
+`%pqa_periods` too.
