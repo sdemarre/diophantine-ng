@@ -70,7 +70,9 @@ per-plan SDD progress ledger (`.superpowers/sdd/progress.md`) was retired.
 > Items 11–13 are the performance findings; item 11 is the
 > dominant cost in most of the multi-second solves measured, and item 15 is the
 > cheap file-wide idiom fix that several of those same hot loops want.
-> **Items 11 and 13 are now RESOLVED, leaving 12 and 15.** Item 13's resolution
+> **Items 11 and 13 are now RESOLVED, leaving 12, 15 and the newly filed 27** —
+> item 13's asymptotic half, which it deferred for want of a triggering case and
+> which now has one. Item 13's resolution
 > adds a third failure mode to the two recorded above, and it is the one most
 > likely to recur: **the entry named the right symptom and the wrong cause.** It
 > filed a `Θ(√|f|)` complaint about the scan's width; profiling found the width
@@ -1711,6 +1713,13 @@ every integer in the range. Only the evaluator moved, into
 no longer worth acting on**: the scan remains `Θ(√|f|)`, but at ~15 ns per
 iteration rather than ~6.7 µs, so the Cornacchia rewrite in "Fix direction"
 below stays unwritten and should stay unwritten until a case justifies it.
+
+> ⚠️ **A case turned up on the same day: see item 27.** `x²+xy+y² = n` with
+> `n` an eleven-prime product has 12,288 solutions and costs a billion scan
+> steps (18.4 s); one more prime makes it 24,576 solutions, ~10¹⁰ steps, and
+> pushes `Δ_y` into bignum. That is filed as its own item rather than reopening
+> this one, because *this* entry's complaint — the interpreter — is genuinely
+> fixed, and what remains is the algorithm.
 
 ### What the profiling actually found, because it was not what this entry assumed
 
@@ -3639,3 +3648,102 @@ Both budgets were watched to FAIL first, at 0.86 s and 52.2 s.
 Suite: **826 passed, 0 failed** (818 before), wall time **32.20 s** — *down*
 from 35.45 s despite the new end-to-end test, since other suite cases exercise
 `%pqa_periods` too.
+
+## 27. The elliptic scan is `Θ(√n)` and that is now the binding constraint — replace it with a congruence solve
+
+**Where:** `%solve_elliptic` (`diophantine_solver.mac:804`) and the scan it
+delegates to, [`dio_elliptic.lisp`](../dio_elliptic.lisp).
+
+**This is not item 13 reopened.** Item 13's complaint was that the scan ran in
+the Maxima interpreter, and that is fixed — the constant fell ~290×. What
+survives is the *asymptotics*, which item 13 explicitly recorded as "still the
+right fix directions **if** a large-`|f|` case ever matters; they are simply no
+longer urgent." A case now matters, so this is filed separately rather than
+reopening a resolved entry.
+
+**Measured, 2026-08-02.** Asking for an ellipse with more than 10,000 integer
+points:
+
+| equation | solutions | scan | time |
+|---|---|---|---|
+| `x²+xy+y² = 194963444966161417` | 12,288 | 1,019,708,311 | **18.4 s** |
+| `31x²+11xy+y² = 194963444966161417` | 12,288 | 1,019,708,311 | **30.9 s** |
+
+Both verified point-by-point. The constant is `7·13·19·31·37·43·61·67·73·79·97`
+— eleven distinct primes ≡ 1 (mod 3). For `x²+xy+y²` the representation count
+is `6·∏(aᵢ+1)` over primes ≡ 1 (mod 3), so a squarefree `n` with `k` such
+primes has **exactly `6·2ᵏ`** solutions, and `k = 11` is the first to clear
+10,000. The two rows differ only by the unimodular shear `y → y+5x`, which
+preserves the solution set exactly; the extra 12 s is wider arithmetic on the
+larger `y`, not a longer scan.
+
+**A billion scan steps for 12,288 answers is the whole argument.** The work is
+`Θ(√n)` while the output is `O(n^ε)`.
+
+**One more prime and it falls off a cliff**, projected from the same formulae
+(not measured — that is the point):
+
+```
+k = 12   n = 20081234831514625951      24,576 solutions
+         scan = 10,348,909,077 iterations        (~10× the above, so ~5 min)
+         max Δ_y = 80324939326058503804
+         most-positive-fixnum = 4611686018427387903
+```
+
+so `Δ_y` crosses into **bignum** and the per-iteration constant rises on top of
+the 10× step count. `dio_elliptic.lisp` is *correct* there — it declares no
+types anywhere, deliberately — just slow. Compiling bought two orders of
+magnitude; the next order has to come from the algorithm.
+
+**Fix direction: the same move item 6 already made on the hyperbolic path.**
+That item replaced an `O(m)` orbit walk with a congruence solve, and the
+elliptic path simply never got the same treatment. Representations of `n` by a
+primitive form of discriminant `Δ` correspond to the roots of `b² ≡ Δ (mod 4n)`:
+each root `b` gives the form `(n, b, (b²−Δ)/(4n))`, which has discriminant `Δ`
+and represents `n` at `(1,0)`; reduce it, and if it is equivalent to the target
+form, carry `(1,0)` back through the reduction to get a representation. **Cost
+follows the factorisation of `n`, not its square root.**
+
+**Both primitives already exist and are already sub-linear**, which is what
+makes this a project rather than a research problem:
+
+- `%sqrt_mod` (`diophantine_solver.mac:1170`), per
+  [`modular-sqrt-design.md`](modular-sqrt-design.md);
+- `%form_class_roots(a,b,c,m)` (`diophantine_solver.mac:1531`) — all `T` with
+  `aT²+bT+c ≡ 0 (mod m)`, whose header already states that its "cost follows
+  the factorization of m and is at worst linear in the largest prime and in
+  each exponent — never in `m` itself."
+
+**Projected**, and worth stating so it can be refuted: the 12,288-solution case
+has ~2,048 roots of `b² ≡ −3 (mod 4n)`, each yielding 6 representations through
+the unit group of the Eisenstein order — `2048 × 6 = 12288`, which is exactly
+the measured count. So the replacement should do ~2,000 congruence roots where
+the scan does ~10⁹ steps.
+
+**Do not start without a design doc**, per item 13's own warning — this is a
+real project, and the pieces that need writing down are: reduction and
+equivalence testing for definite forms; recovering the transforming matrix
+(not just the equivalence verdict); the unit group by discriminant (`Δ = −3`
+has 6 units and `Δ = −4` has 4, which is why the hexagonal form beats the
+circle by exactly 3/2 and why any per-class count must not hardcode ±1);
+non-primitive `n` and imprimitive forms; and `d, e ≠ 0`, where completing the
+square lands on a *coset* of the lattice rather than the lattice itself.
+
+**Keep the scan.** It should stay as the differential oracle for the new path,
+exactly as `%solve_hyperbolic_old_path` was retained for item 6 — it is now
+fast enough to be a usable cross-check at moderate `n`, which it was not when
+item 13 was filed.
+
+**Acceptance set**, all with known exact counts from `6·2ᵏ`:
+
+| equation | solutions |
+|---|---|
+| `x²+xy+y² = 53599` | 96 |
+| `x²+xy+y² = 1983163` | 192 |
+| `x²+xy+y² = 85276009` | 384 |
+| `x²+xy+y² = 194963444966161417` | 12,288 |
+| `31x²+11xy+y² = 194963444966161417` | 12,288 |
+| `x²+xy+y² = 20081234831514625951` | 24,576 (currently intractable) |
+
+The last row is the target: it should become fast, and it is the one case here
+the current path cannot deliver in reasonable time.
