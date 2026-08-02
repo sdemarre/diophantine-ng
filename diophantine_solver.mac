@@ -879,6 +879,100 @@ _pell_fundamental(D) := block(
   %elliptic_scan(a, b, c, d, e, f, x_min, x_max)
 )$
 
+/* Termination guard for %form_reduce_definite's reduction loop.
+ *
+ * Gauss reduction is logarithmic: each swap at least halves the leading
+ * coefficient, so even a bignum input finishes in a few hundred steps.  1000 is
+ * far above anything a real form needs and exists so that a bug in the loop
+ * fails loudly instead of hanging the suite -- the same posture as
+ * %automorph_kbound and %form_class_roots_maxroots.  Exceeding it is an error,
+ * not a fallback. */
+%form_reduce_maxsteps : 1000$
+
+/* Gauss reduction of a POSITIVE DEFINITE form, with its transforming matrix.
+ *
+ * TODO item 27, spec §4.1.  Returns [[ar,br,cr], U] where U is unimodular and
+ * (x,y)^T = U.(X,Y)^T carries a·x²+b·x·y+c·y² onto ar·X²+br·X·Y+cr·Y² exactly.
+ *
+ * WHY THE MATRIX.  An equivalence verdict alone would tell us a representation
+ * exists without telling us what it is.  The whole congruence path works by
+ * finding the reduced form's representations of 1 -- which are trivial to
+ * enumerate -- and carrying them BACK through U.  U is the deliverable; the
+ * reduced coefficients are just how we know when to stop.
+ *
+ * Two generators, applied alternately:
+ *   translate  (a,b,c) -> (a, 2aq+b, aq²+bq+c)   with q = -round(b/(2a)),
+ *              matrix [[1,q],[0,1]] -- brings b into (-a, a];
+ *   swap       (a,b,c) -> (c, -b, a),
+ *              matrix [[0,-1],[1,0]] -- fires when c < a.
+ * Each swap at least halves a, so the loop is O(log) in the coefficient size.
+ * That is the entire asymptotic argument of item 27: O(log n) here replaces
+ * O(sqrt n) in the scan.
+ *
+ * THE BOUNDARY NORMALISATION IS LOAD-BEARING, not cosmetic.  Forcing b >= 0
+ * when |b| = a or a = c is what makes the reduced form CANONICAL, and the
+ * caller's class filter (%form_norm1_seeds_definite) depends on it: reduction
+ * gives |br| <= ar, so ar = 1 forces br in {-1,0,1}, and br = D mod 2 leaves
+ * br = 0 for even D and br = ±1 for odd D.  Only the normalisation rules out
+ * br = -1 and pins the reduced form to (1,0,-D/4) or (1,1,(1-D)/4) -- the
+ * principal form.  Without it, "ar = 1" would still mean "represents 1" but
+ * would no longer identify WHICH form, and a separate equivalence test would
+ * have to be added back.  Do not drop these two `if`s as tidy-up.
+ *
+ * ROUNDING TIES do not matter, and Maxima's `round` is banker's -- measured,
+ * round(-5/2) = -2, round(-1/2) = 0, round(5/2) = 2, NOT half-away-from-zero.
+ * It makes no difference here.  |b/(2a) − round(b/(2a))| <= 1/2 under either
+ * convention, so |new b| <= a always; at an exact tie the two conventions give
+ * b = +a and b = -a respectively, and the boundary normalisation below maps
+ * both to +a.  Do not "fix" the rounding to match a textbook that assumes
+ * half-away-from-zero.
+ *
+ * Positive definiteness is REQUIRED, not merely assumed -- `while c < a` would
+ * not terminate on an indefinite form.  Both preconditions are checked loudly,
+ * because reaching this with a bad form means a CALLER is wrong. */
+%form_reduce_definite(a, b, c) := block([U, q, tmp, steps],
+  if a <= 0 then
+    error("%form_reduce_definite: a must be positive (the form must be ",
+          "positive definite); got a=", a, " b=", b, " c=", c),
+  if b^2 - 4*a*c >= 0 then
+    error("%form_reduce_definite: discriminant must be negative; got ",
+          b^2 - 4*a*c, " for a=", a, " b=", b, " c=", c),
+
+  U : matrix([1, 0], [0, 1]),
+  steps : 0,
+  while true do (
+    steps : steps + 1,
+    if steps > %form_reduce_maxsteps then
+      error("%form_reduce_definite: exceeded ", %form_reduce_maxsteps,
+            " reduction steps; the loop is not converging. a=", a, " b=", b,
+            " c=", c),
+    /* translate b into (-a, a] */
+    q : -round(b / (2*a)),
+    if q # 0 then (
+      /* c must be computed from the OLD b, so this order is not negotiable */
+      c : a*q^2 + b*q + c,
+      b : 2*a*q + b,
+      U : U . matrix([1, q], [0, 1])
+    ),
+    if c < a then (
+      tmp : a,  a : c,  c : tmp,  b : -b,
+      U : U . matrix([0, -1], [1, 0])
+    ) else return('reduced)
+  ),
+
+  /* canonical boundary: b >= 0 when |b| = a, or when a = c */
+  if b < 0 and -b = a then (
+    c : a + b + c,  b : -b,
+    U : U . matrix([1, 1], [0, 1])
+  ),
+  if b < 0 and a = c then (
+    b : -b,
+    U : U . matrix([0, -1], [1, 0])
+  ),
+
+  [[a, b, c], U]
+)$
+
 /* ================================================================ */
 /* Section H: Parabolic Solver                                      */
 /* ================================================================ */

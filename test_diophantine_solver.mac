@@ -1012,6 +1012,88 @@ test_form_norm1_seeds() := block([prm, sds, ok, sd],
   print("")
 )$
 
+/* Gauss reduction of a positive definite form, with the transforming matrix.
+ *
+ * TODO item 27.  This is the O(log) step that replaces the O(sqrt n) scan: the
+ * norm-1 form (P,Q,R) built from each congruence root is positive definite, and
+ * reducing it decides in logarithmically many steps whether that root's class is
+ * the principal one.  The MATRIX is the point -- an equivalence verdict alone
+ * would say a solution exists without saying where it is. */
+test_form_reduce_definite() := block([r, ok, a, b, c, U, ar, br, cr, X, Y, lhs_e, rhs_e],
+  print("--- %form_reduce_definite (item 27) ---"),
+
+  /* already reduced: the identity transform */
+  r : %form_reduce_definite(1, 1, 1),
+  check("reduce: (1,1,1) is already reduced", r[1], [1, 1, 1]),
+  check("reduce: (1,1,1) transform is the identity", r[2], matrix([1,0],[0,1])),
+
+  /* needs a swap: c < a */
+  r : %form_reduce_definite(5, 0, 1),
+  check("reduce: (5,0,1) -> (1,0,5)", r[1], [1, 0, 5]),
+
+  /* needs translation: |b| > a */
+  r : %form_reduce_definite(1, 4, 5),
+  check("reduce: (1,4,5) -> (1,0,1)", r[1], [1, 0, 1]),
+
+  /* discriminant is invariant under reduction */
+  ok : true,
+  for a : 1 thru 6 do for b : -8 thru 8 do for c : 1 thru 8 do
+    if b^2 - 4*a*c < 0 then block([rr, d0, d1],
+      rr : %form_reduce_definite(a, b, c),
+      d0 : b^2 - 4*a*c,
+      d1 : rr[1][2]^2 - 4*rr[1][1]*rr[1][3],
+      if d0 # d1 then ok : false),
+  check_bool("reduce: discriminant invariant over the sweep", ok),
+
+  /* the output really is reduced, and canonically so */
+  ok : true,
+  for a : 1 thru 6 do for b : -8 thru 8 do for c : 1 thru 8 do
+    if b^2 - 4*a*c < 0 then block([rr, ra, rb, rc],
+      rr : %form_reduce_definite(a, b, c),
+      ra : rr[1][1], rb : rr[1][2], rc : rr[1][3],
+      if not (abs(rb) <= ra and ra <= rc) then ok : false,
+      if (abs(rb) = ra or ra = rc) and rb < 0 then ok : false),
+  check_bool("reduce: output satisfies the reduction inequalities", ok),
+
+  /* U is unimodular */
+  ok : true,
+  for a : 1 thru 6 do for b : -8 thru 8 do for c : 1 thru 8 do
+    if b^2 - 4*a*c < 0 then
+      if determinant(%form_reduce_definite(a, b, c)[2]) # 1 then ok : false,
+  check_bool("reduce: det U = 1 over the sweep", ok),
+
+  /* THE fidelity test: substituting U into the original form must give the
+     reduced form identically, as polynomials.  This is what makes the matrix
+     usable for pulling representations back. */
+  ok : true,
+  for a : 1 thru 6 do for b : -8 thru 8 do for c : 1 thru 8 do
+    if b^2 - 4*a*c < 0 then block([rr, UU, xs, ys],
+      rr : %form_reduce_definite(a, b, c),  UU : rr[2],
+      xs : UU[1][1]*X + UU[1][2]*Y,
+      ys : UU[2][1]*X + UU[2][2]*Y,
+      lhs_e : expand(a*xs^2 + b*xs*ys + c*ys^2),
+      rhs_e : expand(rr[1][1]*X^2 + rr[1][2]*X*Y + rr[1][3]*Y^2),
+      if expand(lhs_e - rhs_e) # 0 then ok : false),
+  check_bool("reduce: U carries the original form onto the reduced form", ok),
+
+  /* bignum coefficients, the case the item exists for */
+  r : %form_reduce_definite(20081234831514625951, 20081234831514625949,
+                            5020308707878656493),
+  check_bool("reduce: bignum input stays reduced",
+             abs(r[1][2]) <= r[1][1] and r[1][1] <= r[1][3]),
+  check("reduce: bignum input preserves the discriminant",
+        r[1][2]^2 - 4*r[1][1]*r[1][3],
+        20081234831514625949^2 - 4*20081234831514625951*5020308707878656493),
+
+  /* guards */
+  check_bool("reduce: rejects a <= 0",
+             errcatch(%form_reduce_definite(-1, 0, -1)) = []),
+  check_bool("reduce: rejects an indefinite form",
+             errcatch(%form_reduce_definite(1, 5, 1)) = []),
+
+  print("")
+)$
+
 /* 2×2 nested-list matrix product. The library represents matrices as nested
  * lists, not Maxima `matrix` objects, so `.` does not apply. */
 %tst_matmul(A, B) := [[A[1][1]*B[1][1] + A[1][2]*B[2][1],
@@ -4819,6 +4901,7 @@ run_all_tests() := block([],
   test_legendre_homogenize(),
   test_form_square_scales(),
   test_form_class_roots(),
+  test_form_reduce_definite(),
   test_form_norm1_seeds(),
   test_form_automorph(),
   test_invert_recurrence(),
