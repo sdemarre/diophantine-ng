@@ -1397,7 +1397,9 @@ and pinned as literals rather than recomputed. The same constraint governs item
 ## 12. `%form_norm1_seeds` is called once per class root, and the root count is unbounded
 
 **Status: open, but MUCH smaller than this entry claims, and every timing below
-is superseded by item 26.** The `#scales × #roots` product is real, but the
+is superseded by item 26. Re-profiled 2026-08-02 — read that section before the
+fix directions: it refutes fix direction 1 outright and leaves only direction 2.**
+The `#scales × #roots` product is real, but the
 per-call cost it multiplies was itself inflated ~10× by a quadratic period scan
 in `%pqa_periods` (item 26). With that fixed, this item's own reproducer
 `x²−1621y²−900900` went **13.6 s → 1.76 s** and `9y²+42y−425x²+5100x−15226`
@@ -1409,6 +1411,69 @@ that equation makes only 2 scales × 24 roots = 24 calls, and its 52 s was
 entirely item 26's per-call cost. It is now 1.65 s and is not evidence for this
 item. Re-profile before doing any work here — what remains may not be worth
 fixing.
+
+### Re-profiled 2026-08-02, and it splits the item in two
+
+The re-profile this entry asks for was done. Call counts reproduce exactly, and
+the three timings above are confirmed (1.81 s / 0.49 s / 1.72 s). What the
+profile adds is that **`#calls` and `cost-per-call` are separate problems, and
+the two slowest equations have opposite ones**:
+
+| equation | total | `%form_norm1_seeds` | calls | per call | bound by |
+|---|---|---|---|---|---|
+| `x²−1621y²−900900` | 1.81 s | 1.75 s (94%) | 216 | 8.1 ms | call **count** |
+| `9y²+42y−425x²+5100x−15226` | 0.49 s | 0.44 s (90%) | 168 | 2.6 ms | call count |
+| `150y²−47xy−107y−196x²−18x+78` | 1.72 s | 1.73 s (98%) | 24 | **72 ms** | **per-call cost** |
+
+This item as filed is about the count, so **it does not describe the slowest
+equation at all** — 24 calls is nothing, and its 1.72 s is per-call cost.
+`%pqa_periods` is 57% / 52% / 56% of *total* on the three, at exactly two calls
+per seed call, so the per-call half of the problem is the PQa expansion.
+
+**Memoizing `%pqa_periods` is worthless — measured, not assumed.** Across the
+three solves the 432 / 336 / 48 calls have **432 / 336 / 48 distinct argument
+tuples**: redundancy exactly 1.0×. They do all share a single `D` (1 distinct
+value each), so "share the expansion" means restructuring around `√D` with
+varying `(P0, Q0)` — fix direction 2 below — not caching.
+
+### Fix direction 1 was measured and it cannot work
+
+The premise below — "most of the 896 emitted seeds are discarded by the lift
+gate" — **is false, and attaches a real discard rate to the wrong equation.**
+Those 896 seeds are `x²−1621y²−900900`'s, and its discard rate is **0%**: with
+`d = e = 0`, `%legendre_homogenize` returns `sc = 1, α = β = 0`, so the gate is
+an identity. Measured discard, and the quantity that actually bounds a
+per-`T` pre-filter — whole calls whose *every* seed dies:
+
+| equation | `sc` | seeds in → passed | calls with ZERO survivors |
+|---|---|---|---|
+| `x²−1621y²−900900` | 1 | 896 → 896 | **0 of 216** |
+| `9y²+42y−425x²+5100x−15226` | 15300 | 172 → 27 | **162 of 168 (96%)** |
+| `150y²−47xy−107y−196x²−18x+78` | 119809 | 96 → 48 | **0 of 24** |
+
+So on **both** slow equations no pre-filter can skip a single call, however
+good its predicate. The 96% opportunity is real but sits on the *fastest* of
+the three, capping fix direction 1 at roughly 0.4 s off a 0.49 s solve and
+nothing off the 1.7–1.8 s ones.
+
+**And "expressible on `T` alone" holds only for the first T-reduction rung.**
+The natural candidate is derived from `X ≡ T·Y (mod n')` plus the gate's
+`g·X ≡ −α`, `g·Y ≡ −β (mod sc)`, giving
+
+  `T·β ≡ α  (mod gcd(g·n', sc))`
+
+which is a genuine necessary condition — and measures **sound on rung 1: 0
+wrong skips**. It is **unsound in general**: the congruence lives in the
+*rung's* coordinates, and the dual rung's swap and the unimodular rung's matrix
+destroy it. Measured over all three rungs it would wrongly skip 4 of 41 calls
+on `9y²+42y−425x²+5100x−15226` and **16 of 16** on
+`150y²−47xy−107y−196x²−18x+78` — i.e. it would delete real solution classes.
+Any correct version must fold the rung's coordinate map into the congruence.
+
+**Consequence: fix direction 1 is not the whole fix, and is not worth doing
+alone.** Fix direction 2 (share the PQa expansion) is the only one of the three
+that addresses the per-call cost, and so the only one that can help the slowest
+equation. It still needs a design doc.
 
 <details><summary>Original status (superseded)</summary>
 
@@ -1461,8 +1526,12 @@ scale *list* cheap to compute but does not make it shorter, and 72 scales is a
 
 Three angles, in increasing order of ambition:
 
-1. **Cheap pre-filter.** Most of the 896 emitted seeds are discarded by the lift
-   gate (`diophantine_solver.mac:1664`). If the `X ≡ α, Y ≡ β (mod sc)`
+1. **Cheap pre-filter.** ~~Most of the 896 emitted seeds are discarded by the lift
+   gate~~ — **MEASURED AND REFUTED, see "Fix direction 1 was measured and it
+   cannot work" above.** The 896 seeds lose 0% to the gate, both slow equations
+   have zero skippable calls, and the `T`-only condition is sound only on the
+   first T-reduction rung. Retained for the derivation, not as a work item.
+   Original text: if the `X ≡ α, Y ≡ β (mod sc)`
    congruence can be pushed *into* the root loop — testing `T` against `sc`
    before running PQa — most calls never happen. Check whether the condition is
    expressible on `T` alone; if it is, this is the whole fix.
@@ -1470,6 +1539,11 @@ Three angles, in increasing order of ambition:
    `(Q, 2R)` and `(−Q, −2R)` derived from the *same* `D`. The expansion of `√D`
    is shared; only `Q0`/`P0` differ. Whether the per-row work can be hoisted out
    of the loop needs checking against `%pqa_periods`' interface.
+   **This is now the only live direction** (2026-08-02): it is 52–57% of total
+   on all three equations and the only one that touches the 72 ms/call case.
+   The 2026-08-02 profile confirms the "same `D`, differing `(P0, Q0)`" premise
+   exactly — 1 distinct `D`, and every `(P0, Q0)` distinct — which is also why
+   plain memoization buys nothing.
 3. **Reconsider the two-period depth.** ~~Item 9's fix will likely *raise* the
    work per call~~ — **this prediction was wrong and is corrected here.**
    Item 9's structural fix (`%form_coset_closure`) costs `kpow−1` 2×2 integer
