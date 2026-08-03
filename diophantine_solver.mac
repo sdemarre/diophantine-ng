@@ -1126,19 +1126,35 @@ _pell_fundamental(D) := block(
  * tidy this into a sort", and that instruction is about THE SCAN, whose emitted
  * order is the published contract.  It does not forbid sorting a DIFFERENT
  * implementation into that same contract -- which is the only way the two paths
- * can be compared element by element rather than as sets.  Measured at 0.014 s
- * for 24,576 points, so it is free next to the solve.
+ * can be compared element by element rather than as sets.
+ *
+ * NO LAMBDA COMPARATOR (item 29).  Item 27's header claimed this sort was
+ * "measured at 0.014 s for 24,576 points, so it is free next to the solve".
+ * That measurement was of `sort(pts)` with Maxima's DEFAULT comparator; the
+ * interpreted `lambda([p,q], ...)` it actually used cost 0.81 s -- 20% of the
+ * whole k=12 solve, not free at all.  The wrong thing was measured and the
+ * conclusion was written from it.
+ *
+ * The default comparator is what makes this fast, so the contract is expressed
+ * THROUGH it rather than around it.  Maxima's `sort` orders equal-length lists
+ * element-wise and numerically, negatives included -- measured,
+ * sort([[3,-1],[-5,2],[-5,-9],[0,4],[-5,0]]) gives
+ * [[-5,-9],[-5,0],[-5,2],[0,4],[3,-1]] -- so it already IS "x ascending, y
+ * ascending within x", which is the c < 0 branch exactly.  The c > 0 branch
+ * wants y DESCENDING within x, so negate y, sort, negate back: 0.075 s for
+ * 24,576 points, 10.8x the lambda, byte-identical output.
+ *
+ * The double `map` is not a hidden cost -- it is two linear passes against a
+ * comparator called ~350,000 times.  Do not "simplify" this back to a lambda.
  *
  * c = 0 cannot reach here: Delta = b²−4ac would be b² >= 0, not elliptic. */
 %elliptic_sort(pts, csign) := block([],
   if csign = 0 then
     error("%elliptic_sort: c = 0 is not an elliptic form"),
   if csign > 0 then
-    sort(pts, lambda([p, q],
-      if p[1] # q[1] then p[1] < q[1] else p[2] > q[2]))
+    map(lambda([p], [p[1], -p[2]]), sort(map(lambda([p], [p[1], -p[2]]), pts)))
   else
-    sort(pts, lambda([p, q],
-      if p[1] # q[1] then p[1] < q[1] else p[2] < q[2]))
+    sort(pts)
 )$
 
 /* Solve a·x²+b·x·y+c·y²+d·x+e·y+f = 0 for Delta < 0 by congruence roots and
@@ -1201,6 +1217,25 @@ _pell_fundamental(D) := block(
  * "removed nothing" is one measurement, not a proof that no g pass can collide
  * with another.
  *
+ * ACCUMULATION IS `cons`, NOT `endcons`, AND NOTHING IS REVERSED (item 29).
+ * `endcons` copies the whole list on every call, so building `raw` and `out` a
+ * point at a time was superlinear: measured in isolation, 3,000 points cost
+ * 0.016 s but 24,576 cost 0.612 s, and sb-sprof's :alloc mode put ENDCONS-IMPL
+ * at 71.6% of everything the k=12 solve allocated.  Item 27 hashed the dedup
+ * and left the accumulation feeding it -- the `member` was the visible half of
+ * the same mistake.
+ *
+ * NO `reverse` IS NEEDED to undo the consing, which is the whole reason this is
+ * a free win rather than a trade.  `out` is handed to %elliptic_sort, so its
+ * order is destroyed regardless.  `raw`'s order reaches `out` only through the
+ * dedup, which keeps the FIRST occurrence of each (xv,yv) -- and duplicates are
+ * by definition the same point, so which one wins does not change the value
+ * appended.  Two DISTINCT elements can never tie under %elliptic_sort either,
+ * since it totally orders by (x,y) and the dedup guarantees those are distinct.
+ * Verified, not just argued: output is identical on 12 cases including both
+ * large rows, the Delta=-20 class filter, the rung-3 tuple and the negative
+ * definite branch.
+ *
  * EARLY EXIT: one, a top-level `return` for the cg ∤ n no-solution case.  A
  * `return` at the top level of a `block` exits the block, which that line
  * relies on; a `return` inside any `for` below would exit only the loop, and
@@ -1257,19 +1292,19 @@ _pell_fundamental(D) := block(
       if gcd(fa, npr) = 1 then (
         for T in %form_class_roots(fa, fb, fc, npr) do
           for sd in %form_norm1_seeds_definite(fa, fb, fc, npr, T, fD) do
-            raw : endcons([g*sd[1], g*sd[2]], raw)
+            raw : cons([g*sd[1], g*sd[2]], raw)
       ) elseif gcd(fc, npr) = 1 then (
         /* dual rung: solve with (c,b,a) and swap the coordinates back */
         for T in %form_class_roots(fc, fb, fa, npr) do
           for sd in %form_norm1_seeds_definite(fc, fb, fa, npr, T, fD) do
-            raw : endcons([g*sd[2], g*sd[1]], raw)
+            raw : cons([g*sd[2], g*sd[1]], raw)
       ) else block([sub, i2, j2, m2, q2, a2, b2, c2],
         sub : %form_unimodular_sub(fa, fb, fc, npr),
         i2 : sub[1], j2 : sub[2], m2 : sub[3], q2 : sub[4],
         a2 : sub[5], b2 : sub[6], c2 : sub[7],
         for T in %form_class_roots(a2, b2, c2, npr) do
           for sd in %form_norm1_seeds_definite(a2, b2, c2, npr, T, fD) do
-            raw : endcons([g*(i2*sd[1] + j2*sd[2]),
+            raw : cons([g*(i2*sd[1] + j2*sd[2]),
                            g*(m2*sd[1] + q2*sd[2])], raw)
       )
     ),
@@ -1283,7 +1318,7 @@ _pell_fundamental(D) := block(
       yv : (p[2] + be)/sc,
       if integerp(xv) and integerp(yv) and seen[xv, yv] # true then (
         seen[xv, yv] : true,
-        out : endcons([xv, yv], out)
+        out : cons([xv, yv], out)
       )
     )
   ),
