@@ -3801,3 +3801,54 @@ measurement justifies it; item 27 deliberately did not smuggle it in.
 Note one difference that makes this less than a copy-paste: the hyperbolic dedup
 keys on `%canonical_seed(pt, Pm, sh)`, not on the raw point, so the hash key is
 the canonicalised seed and the canonicalisation cost stays per-point either way.
+
+## 29. RESOLVED — half the congruence solve was list plumbing, and a sort I measured wrong
+
+**Where:** `%solve_elliptic_congruence` and `%elliptic_sort`
+(`diophantine_solver.mac`).
+
+Profiling the k=12 row after item 27 landed — Maxima stage timing, `sb-sprof`
+in both `:cpu` and `:alloc` mode, and a differential A/B — found **53% of the
+solve was list plumbing, not number theory**:
+
+| | before | after |
+|---|---|---|
+| k=11, in suite | 1.90 s | **1.12 s** |
+| k=12, in suite | 4.92 s | **2.32 s** |
+| k=12, standalone | 3.86 s | **1.84 s** |
+
+**Two causes, both mine, both from item 27.**
+
+`endcons` accumulation is superlinear — it copies the whole list every call.
+Building `raw` and `out` a point at a time cost 1.21 s of the 3.8 s; in isolation
+3,000 points cost 0.016 s but 24,576 cost 0.612 s, and `:alloc` mode put
+`ENDCONS-IMPL` at **71.6% of everything the solve allocated**. Item 27 hashed the
+`member` dedup and left the accumulation feeding it — the `member` was the
+visible half of one mistake. Fixed with `cons`, and **no `reverse`**: `out` is
+sorted anyway, and `raw`'s order reaches `out` only through a dedup whose
+duplicates are the same point.
+
+`%elliptic_sort`'s header claimed it was "measured at 0.014 s for 24,576 points,
+so it is free next to the solve". **That measurement was of the wrong thing** —
+`sort(pts)` with the default comparator, not the interpreted `lambda` the
+function actually used, which costs 0.81 s, or 20% of the solve. Expressing the
+contract through the default comparator (negate y, sort, negate back) gives
+0.075 s and byte-identical output.
+
+**What is left is real.** ~1.8 s of genuine work: `%form_class_roots` 0.36 s,
+`%form_reduce_definite` 0.76 s (4,096 forms, 56,844 Gauss iterations — 13.9 per
+form, correct `O(log)` behaviour), `%definite_rep_ones` 0.21 s, pullback 0.43 s.
+`sb-sprof` shows even that is dominated by Maxima's symbol-plist dispatch
+(`GET3`, `GETL`) with **no arithmetic routine anywhere in the top 28 self-time
+entries** — the same signature item 13 found in the scan. Replacing the
+reduction's `U . matrix(...)` with inlined scalar updates was measured and is
+**not** worth it: 0.190 s vs 0.181 s over 56,844 reps. The cost is the
+interpreted loop body, not the matrix.
+
+**Not done, deliberately:** `%solve_hyperbolic_legendre` has the same `endcons`
+accumulation (`diophantine_solver.mac:2656`). Untouched for the same reason as
+item 28 — unmeasured there, and hyperbolic class counts are small. Measure first.
+
+Suite: **903 passed, 0 failed** — unchanged, which is the point; output is
+identical on all 12 elliptic shapes checked directly, including both large rows,
+the `Δ = −20` class filter, the rung-3 tuple and the negative-definite branch.
