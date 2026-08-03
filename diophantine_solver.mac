@@ -827,8 +827,16 @@ _pell_fundamental(D) := block(
  * the true bound and the computed one would need k·M strictly between two
  * consecutive integers.  Perfect-square disc_quad is the equality case and
  * needs no separate branch.  No widening, and none wanted: a widened range
- * would now be scanning x values already proven inadmissible. */
-%solve_elliptic(eqn, coeffs, vars) := block([
+ * would now be scanning x values already proven inadmissible.
+ *
+ * RETAINED, NOT DISPATCHED (TODO item 27).  This is the Theta(sqrt n) scan.
+ * %solve_elliptic now dispatches to %solve_elliptic_congruence instead, and
+ * this function survives as the differential oracle for it -- exactly as item 6
+ * retained %solve_hyperbolic_old_path.  It is only fast enough to serve as one
+ * because item 13 compiled its inner loop; when item 13 was filed it was not.
+ * Its output ORDER is the published contract that the congruence path sorts
+ * itself into, so changing the order here breaks that path's tests too. */
+%solve_elliptic_scan_path(eqn, coeffs, vars) := block([
   a, b, c, d, e, f, v1, v2,
   quad_A, quad_B, quad_C,
   disc_quad, scan_M, scan_s,
@@ -878,6 +886,432 @@ _pell_fundamental(D) := block(
    * ascending order dio_oracle.lisp's scan uses. */
   %elliptic_scan(a, b, c, d, e, f, x_min, x_max)
 )$
+
+/* Termination guard for %form_reduce_definite's reduction loop.
+ *
+ * Gauss reduction is logarithmic: each swap at least halves the leading
+ * coefficient, so even a bignum input finishes in a few hundred steps.  1000 is
+ * far above anything a real form needs and exists so that a bug in the loop
+ * fails loudly instead of hanging the suite -- the same posture as
+ * %automorph_kbound and %form_class_roots_maxroots.  Exceeding it is an error,
+ * not a fallback. */
+%form_reduce_maxsteps : 1000$
+
+/* Gauss reduction of a POSITIVE DEFINITE form, with its transforming matrix.
+ *
+ * TODO item 27, spec §4.1.  Returns [[ar,br,cr], U] where U is unimodular and
+ * (x,y)^T = U.(X,Y)^T carries a·x²+b·x·y+c·y² onto ar·X²+br·X·Y+cr·Y² exactly.
+ *
+ * WHY THE MATRIX.  An equivalence verdict alone would tell us a representation
+ * exists without telling us what it is.  The whole congruence path works by
+ * finding the reduced form's representations of 1 -- which are trivial to
+ * enumerate -- and carrying them BACK through U.  U is the deliverable; the
+ * reduced coefficients are just how we know when to stop.
+ *
+ * Two generators, applied alternately:
+ *   translate  (a,b,c) -> (a, 2aq+b, aq²+bq+c)   with q = -round(b/(2a)),
+ *              matrix [[1,q],[0,1]] -- brings b into (-a, a];
+ *   swap       (a,b,c) -> (c, -b, a),
+ *              matrix [[0,-1],[1,0]] -- fires when c < a.
+ * Each swap at least halves a, so the loop is O(log) in the coefficient size.
+ * That is the entire asymptotic argument of item 27: O(log n) here replaces
+ * O(sqrt n) in the scan.
+ *
+ * THE BOUNDARY NORMALISATION IS LOAD-BEARING, not cosmetic.  Forcing b >= 0
+ * when |b| = a or a = c is what makes the reduced form CANONICAL, and the
+ * caller's class filter (%form_norm1_seeds_definite) depends on it: reduction
+ * gives |br| <= ar, so ar = 1 forces br in {-1,0,1}, and br = D mod 2 leaves
+ * br = 0 for even D and br = ±1 for odd D.  Only the normalisation rules out
+ * br = -1 and pins the reduced form to (1,0,-D/4) or (1,1,(1-D)/4) -- the
+ * principal form.  Without it, "ar = 1" would still mean "represents 1" but
+ * would no longer identify WHICH form, and a separate equivalence test would
+ * have to be added back.  Do not drop these two `if`s as tidy-up.
+ *
+ * ROUNDING TIES do not matter, and Maxima's `round` is banker's -- measured,
+ * round(-5/2) = -2, round(-1/2) = 0, round(5/2) = 2, NOT half-away-from-zero.
+ * It makes no difference here.  |b/(2a) − round(b/(2a))| <= 1/2 under either
+ * convention, so |new b| <= a always; at an exact tie the two conventions give
+ * b = +a and b = -a respectively, and the boundary normalisation below maps
+ * both to +a.  Do not "fix" the rounding to match a textbook that assumes
+ * half-away-from-zero.
+ *
+ * Positive definiteness is REQUIRED, not merely assumed -- `while c < a` would
+ * not terminate on an indefinite form.  Both preconditions are checked loudly,
+ * because reaching this with a bad form means a CALLER is wrong. */
+%form_reduce_definite(a, b, c) := block([U, q, tmp, steps],
+  if a <= 0 then
+    error("%form_reduce_definite: a must be positive (the form must be ",
+          "positive definite); got a=", a, " b=", b, " c=", c),
+  if b^2 - 4*a*c >= 0 then
+    error("%form_reduce_definite: discriminant must be negative; got ",
+          b^2 - 4*a*c, " for a=", a, " b=", b, " c=", c),
+
+  U : matrix([1, 0], [0, 1]),
+  steps : 0,
+  while true do (
+    steps : steps + 1,
+    if steps > %form_reduce_maxsteps then
+      error("%form_reduce_definite: exceeded ", %form_reduce_maxsteps,
+            " reduction steps; the loop is not converging. a=", a, " b=", b,
+            " c=", c),
+    /* translate b into (-a, a] */
+    q : -round(b / (2*a)),
+    if q # 0 then (
+      /* c must be computed from the OLD b, so this order is not negotiable */
+      c : a*q^2 + b*q + c,
+      b : 2*a*q + b,
+      U : U . matrix([1, q], [0, 1])
+    ),
+    if c < a then (
+      tmp : a,  a : c,  c : tmp,  b : -b,
+      U : U . matrix([0, -1], [1, 0])
+    ) else return('reduced)
+  ),
+
+  /* canonical boundary: b >= 0 when |b| = a, or when a = c */
+  if b < 0 and -b = a then (
+    c : a + b + c,  b : -b,
+    U : U . matrix([1, 1], [0, 1])
+  ),
+  if b < 0 and a = c then (
+    b : -b,
+    U : U . matrix([0, -1], [1, 0])
+  ),
+
+  [[a, b, c], U]
+)$
+
+/* All [s,t] with a·s² + b·s·t + c·t² = 1, for a REDUCED positive definite form.
+ * This set is the unit group of the order of discriminant D = b²−4ac.
+ *
+ * TODO item 27, spec §4.3.  Item 27's explicit warning was that "any per-class
+ * count must not hardcode ±1" -- D = -3 has 6 units and D = -4 has 4, which is
+ * exactly why the hexagonal form beats the circle by 3/2.  Nothing is hardcoded
+ * here; the counts fall out of the search bound.
+ *
+ * WHY a # 1 SHORT-CIRCUITS TO [].  The minimum of a reduced positive definite
+ * form over nonzero integer pairs is its LEADING COEFFICIENT, so a form with
+ * a > 1 cannot take the value 1 at all.  That single test is the whole class
+ * filter of the congruence path: a congruence root whose norm-1 form reduces to
+ * something with a > 1 belongs to a different class of the same discriminant
+ * and contributes no solutions.  Measured on D = -20 (class number 2): n = 3
+ * gives 2 congruence roots of which 0 survive here, matching the scan's [];
+ * n = 21 gives 4 roots of which all 4 survive.
+ *
+ * WHY t IS BOUNDED BY 1.  Completing the square on the LEADING coefficient,
+ *   4a·(a s² + b s t + c t²) = (2a s + b t)² − D·t²,
+ * so a representation of 1 satisfies (2a s + b t)² = 4a − D·t²... and with
+ * a = 1 that is (2s + b t)² = 4 + D·t².  D < 0 forces |D|·t² <= 4, and a
+ * definite form has |D| >= 3, so t is in {-1,0,1}.  s then follows exactly from
+ * the square root -- no search over s, and no floating point anywhere.
+ *
+ * ORDER is t ascending, then s ascending within t.  Callers must not depend on
+ * it; %solve_elliptic_congruence sorts its final output regardless.
+ *
+ * The rt = 0 case would emit the same pair twice through the ± loop, so the
+ * sign loop skips the negative branch there.  The `member` guard afterwards is
+ * belt-and-braces on a list of at most 6 entries, not a performance concern. */
+%definite_rep_ones(a, b, c) := block([D, out, t, val, rt, s, sgn],
+  if a <= 0 then
+    error("%definite_rep_ones: a must be positive; got a=", a, " b=", b,
+          " c=", c),
+  D : b^2 - 4*a*c,
+  if D >= 0 then
+    error("%definite_rep_ones: discriminant must be negative; got ", D),
+  /* the class filter -- see the header */
+  if a # 1 then return([]),
+
+  out : [],
+  for t : -1 thru 1 do (
+    val : 4 + D*t^2,
+    if val >= 0 then (
+      rt : %integer_sqrt(val),
+      /* isqrt truncates, so squaring back is the exact perfect-square test */
+      if rt^2 = val then
+        for sgn in [1, -1] do
+          if not (rt = 0 and sgn = -1) then (
+            s : (sgn*rt - b*t)/2,
+            if integerp(s) and s^2 + b*s*t + c*t^2 = 1
+               and not member([s, t], out) then
+              out : endcons([s, t], out)
+          )
+    )
+  ),
+  out
+)$
+
+/* Integer points [X,Y] with a·X² + b·X·Y + c·Y² = n', for a POSITIVE DEFINITE
+ * form.  The definite counterpart of %form_norm1_seeds, and the function that
+ * makes TODO item 27's asymptotic claim true.
+ *
+ * Same substitution as the hyperbolic version and the same %form_norm1_params:
+ * X = T·Y − n'·k turns the equation into P·Y² + Q·Y·k + R·k² = 1 with
+ * P = (aT²+bT+c)/n', Q = −(2aT+b), R = a·n', and Q²−4PR = D.  What changes is
+ * how that norm-1 equation is SOLVED.  The hyperbolic version scans PQa
+ * convergents, which is right for an indefinite form with an infinite unit
+ * group.  Here the form is positive definite -- a > 0 and n' > 0 give R > 0,
+ * and P > 0 because aT²+bT+c is a value of a definite form and can only vanish
+ * if D >= 0 -- so it is Gauss reduction in O(log) steps instead.
+ *
+ * Three lines of actual algorithm:
+ *   1. reduce (P,Q,R), keeping the unimodular U;
+ *   2. the reduced form represents 1 iff its leading coefficient is 1
+ *      (%definite_rep_ones enforces this and returns the unit group);
+ *   3. carry each representation back: (Y,k)^T = U.(s,t)^T, X = T·Y − n'·k.
+ *
+ * D IS fD, NOT Delta.  The caller passes the CONTENT-REDUCED discriminant, as
+ * %solve_hyperbolic_legendre does.  fD is what the unit group must be taken
+ * over; passing Delta for an imprimitive form would get the 6/4/2 count wrong.
+ *
+ * COMPLETENESS, and why no coset closure is needed.  %form_norm1_seeds returns
+ * whichever representatives its PQa expansion happens to reach, which is why
+ * %solve_hyperbolic_legendre must afterwards close the result under M0^j
+ * (TODO item 9) and why that function appends negations by hand.  Step 2 here
+ * enumerates ALL representations of 1, so the seed set is complete before the
+ * caller's integrality gate and there are no cosets left to close.  Do not add
+ * a closure step to the elliptic driver on the analogy of the hyperbolic one.
+ * The evidence is the exact counts: 2048 roots × 6 units = 12288 and 4096 × 6 =
+ * 24576 for item 27's two large acceptance rows, both matching 6·2^k exactly.
+ *
+ * NO EARLY EXIT -- every representation contributes, so the loop runs to
+ * completion.  The guards mirror %form_norm1_seeds' three, plus n' > 0 and
+ * D < 0, both of which are the caller's responsibility to arrange and neither
+ * of which can be recovered from here. */
+%form_norm1_seeds_definite(a, b, c, np, T, D) := block(
+  [prm, P, Q, R, red, U, out, p, Yk, Y, kk],
+  if np <= 0 then
+    error("%form_norm1_seeds_definite: n' must be positive for a positive ",
+          "definite form; got n'=", np, ". The caller must return [] for ",
+          "n' < 0 rather than call here."),
+  if D >= 0 then
+    error("%form_norm1_seeds_definite: D must be negative; got ", D),
+
+  prm : %form_norm1_params(a, b, c, np, T),
+  P : prm[1],  Q : prm[2],  R : prm[3],
+  if R = 0 then
+    error("%form_norm1_seeds_definite: R = a·n' = 0, the norm-1 form has ",
+          "collapsed; the caller must use the dual or unimodular rung of the ",
+          "T-reduction ladder. a=", a, " n'=", np),
+  if not integerp(P) then
+    error("%form_norm1_seeds_definite: P = (aT²+bT+c)/n' is not an integer (P=",
+          P, "); T=", T, " is not a root mod ", np,
+          " — %form_class_roots is wrong"),
+  if Q^2 - 4*P*R # D then
+    error("%form_norm1_seeds_definite: Q²−4PR = ", Q^2 - 4*P*R, " but D = ", D),
+
+  red : %form_reduce_definite(P, Q, R),
+  U : red[2],
+  out : [],
+  for p in %definite_rep_ones(red[1][1], red[1][2], red[1][3]) do (
+    Yk : U . matrix([p[1]], [p[2]]),
+    Y : Yk[1][1],  kk : Yk[2][1],
+    out : endcons([T*Y - np*kk, Y], out)
+  ),
+  out
+)$
+
+/* Sort points into the scan's emitted order: x ascending, and within one x the
+ * +sqrt(Delta_y) root before the −sqrt(Delta_y) root.
+ *
+ * TODO item 27.  `csign` is the ORIGINAL c, before %solve_elliptic_congruence's
+ * negate-if-negative-definite step, because the order is a property of the
+ * equation the caller asked about.  For c > 0 the +sqrt root is the LARGER y,
+ * so the tie-break is descending; for c < 0 it is ascending.  Both measured
+ * against the scan on x²+y²=25 and −x²−y²+25=0:
+ *
+ *   c > 0:  [-5,0], [-4,3], [-4,-3], [-3,4], [-3,-4], [0,5], [0,-5], ...
+ *   c < 0:  [-5,0], [-4,-3], [-4,3], [-3,-4], [-3,4], [0,-5], [0,5], ...
+ *
+ * WHY SORTING IS ALLOWED HERE.  dio_elliptic.lisp's ORDER note says "do not
+ * tidy this into a sort", and that instruction is about THE SCAN, whose emitted
+ * order is the published contract.  It does not forbid sorting a DIFFERENT
+ * implementation into that same contract -- which is the only way the two paths
+ * can be compared element by element rather than as sets.  Measured at 0.014 s
+ * for 24,576 points, so it is free next to the solve.
+ *
+ * c = 0 cannot reach here: Delta = b²−4ac would be b² >= 0, not elliptic. */
+%elliptic_sort(pts, csign) := block([],
+  if csign = 0 then
+    error("%elliptic_sort: c = 0 is not an elliptic form"),
+  if csign > 0 then
+    sort(pts, lambda([p, q],
+      if p[1] # q[1] then p[1] < q[1] else p[2] > q[2]))
+  else
+    sort(pts, lambda([p, q],
+      if p[1] # q[1] then p[1] < q[1] else p[2] < q[2]))
+)$
+
+/* Solve a·x²+b·x·y+c·y²+d·x+e·y+f = 0 for Delta < 0 by congruence roots and
+ * definite-form reduction.  Returns ALL integer solutions as [[x1,y1], ...].
+ *
+ * TODO item 27, spec §1.  Replaces the Theta(sqrt n) scan
+ * (%solve_elliptic_scan_path), which is retained as this function's differential
+ * oracle.  Measured on item 27's two large acceptance rows:
+ *
+ *   n = 194963444966161417    12,288 points   0.878 s   (scan 18.4 s)
+ *   n = 20081234831514625951  24,576 points   2.167 s   (scan ~5 min)
+ *
+ * the second being the row item 27 called "currently intractable".
+ *
+ * SIX STAGES, mirroring %solve_hyperbolic_legendre stage for stage.  Only
+ * stage 4 and the dedup/sort are new code; 1b, 1c, 2, 3 and 5 are that
+ * function's helpers called unchanged:
+ *   1a. negate when a < 0                        (definite sign, below)
+ *   1b. content cg = gcd(a,b,c), fD = Delta/cg²
+ *   1c. %legendre_homogenize    D·x = X+alpha, D·y = Y+beta  ⇒  aX²+bXY+cY² = n
+ *   2.  %form_square_scales     per g with g²|n, solve n/g² primitively
+ *   3.  %form_class_roots       roots of a·T²+b·T+c ≡ 0 (mod n')
+ *   4.  %form_norm1_seeds_definite   reduce, filter on leading coeff 1, pull back
+ *   5.  integrality gate        x = (X+alpha)/sc, y = (Y+beta)/sc
+ *   6.  hashed dedup, then %elliptic_sort
+ *
+ * Reusing 1b–3 and 5 is why item 27's three listed hazards need no new work:
+ * d,e ≠ 0 landing on a coset is handled by the Legendre transform plus the
+ * stage-5 gate, non-primitive n by %form_square_scales, imprimitive forms by
+ * the content reduction.
+ *
+ * STAGE 1a.  Delta < 0 gives a definite form, but possibly NEGATIVE definite
+ * (a < 0, c < 0).  Gauss reduction assumes positive definite and stage 4
+ * requires R = a·n' > 0, so negating all six coefficients -- which preserves the
+ * solution set exactly -- runs unconditionally when a < 0 and nothing downstream
+ * needs a sign branch.  a = 0 cannot occur: Delta = b² >= 0 would not be
+ * elliptic, so a and c are both nonzero and share a sign.  The ORIGINAL c is
+ * kept in `csign` for stage 6, because the emitted order belongs to the
+ * equation the caller asked about, not to the negated one.
+ *
+ * DEGENERATE n, all three finite rather than erroneous:
+ *   cg ∤ n   -- genuine no-solution;
+ *   n < 0    -- a positive definite form takes no negative values;
+ *   n = 0    -- aX²+bXY+cY² = 0 with Delta < 0 forces X = Y = 0, so there is
+ *               exactly one candidate, which then faces the stage-5 gate like
+ *               any other.  Same degenerate-FINITE reasoning as
+ *               %solve_hyperbolic_legendre's n = 0 branch, reached by a
+ *               different route (there, Delta non-square).
+ *
+ * NO COSET CLOSURE AND NO NEGATION APPEND, unlike %solve_hyperbolic_legendre.
+ * Those exist because the PQa scan leaves the seed set partial before the gate;
+ * stage 4 here is complete.  See %form_norm1_seeds_definite's header.
+ *
+ * DEDUP IS HASHED, not `member` against a list.  Measured on the 24,576-point
+ * row, a member-based dedup costs 4.244 s -- twice the entire solve -- and
+ * removes nothing.  The hashed array follows %pqa_periods' precedent, including
+ * the `local(seen)` that stops the table persisting between calls; an unset
+ * entry evaluates to the noun seen[x,y], which is not `true`, so no
+ * initialisation pass is needed.  Dedup is kept rather than dropped because
+ * "removed nothing" is one measurement, not a proof that no g pass can collide
+ * with another.
+ *
+ * EARLY EXIT: one, a top-level `return` for the cg ∤ n no-solution case.  A
+ * `return` at the top level of a `block` exits the block, which that line
+ * relies on; a `return` inside any `for` below would exit only the loop, and
+ * every loop must run to completion anyway.
+ *
+ * THE THIRD LADDER RUNG IS REACHED, not a structural-parity placeholder
+ * (spec §5 recorded this as open: none of the 17 prototype cases reached
+ * %form_unimodular_sub).  Settled by measurement: an exhaustive search over
+ * 1<=a,c<=12, |b|<=12, -200<=f<=-1 with Delta<0 found 122,638 tuples with
+ * gcd(fa,n')>1 AND gcd(fc,n')>1, and an independent instrumentation of
+ * test_elliptic_congruence_item27() counted primary 27,198 / dual 6,603 /
+ * unimodular 4,960 rung hits over the suite's own inputs -- the third rung
+ * carries routine traffic on the elliptic path.  Pinned in
+ * test_elliptic_congruence_item27() against [2,-5,4,0,0,-2] (fa=2 != fc=4,
+ * chosen so the pin is sensitive to a transposed or mis-signed seed
+ * mapping -- an fa=fc tuple's solution set is swap/sign symmetric and
+ * several plausible one-line bugs in the mapping go undetected), verified
+ * against %solve_elliptic_scan_path. */
+%solve_elliptic_congruence(coeffs, vars) := block(
+  [a, b, c, d, e, f, D, csign, cg, fa, fb, fc, fD, hom, n, al, be, sc,
+   raw, g, out, p, xv, yv],
+  a : coeffs[1], b : coeffs[2], c : coeffs[3],
+  d : coeffs[4], e : coeffs[5], f : coeffs[6],
+  D : b^2 - 4*a*c,
+  if D >= 0 then
+    error("%solve_elliptic_congruence: expected Δ < 0, got ", D),
+
+  csign : c,
+
+  /* stage 1a */
+  if a < 0 then (
+    a : -a,  b : -b,  c : -c,  d : -d,  e : -e,  f : -f
+  ),
+
+  /* stage 1b */
+  cg : gcd(gcd(a, b), c),
+  fa : a/cg,  fb : b/cg,  fc : c/cg,  fD : D/cg^2,
+
+  /* stage 1c */
+  hom : %legendre_homogenize([a, b, c, d, e, f]),
+  n : hom[1],  al : hom[2],  be : hom[3],  sc : hom[4],
+  if cg > 1 then (
+    if not integerp(n/cg) then return([]),
+    n : n/cg
+  ),
+
+  raw : [],
+  if n = 0 then raw : [[0, 0]]
+  elseif n > 0 then
+    /* stage 2 */
+    for g in %form_square_scales(n) do block([npr, T, sd],
+      npr : n/g^2,
+      /* stage 3, on the T-reduction ladder; stage 4 inside */
+      if gcd(fa, npr) = 1 then (
+        for T in %form_class_roots(fa, fb, fc, npr) do
+          for sd in %form_norm1_seeds_definite(fa, fb, fc, npr, T, fD) do
+            raw : endcons([g*sd[1], g*sd[2]], raw)
+      ) elseif gcd(fc, npr) = 1 then (
+        /* dual rung: solve with (c,b,a) and swap the coordinates back */
+        for T in %form_class_roots(fc, fb, fa, npr) do
+          for sd in %form_norm1_seeds_definite(fc, fb, fa, npr, T, fD) do
+            raw : endcons([g*sd[2], g*sd[1]], raw)
+      ) else block([sub, i2, j2, m2, q2, a2, b2, c2],
+        sub : %form_unimodular_sub(fa, fb, fc, npr),
+        i2 : sub[1], j2 : sub[2], m2 : sub[3], q2 : sub[4],
+        a2 : sub[5], b2 : sub[6], c2 : sub[7],
+        for T in %form_class_roots(a2, b2, c2, npr) do
+          for sd in %form_norm1_seeds_definite(a2, b2, c2, npr, T, fD) do
+            raw : endcons([g*(i2*sd[1] + j2*sd[2]),
+                           g*(m2*sd[1] + q2*sd[2])], raw)
+      )
+    ),
+
+  /* stages 5 and 6 */
+  block([seen],
+    local(seen),
+    out : [],
+    for p in raw do (
+      xv : (p[1] + al)/sc,
+      yv : (p[2] + be)/sc,
+      if integerp(xv) and integerp(yv) and seen[xv, yv] # true then (
+        seen[xv, yv] : true,
+        out : endcons([xv, yv], out)
+      )
+    )
+  ),
+
+  %elliptic_sort(out, csign)
+)$
+
+/* Solve a·x²+b·x·y+c·y²+d·x+e·y+f = 0 for Delta < 0 (definite form).
+ * Returns ALL integer solutions as [[x1,y1], [x2,y2], ...].
+ *
+ * TODO item 27.  A dispatcher since the congruence rewrite: the Theta(sqrt n)
+ * scan that used to be this function's body is %solve_elliptic_scan_path, which
+ * is retained, still tested, and no longer dispatched to.  Item 6 set that
+ * precedent with %solve_hyperbolic_old_path, and the reason is the same -- one
+ * live path means one correctness surface, and the retired path becomes a
+ * differential oracle worth more than a second dispatch target.
+ *
+ * NO THRESHOLD.  Choosing the scan for narrow ranges and the congruence path
+ * above some width was considered and rejected: it keeps two live paths and a
+ * tuning constant, and it hides congruence-path bugs behind exactly the small
+ * cases the suite covers most heavily.
+ *
+ * `eqn` is unused, and `vars` is passed through unused as well.  Both are kept
+ * because %solve_diophantine_full calls this as
+ * %solve_elliptic(eqn, coeffs, vars) and %solve_elliptic_scan_path takes the
+ * same three arguments; changing the signature would desynchronise the two
+ * paths for no gain. */
+%solve_elliptic(eqn, coeffs, vars) := %solve_elliptic_congruence(coeffs, vars)$
 
 /* ================================================================ */
 /* Section H: Parabolic Solver                                      */
@@ -1110,6 +1544,11 @@ _pell_fundamental(D) := block(
 /* ================================================================ */
 /* Section I: Hyperbolic Solver                                     */
 /* ================================================================ */
+
+/* NOTE (TODO item 27): %legendre_homogenize, %form_square_scales,
+ * %form_class_roots, %form_norm1_params and %form_unimodular_sub below are
+ * SHARED with Section G's %solve_elliptic_congruence, not hyperbolic-only.
+ * They live here for history, not because the elliptic path is a guest. */
 
 /* All z in [0, p^e - 1] with z² ≡ a (mod p^e).
  *

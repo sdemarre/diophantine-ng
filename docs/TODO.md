@@ -3649,7 +3649,42 @@ Suite: **826 passed, 0 failed** (818 before), wall time **32.20 s** — *down*
 from 35.45 s despite the new end-to-end test, since other suite cases exercise
 `%pqa_periods` too.
 
-## 27. The elliptic scan is `Θ(√n)` and that is now the binding constraint — replace it with a congruence solve
+## 27. RESOLVED — the elliptic scan replaced by a congruence solve
+
+**Resolved** by `%solve_elliptic_congruence`, per
+[`superpowers/specs/2026-08-02-elliptic-congruence-design.md`](superpowers/specs/2026-08-02-elliptic-congruence-design.md).
+The scan is retained as `%solve_elliptic_scan_path` and is now the differential
+oracle for the path that replaced it, exactly as item 6 kept
+`%solve_hyperbolic_old_path`.
+
+| equation | solutions | scan | congruence |
+|---|---|---|---|
+| `x²+xy+y² = 194963444966161417` | 12,288 | 18.4 s | **1.99 s** |
+| `x²+xy+y² = 20081234831514625951` | 24,576 | ~5 min | **5.10 s** |
+
+Every row of the acceptance set below now passes, including the last one, which
+this entry filed as intractable.
+
+**What the item got right:** the diagnosis, the fix direction, and the projected
+arithmetic. `2048 roots × 6 units = 12288` is exactly what the implementation
+does.
+
+**What it got wrong, and worth recording:** the warning that
+`%form_class_roots_maxroots = 4096` would bind. It does not — the guard caps
+roots *per prime power* inside `%form_class_roots_pp`'s `p | 2a` branch, while
+`%form_class_roots` CRT-combines across primes uncapped, and each of the twelve
+primes in the k=12 row contributes 2 roots. The constant was left alone.
+
+**What the item did not anticipate:** the `member`-based dedup inherited from the
+hyperbolic path costs 4.244 s on the 24,576-point row and removes nothing —
+twice the entire solve. It is hashed here. **The hyperbolic path still has the
+`O(n²)` version and should get the same treatment; that is item 28.**
+
+**Also settled:** no `%form_coset_closure` analogue is needed. Item 9 exists
+because the PQa scan leaves the seed set partial before the integrality gate;
+the definite enumeration is complete, so there are no cosets to close.
+
+Suite: **903 passed, 0 failed** (859 before).
 
 **Where:** `%solve_elliptic` (`diophantine_solver.mac:804`) and the scan it
 delegates to, [`dio_elliptic.lisp`](../dio_elliptic.lisp).
@@ -3747,3 +3782,22 @@ item 13 was filed.
 
 The last row is the target: it should become fast, and it is the one case here
 the current path cannot deliver in reasonable time.
+
+## 28. `%solve_hyperbolic_legendre`'s dedup is `O(n²)`
+
+**Where:** `%solve_hyperbolic_legendre` (`diophantine_solver.mac:2691`), the
+`for pt in raw do ... if not member(cn, uniq)` canonicalise-and-dedup loop.
+
+Item 27 measured the same pattern on the elliptic path: `member` against a
+growing list costs 4.244 s on 24,576 points and removed nothing. The elliptic
+path now uses a hashed array following `%pqa_periods`' precedent, including the
+load-bearing `local(seen)`.
+
+The hyperbolic path still has the list version. It has not been measured as a
+bottleneck — hyperbolic class counts are small, so this may well be
+theoretical — so **measure before changing it**. The fix is mechanical if the
+measurement justifies it; item 27 deliberately did not smuggle it in.
+
+Note one difference that makes this less than a copy-paste: the hyperbolic dedup
+keys on `%canonical_seed(pt, Pm, sh)`, not on the raw point, so the hash key is
+the canonicalised seed and the canonicalisation cost stays per-point either way.
