@@ -924,7 +924,7 @@ Expected: FAIL — `%form_automorph` undefined.
  * exhaustions at kmax=400), so 4 is a 2× margin on a rung that costs one 2×2
  * multiply plus a divisibility test. The bound is EMPIRICAL, not proved — which
  * is why exhausting it is a loud error rather than a silent fallback.
- * Reproduce with verify_automorph_ladder.mac. details §10 */
+ * Reproduce with scratch/verify_automorph_ladder.mac. details §10 */
 %automorph_kbound : 4$
 
 /* Product of two solutions of t² − D·u² = 4, as elements (t+u√D)/2 of norm 1:
@@ -2241,7 +2241,7 @@ Claude-Session: https://claude.ai/code/session_01EMCxzbtTbZPJZoQWqoKXgP"
 ## Final verification
 
 - [ ] **Full suite green:** `maxima --very-quiet -b test_diophantine_solver.mac 2>&1 | tail -5` → `failed` is **0**, and the passed count is **strictly greater than 280**.
-- [ ] **Evidence scripts still reproduce:** `maxima --very-quiet -b verify_pell_unit_4.mac` and `maxima --very-quiet -b verify_automorph_ladder.mac`. Now that `%pell_unit_4` and `%form_automorph` exist in the library, **rewrite both scripts to call them** instead of their own local `unit4`/`shift_ladder` copies. Until that is done they are a second implementation of the same mathematics — the duplication `TODO.md` items 4–5 complain about. Afterwards they become a slow differential oracle, which is what they should have been.
+- [ ] **Evidence scripts still reproduce:** `maxima --very-quiet -b scratch/verify_pell_unit_4.mac` and `maxima --very-quiet -b scratch/verify_automorph_ladder.mac`. Now that `%pell_unit_4` and `%form_automorph` exist in the library, **rewrite both scripts to call them** instead of their own local `unit4`/`shift_ladder` copies. Until that is done they are a second implementation of the same mathematics — the duplication `TODO.md` items 4–5 complain about. Afterwards they become a slow differential oracle, which is what they should have been.
 - [ ] **Update `TODO.md`:** item 6 (the 149-case timeout) is resolved; item 1's two-period PQa is delivered as `%pqa_periods`; item 4 loses one instance (the inline inverse in `%same_orbit` can now call `%invert_recurrence`). Items 2 and 5 are untouched and stay open.
 - [ ] **Update `HANDOVER-hyperbolic-legendre.md`** to reflect that the spec is implemented, or delete it in favour of a fresh handover.
 - [ ] **Out of scope, do not do here:** retiring `%reduce_to_pell`, `%recover_from_UV`, `%same_orbit`, `%pell_solve`, `%pell_classes`, `%hyp_recurrence`, `%mat_all_integer`; `TODO.md` item 2; `TODO.md` item 5's conversion of existing flag-based loops; the elliptic and parabolic sections.

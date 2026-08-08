@@ -341,8 +341,8 @@ use `integerp`/`is()` rather than bare comparisons that could go symbolic.
 
 > Everything in this section is reproducible — unlike the §6 ground-truth scans,
 > whose scratchpad scripts were lost. `maxima --very-quiet -b` either of
-> [`../verify_pell_unit_4.mac`](../verify_pell_unit_4.mac) (~5 min) or
-> [`../verify_automorph_ladder.mac`](../verify_automorph_ladder.mac) (~10 min)
+> [`../scratch/verify_pell_unit_4.mac`](../scratch/verify_pell_unit_4.mac) (~5 min) or
+> [`../scratch/verify_automorph_ladder.mac`](../scratch/verify_automorph_ladder.mac) (~10 min)
 > regenerates every number below.
 
 Answering the spec's open `kbound` question turned up a naming collision that had
@@ -412,14 +412,14 @@ unit-`k` — is **false**. Originally (pre item 8, both `k`s on the `ε_D` scale
 
 **Re-measured after TODO item 8 — this pair enumeration changed too, not just
 the shift-`k` table above (already re-measured in the addendum just below).**
-`shift_ladder` in `verify_automorph_ladder.mac` now reports `ε_fD` rungs (the
+`shift_ladder` in `scratch/verify_automorph_ladder.mac` now reports `ε_fD` rungs (the
 *primitive* form's ladder — the item 8 fix, detailed in that same addendum),
 while `unit_index(D)` still reports the
 `ε_D`-scale unit index from the "Unit index" section above. For a non-primitive
 tuple these are no longer even nominally the same kind of quantity — **a third
 instance of "two different integers called `k`"** in this codebase, on top of
 the `D`-vs-`D/4` confusion already flagged twice above. Re-running the same
-68,040-tuple sweep today (`maxima --very-quiet -b verify_automorph_ladder.mac`)
+68,040-tuple sweep today (`maxima --very-quiet -b scratch/verify_automorph_ladder.mac`)
 gives **14** distinct `(shift-k, unit-k)` pairs, not six, with
 `shift-k ∈ {1,2,3,4,5,6,12}`, and **16,232** divisibility violations, not
 12,888:
@@ -475,7 +475,7 @@ automorph — which is exactly the regression the index scaling exists to preven
 | C2 | 109 | `(68123,6525)` | 1 | `[−17749,−6525]` **(negated)** | `[−13850,−15275]` |
 
 Three of the seven need the negated pair — the `(−r,−s)` trial is load-bearing,
-not a formality. (`verify_automorph_ladder.mac` reports the *pre*-negation pair
+not a formality. (`scratch/verify_automorph_ladder.mac` reports the *pre*-negation pair
 in its `(r,s)` column; `k` and the shift are the reliable outputs there.)
 
 ### There are four sign variants, and the ladder only reaches two

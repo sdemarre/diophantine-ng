@@ -2131,7 +2131,7 @@ _pell_fundamental(D) := block(
  * zero exhaustions at kmax=400), so 4 is a 2× margin on a rung that costs one
  * 2×2 multiply plus a divisibility test. The bound is EMPIRICAL, not proved —
  * which is why exhausting it is a loud error rather than a silent fallback.
- * Reproduce with verify_automorph_ladder.mac. details §10
+ * Reproduce with scratch/verify_automorph_ladder.mac. details §10
  *
  * The 88,040-tuple measurement was taken on the ε_D ladder, so that is the scale
  * this constant keeps: %form_automorph multiplies it by the subgroup index
