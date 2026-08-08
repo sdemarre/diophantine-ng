@@ -4622,13 +4622,37 @@ folded away in the landed file — `dio_hyperbolic_seed_search.lisp` explains
 in its header comment why only one of the four (`D` positive non-square) is
 independently re-checked and the other three are implied by
 `%form_norm1_seeds`' own three checks, which are restored with full
-diagnostic text (naming the offending value, and following the Maxima
-`name: text` error convention closely, Unicode operators included — *closely*,
-not "byte for byte" as this entry first claimed: the rendered output is not
-matched character for character, because `~M` interpolation wraps the message
-at the printer's own line breaks, so a long value lands mid-sentence on the
-next line. That wrapping is pre-existing Maxima behaviour, not something
-introduced here). The differential oracle was built as above. The
+diagnostic text: they name the offending value and follow the Maxima
+`name: text` error convention closely, Unicode operators included —
+***closely*, not "byte for byte" as this entry first claimed.** Two
+independent reasons, both pre-existing Maxima behaviour rather than anything
+this work introduced:
+
+- **The leading `%` does not survive into the printed message.** Maxima strips
+  it, so these print `form_norm1_seeds:`, not `%form_norm1_seeds:` — measured
+  on the shipped function:
+  `%form_norm1_seeds(5,-13,1,287719,28505,148)` →
+  `form_norm1_seeds: Q²−4PR = 149 but D = 148`.
+  **There is nothing to fix in the Lisp source** — the `%` is present and
+  correct in the `merror` format strings, and adding a second one or renaming
+  the function would be a mistake. Two conditions must BOTH hold for the
+  stripping: the message has **more than one argument** (every message in
+  `dio_hyperbolic_seed_search.lisp` does, so all of them strip), **and
+  `display2d` is `true`**, which is Maxima's default and therefore what an
+  ordinary user session shows. Under `display2d : false` the `%` survives.
+  That second condition is the trap: this project's scripts and
+  `test_diophantine_solver.mac` all set `display2d : false`, so checking the
+  message from inside the suite shows `%form_norm1_seeds:` while a plain user
+  session shows `form_norm1_seeds:`. Both observations are real; neither is a
+  bug. (Full matrix measured 2026-08-09 on
+  `branch_5_49_base_796_g60186bb22`: multi-arg + `display2d:true` strips;
+  single-arg, or `display2d:false`, keeps.) Related to item 31, which is why
+  `display2d` is no longer set on load and why the default now governs.
+- **Secondly, the rendered output is not matched character for character
+  anyway**, because `~M` interpolation wraps the message at the printer's own
+  line breaks, so a long value lands mid-sentence on the next line.
+
+The differential oracle was built as above. The
 fused-vs-standalone choice is recorded above.
 Item 33 landed first, so this is the second `.lisp` sibling loaded through
 `%dio_load_sibling` (`dio_oracle.lisp` is test-only and deliberately not a
