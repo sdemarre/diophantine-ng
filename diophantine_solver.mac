@@ -130,18 +130,38 @@ load("to_poly_solve")$
  * would stop it being one.  The two also differ in contract — see ORDER in
  * dio_elliptic.lisp's header.
  *
- * Resolved against load_pathname — the directory THIS file was loaded from —
- * not by bare name.  A bare load("dio_elliptic.lisp") searches
- * file_search_maxima and the working directory, so it works when the caller
- * happens to sit in the project directory (which the test suite does) and
- * fails everywhere else: measured, loading this library by absolute path from
- * another directory raised `file_search1: dio_elliptic.lisp not found` and
- * then carried on, leaving %elliptic_scan undefined and every elliptic solve
- * broken.  This library was a single self-contained .mac file before item 13
- * and the sibling file must not quietly take that away.  load_pathname is
- * false when this file is batched rather than loaded, hence the fallback. */
-load(if load_pathname = false then "dio_elliptic.lisp"
-     else sconcat(pathname_directory(load_pathname), "dio_elliptic.lisp"))$
+ * Resolve a sibling .lisp shipped with this file, and PROVE it loaded.
+ *
+ * Four ways this library gets loaded, all of which must work:
+ *
+ *   loaded by bare name from the project dir   load_pathname set
+ *   loaded by absolute path from elsewhere     load_pathname set
+ *   loaded after the file_search push idiom    load_pathname set
+ *   BATCHED (maxima -b diophantine_solver.mac) load_pathname is FALSE
+ *
+ * The first three resolve against load_pathname's directory; the fourth falls
+ * back to a bare name, which file_search or the working directory answers.
+ *
+ * THE WITNESS CHECK IS THE POINT.  Before this existed, a missed sibling load
+ * printed `file_search1: dio_elliptic.lisp not found` and then CARRIED ON,
+ * leaving %elliptic_scan undefined and every elliptic solve broken — measured,
+ * and silent, which is the TODO item 9/10/20 defect class.  ?fboundp returns
+ * the Lisp function object or false, so a miss becomes a loud error here
+ * instead of a wrong answer later. */
+%dio_load_sibling(fname, witness) := block([dir, ok],
+  dir : if load_pathname = false then "" else pathname_directory(load_pathname),
+  ok : errcatch(load(sconcat(dir, fname))),
+  if ok = [] then ok : errcatch(load(fname)),
+  if ?fboundp(witness) = false then
+    error("diophantine_solver: could not load the sibling file ", fname,
+          ", so its entry point is undefined and every solve that needs it ",
+          "would be silently broken.  Make the file findable in one of these ",
+          "ways: (1) load this library by its full path so load_pathname ",
+          "resolves it, (2) run from the directory holding it, (3) push ",
+          "\"<dir>/$$$.lisp\" onto file_search_lisp, or (4) install the ",
+          "package under ~/.maxima/.  See README.md, Install."))$
+
+%dio_load_sibling("dio_elliptic.lisp", ?$%elliptic_scan)$
 
 /* Global verbosity switch. When false (default) solve_diophantine and
  * %solve_diophantine_full emit no trace; set true to see the step-by-step
