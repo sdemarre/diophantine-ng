@@ -100,7 +100,6 @@
  * Regression tests: test_param_alloc_item17 in test_diophantine_solver.mac.
  * ----------------------------------------------------------------------
  */
-display2d : false$
 
 /* solve_rec supplies the closed-form solver used by
  * diophantine_closed_form (Section K). Idempotent to load. */
@@ -4408,8 +4407,9 @@ diophantine_invert_recurrence(rec) := block(
  * idempotent — calling this twice is harmless.
  *
  * WHY OPT-IN RATHER THAN ON LOAD.  Compiling replaces the caller's function
- * definitions, which is a side effect on their session in the same sense as
- * TODO item 31's `display2d : false`; it is theirs to ask for.  It also emits
+ * definitions, which is a side effect on the caller's session — the same
+ * reason the library no longer sets `display2d` on load (TODO item 31); it is
+ * theirs to ask for.  It also emits
  * SBCL translation chatter, which a library has no business printing on load.
  *
  * WHY THESE FIFTEEN AND NOT MORE — this is the part not to "improve" without
