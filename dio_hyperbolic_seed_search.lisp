@@ -117,13 +117,13 @@ Accumulates onto OUT (reversed) and returns it."
          (rr (* a np))
          (out nil))
     (when (zerop rr)
-      (merror "%form_norm1_seeds: R = a*n' = 0, the norm-1 form has collapsed; the caller must use the dual or unimodular rung of the T-reduction ladder. a=~M n'=~M"
+      (merror "%form_norm1_seeds: R = a·n' = 0, the norm-1 form has collapsed; the caller must use the dual or unimodular rung of the T-reduction ladder. a=~M n'=~M"
               a np))
     (unless (integerp pp)
-      (merror "%form_norm1_seeds: P = (aT^2+bT+c)/n' is not an integer (P=~M); T=~M is not a root mod ~M -- %form_class_roots is wrong"
+      (merror "%form_norm1_seeds: P = (aT²+bT+c)/n' is not an integer (P=~M); T=~M is not a root mod ~M — %form_class_roots is wrong"
               pp tt np))
     (unless (= d (- (* qq qq) (* 4 pp rr)))
-      (merror "%form_norm1_seeds: Q^2-4PR = ~M but D = ~M" (- (* qq qq) (* 4 pp rr)) d))
+      (merror "%form_norm1_seeds: Q²−4PR = ~M but D = ~M" (- (* qq qq) (* 4 pp rr)) d))
     ;; Checked last, so the diagnostics above win when both apply.
     (when (or (<= d 0) (let ((s (isqrt d))) (= (* s s) d)))
       (merror "%form_norm1_seeds: D must be a positive non-square, got ~M" d))

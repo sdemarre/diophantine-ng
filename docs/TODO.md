@@ -3994,7 +3994,26 @@ index. Recommendation: stay put — the resolutions are the measurements, and
 several open items are only legible next to the resolved one that corrected
 them.
 
-## 31. The library sets `display2d : false` on load — a global side effect on the caller's session
+## 31. The library sets `display2d : false` on load — a global side effect on the caller's session — RESOLVED
+
+**Resolved (2026-08-08, Task 3 of the packaging plan).** The line is deleted.
+`print_solutions`' output was re-read once under 2-D and confirmed merely
+*different* rather than broken, per the policy below. The suite sets its own
+`display2d : false$` (`test_diophantine_solver.mac:2`) and was already
+self-sufficient, so nothing there changed.
+
+**It was not merely a hygiene fix — this is the correction worth recording.**
+`display2d : false$` carries an assign-hook lambda in Maxima's `globals.lisp`
+that `$translate_file` cannot print, so the same line that was rewriting the
+caller's session also aborted the ASDF *compile* path (`asdf:load-system`)
+outright with `#<function ...> cannot be printed readably`. Deleting it for
+item 31's own stated reason — a library must not silently reconfigure its
+caller's output mode — turned out to be the first of three preconditions for
+item 33's compile-path correction below; see that item for the full chain.
+Suite after the change: **911 passed, 0 failed** (three more than the 908
+this item inherited, from Task 5's corpus work, not from this deletion).
+
+The rest of this entry is the original report.
 
 **Where:** `diophantine_solver.mac:101`.
 
@@ -4065,7 +4084,99 @@ and doc installation are the same question asked twice.
 > resolution now targets maxima-asdf, so ask there whether it installs
 > documentation — that is the open question above, and it is the same question.
 
-## 33. The project is not a loadable package — it is one `.mac` file in the working directory
+> **A lead for the open `.info`/`describe` question, found while resolving
+> item 33 and not pursued (2026-08-08):** maxima-asdf ships an `info-index`
+> ASDF component that copies a `<system>.info` file alongside the compiled
+> output — plausibly the mechanism that gets an out-of-tree package's docs
+> into `describe`'s index. Worth starting from when this item is picked up;
+> item 33's own resolution did not need it, since it targets
+> `load-source-op`, not the compile path `info-index` presumably hooks.
+
+## 33. The project is not a loadable package — it is one `.mac` file in the working directory — RESOLVED
+
+**Resolved (2026-08-08, Tasks 1–4 of the packaging plan).** The package now
+ships `diophantine_solver.asd` (maxima-asdf's `:maxima-file` component type),
+`%dio_load_sibling` — a witness-checked loader (`diophantine_solver.mac:150`,
+landed Task 2) replacing the hand-rolled `load_pathname` concatenation this
+item opened with — and a three-route README Install section. Four
+corrections, all measured:
+
+1. **Plain ASDF suffices — no Quicklisp.** `maxima-file.lisp`, the file
+   defining maxima-asdf's `:maxima-file` component, is a standalone 33-line
+   ASDF system with no Quicklisp dependency. `(require :asdf)` on this Maxima
+   gives ASDF 3.3.1, and `asdf:oos 'asdf:load-source-op "diophantine_solver"`
+   loads and solves from `/tmp` with no further glue.
+2. **`is(x='x)` is true when `x` is *unbound*, not when it is bound** — this
+   item's own earlier draft read the predecessor's `diophantine.mac:30` guard
+   (`if is(using_asdf_loading='using_asdf_loading) then
+   load(dio_lisp_helpers)`) backwards. Measured: `is(foo='foo)` is `true` for
+   an unbound `foo` and `false` once `bar:1$` has run. So the guard fires
+   exactly when the flag is **not** set — it is a user opt-out, never bound by
+   maxima-asdf itself — and the predecessor's own measured
+   `dio_lisp_helpers not found` failure was that guard firing as designed, not
+   a mask hiding a defect. We do not copy the idiom; `%dio_load_sibling`'s
+   witness check replaces it.
+3. **`hyperbolic_examples.mac` is a live corpus, not scratch.**
+   `test_diophantine_solver.mac:3222` loads it as the pinned 125-equation
+   soundness corpus, and it is part of the gate; it stayed at the package root
+   through the Task 1 scratch sweep for exactly that reason, while 44 other
+   tracked files moved to `scratch/`.
+4. **`%dio_load_sibling(fname, witness)` replaces the `load_pathname`
+   workaround.** All four load modes resolve — bare name from the project
+   dir, absolute path, after the `push` install idiom, and batched
+   (`load_pathname = false`, the one the old code got wrong) — and a missed
+   sibling load is now a loud named error instead of a silently undefined
+   `%elliptic_scan` and every elliptic solve broken.
+
+**A fifth correction matters most, and it postdates the other four — it
+corrects this resolution's own earlier draft and the design spec, not just the
+original item text.** Every draft before 2026-08-08's second pass, and
+`diophantine_solver.asd`'s own header until this correction, said the ASDF
+*compile* path (`asdf:load-system`, i.e. `load-op`/`compile-op`) was
+**refused** for three measured reasons: (1) `display2d : false$` carried an
+assign-hook lambda `$translate_file` could not print, aborting translation
+outright; (2) with that line gone, `load_pathname` is `false` under
+`$translate_file`, so the hand-rolled sibling load missed and the compilation
+unit aborted on `dio_elliptic.lisp not found`; (3) what did get through left
+top-level assignments unexecuted, so `x^2-991*y^2-1` came back
+`form_automorph: kbound must be a positive integer, got %automorph_kbound` —
+a wrong answer.
+
+**That is now FALSE, and it is instructive why: the three reasons were one
+causal chain, and this plan's own earlier tasks dissolved it without setting
+out to.** Task 3 deleted `display2d : false$` (item 31, above) — reason 1
+gone. Task 2 wrapped the sibling load in `errcatch`, so a miss no longer
+aborts the compilation unit; independently, `diophantine_solver.asd` lists
+`dio_elliptic` (and, since Task 7, `dio_hyperbolic_seed_search`) as their own
+`:file` components ahead of `diophantine_solver` itself, so by the time the
+`.mac`'s own `%dio_load_sibling` calls run under translation, both witnesses
+are already `fboundp` and the checks pass regardless of `load_pathname` —
+reason 2 gone twice over. Reason 3 was never an independent translator
+defect: it was a *consequence* of the aborted compilation unit leaving
+top-level assignments unexecuted, so once 1 and 2 stopped aborting the unit,
+reason 3 stopped happening too.
+
+**Verified directly, not merely inferred from the chain being broken:** the
+134-tuple corpus (the pinned 125-equation `hyperbolic_examples.mac` set plus 9
+extra cases) solved under a normal `load()` and under `asdf:load-system` give
+**byte-identical answers — 376 KB of output** — once the `%z`
+solution-parameter counter is normalised (item 17's allocator makes that
+counter vary between runs by design, so that is expected difference, not a
+defect).
+
+**`load-source-op` remains the documented and supported route regardless, and
+that is a choice, not a fallback:** the 911-assertion suite exercises
+`load()`/`load-source-op`'s behaviour (`load_pathname` set, nothing
+translated) on every run, and it does not exercise `load-system` at all. The
+honest statement is not "the compile path works now, so it is supported" — it
+is: **the packaging work in this plan made the library translatable as a side
+effect of fixing items 31 and 33's own load path, and the spec's "refused"
+claim did not survive contact with that fix.** `diophantine_solver.asd`'s
+header carries this correction in full, including the exact translator
+warnings and the two equations spot-checked.
+
+The rest of this entry, below, is the original item and the design decision
+that led to the resolution above — kept for the record.
 
 **Where:** `diophantine_solver.mac`, and the sibling loads at
 `diophantine_solver.mac:113` (`to_poly_solve`), `:141` (`dio_elliptic.lisp`).
@@ -4424,7 +4535,84 @@ interpreted). Item 37 also establishes the non-obvious part: translating
 `%pqa_periods` alone reaches only 1.50 s, because its caller then owns 83% of
 the solve.
 
-## 37. Hand-written Lisp for the seed search — prototyped at 19.7×, not landed
+## 37. Hand-written Lisp for the seed search — prototyped at 19.7×, not landed — RESOLVED
+
+**Resolved (2026-08-08).** The **fused** prototype landed as
+`dio_hyperbolic_seed_search.lisp`, loaded unconditionally by
+`%dio_load_sibling` alongside `dio_elliptic.lisp` — not the narrower
+standalone `%pqa` translation, and `%pqa_periods` stayed Maxima. Both
+decisions are deliberate, not defaults:
+
+- **The fused version, because the standalone one stops short of the
+  payoff.** [`lisp-fused-seed-search.md`](lisp-fused-seed-search.md) measured
+  that translating `%pqa_periods` alone reaches only 8.6× (2.70 s → 1.50 s)
+  because `%form_norm1_seeds` then becomes 83% of the solve; fusing the walk
+  into its consumer, so the 415,616 intermediate rows are never materialised
+  as Maxima lists, is what reaches 19.7×.
+- **`%pqa_periods` stayed Maxima because it is not dead code.**
+  `%pell_classes` still calls it and indexes into the materialised rows (the
+  oracle-only `%solve_hyperbolic_old_path` retained since item 1/6), and the
+  suite carries nine assertions on it directly. Only `%form_norm1_seeds`
+  moved.
+
+**Migration was via a retired oracle, per the blocking-work list this item
+left.** The Maxima implementation was not deleted; it moved into
+`test_diophantine_solver.mac` as `%form_norm1_seeds_oracle`, following item
+25's precedent (an oracle sharing an implementation with what it checks has
+stopped being an oracle — `dio_oracle.lisp`'s own rule). `test_seed_tuples.mac`
+is a harvested, non-random corpus — arguments to `%form_norm1_seeds` are
+constrained (`P` integral, `Q²−4PR = D`), so only real T-reduction-ladder
+solves produce valid tuples — drawn from `test_hyperbolic_sweep`'s 576
+equations plus the pinned 125-equation `hyperbolic_examples.mac` corpus.
+`test_seed_search_differential` diffs the Lisp against the oracle over every
+harvested tuple, full-list equality including order (order is contract: it
+feeds `%solve_hyperbolic_legendre`'s canonicalise-and-dedup).
+
+**The corpus was proved to discriminate, not merely assumed to, by
+reproducing the prototype's own bug and confirming the gate goes red.**
+The prototype's first version negated `Q` and `R` in the seed TEST parameters
+for the second expansion, not only the walk's starting point — the exact
+defect [`lisp-fused-seed-search.md`](lisp-fused-seed-search.md) records as
+having returned 2 seeds where the truth is 4. Applying that same mutation to
+`%form_norm1_seeds_oracle` and re-running the suite: **`test_seed_search_differential`
+failed with 1406 of 2157 harvested tuples disagreeing** (65% — the first
+divergence at tuple `[1,-3,-3,105,12,21]`), `Results: 910 passed, 1 failed`.
+Reverting restored **911 passed, 0 failed**. A corpus this size and this
+constrained catches the known bug by a wide margin, not on a knife edge.
+
+**Measured ladder for `x²−1621y²−39729690000`, this session (Maxima
+5.49/SBCL):**
+
+| build | time | vs interpreted |
+|---|---|---|
+| interpreted, before this work | 12.74 s | 1× |
+| `compile_diophantine_core()` alone, before this work | 2.63 s | 4.8× |
+| current build (fused Lisp), no `compile_diophantine_core()` | 0.768 s | 16.6× |
+| current build, with `compile_diophantine_core()` | 0.500 s | 25.5× |
+
+`x²−1621y²−900900` tracks it: 1.76 s interpreted before this work → 0.099 s
+now, compiled. Both beat the design doc's own prototype numbers (0.978 s /
+0.654 s), which were measured on the same equation before the surrounding
+suite and packaging work landed — the shape of the win (fusing the walk)
+is what the doc predicted; the exact seconds were always going to move with
+everything built on top of them.
+
+**Suite: 911 passed, 0 failed, 46.6 s wall** — down from the pre-plan
+baseline of 908 passed, 64.9 s (item 35's number), itself with three new
+corpus/oracle assertions folded in along the way (Task 5).
+
+**Blocking work, resolved:** `%pqa_periods`' argument checks were never
+folded away in the landed file — `dio_hyperbolic_seed_search.lisp` explains
+in its header comment why only one of the four (`D` positive non-square) is
+independently re-checked and the other three are implied by
+`%form_norm1_seeds`' own three checks, which are restored with full
+diagnostic text (naming the offending value, matching the Maxima error style
+byte for byte down to the Unicode operators). The differential oracle was
+built as above. The fused-vs-standalone choice is recorded above. Item 33
+landed first, so this is the third `.lisp` sibling loaded through
+`%dio_load_sibling`, not another `load_pathname` hand-roll.
+
+The rest of this entry is the original report.
 
 **Where:** `%form_norm1_seeds` and `%pqa_periods` (`diophantine_solver.mac`).
 **Full design, contract surface and both prototypes:**

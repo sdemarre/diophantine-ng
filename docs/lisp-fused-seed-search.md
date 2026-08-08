@@ -1,9 +1,31 @@
 # Design: Lisp seed search with the PQa walk fused in
 
-Status: **prototyped and measured 2026-08-08, not landed.** Tracked in
-[`TODO.md`](TODO.md) **item 37**. Two prototypes exist and both pass the full
-suite (908 passed, 0 failed); neither is landable as written — see
-"What the prototypes still lack".
+Status: **prototyped 2026-08-08, and the fused version landed the same day**
+as `dio_hyperbolic_seed_search.lisp`, loaded unconditionally by
+`%dio_load_sibling`. Tracked in [`TODO.md`](TODO.md) **item 37**, now
+RESOLVED. The narrower standalone `%pqa` prototype below did **not** land —
+see "What decided fused over standalone" — and both prototypes are kept in
+this document because the standalone one is the record of why the boundary
+was drawn where it is.
+
+**In-tree measured numbers, `x²−1621y²−39729690000` (Maxima 5.49/SBCL):**
+12.74 s interpreted before this work → 0.768 s with the landed Lisp and no
+`compile_diophantine_core()` → 0.500 s with it. `x²−1621y²−900900` tracks it:
+1.76 s → 0.099 s compiled. Full suite: **911 passed, 0 failed, 46.6 s** —
+see `docs/TODO.md` item 37 for the ladder and the mutation-testing evidence
+that the differential oracle (`test_seed_search_differential`,
+`%form_norm1_seeds_oracle`) actually catches the prototype's known bug
+(1406 of 2157 harvested tuples disagree when it is reproduced).
+
+### What decided fused over standalone
+
+"What the prototypes still lack" below was written against both prototypes
+before either landed; once `%pqa_periods` alone was measured to buy only
+2.70 s → 1.50 s in situ — because `%form_norm1_seeds` then owns 83% of the
+solve — landing the narrower option stopped being on the table.
+`%pqa_periods` itself stayed in Maxima: `%pell_classes` still calls it and
+indexes into the materialised rows, and the suite carries nine assertions on
+it directly, so there was no dead code to delete.
 
 ## Motivation
 
@@ -126,15 +148,28 @@ this work, which is everyone who lands it.
 
 ## What the prototypes still lack
 
+Written against the prototypes above, before either landed. All four gaps are
+closed in `dio_hyperbolic_seed_search.lisp` as shipped — kept here as the
+record of what "landable" required, not as an open list:
+
 - **`%pqa_periods`' argument validation is folded away**: `D > 0` non-square,
   `Q0 ≠ 0`, `P0² ≡ D (mod Q0)`, `nper ≥ 1`. These are loud errors today and
   must stay loud — they catch a caller reaching the function with a state the
-  T-reduction ladder should have prevented.
+  T-reduction ladder should have prevented. *Landed:* three of the four are
+  implied by `%form_norm1_seeds`' own checks below (see the file's header
+  comment for the implication chain) and need no separate re-check; `D`
+  positive non-square is independent and is checked, deliberately last, so an
+  earlier-tripped invariant keeps the more actionable diagnostic.
 - Error messages are coarser than the Maxima ones, which name the offending
-  value and say which invariant broke.
+  value and say which invariant broke. *Landed:* full diagnostic text,
+  matching the Maxima error style down to the Unicode operators (`a·n'`,
+  `Q²−4PR`, `aT²+bT+c`, em dash).
 - `%form_norm1_seeds`' own three checks (`R ≠ 0`, `P` integral, `Q²−4PR = D`)
-  are present but with less informative text.
+  are present but with less informative text. *Landed:* same fix as above.
 - No decision recorded on whether the Maxima versions stay as oracles or go.
+  *Landed:* `%form_norm1_seeds` retired into the suite as
+  `%form_norm1_seeds_oracle`, per item 25's precedent; `%pqa_periods` stayed
+  in the library outright, since `%pell_classes` still calls it.
 
 ## The prototypes
 

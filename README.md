@@ -60,7 +60,7 @@ found. Three ways to make it findable, in order of how much setup they need:
 
 ## Loading the library
 
-However the files were made findable above:
+Whichever of the three routes above made the library findable, loading it is the same one line:
 
 ```maxima
 load("diophantine_solver.mac")$
@@ -272,7 +272,10 @@ solve_diophantine(x^2 - 3*y^2 - 1);
 
 Most solves are fast enough that nothing is needed. For the slow ones — large
 constants with many square factors, which make the continued-fraction work
-explode — the library can compile its integer core to native code:
+explode — the norm-1 seed search that dominates those solves is hand-written
+Lisp (`dio_hyperbolic_seed_search.lisp`), loaded unconditionally alongside the
+`.mac` file, so it is native regardless of anything you call. On top of that
+the library can compile the rest of its integer core to native code too:
 
 ```
 	(%i1) load("diophantine_solver.mac")$
@@ -280,15 +283,29 @@ explode — the library can compile its integer core to native code:
 	(%i3) solve_diophantine(x^2 - 1621*y^2 - 39729690000, x, y)$
 ```
 
-Measured on Maxima 5.49/SBCL, that equation goes from **12.9 s to 2.7 s**, and
-the project's own test suite from 61 s to 48 s. Compiling costs 0.045 s, once
+Measured on Maxima 5.49/SBCL, the full ladder for that equation:
+
+| build | time |
+|---|---|
+| interpreted, before this Lisp work | 12.74 s |
+| `compile_diophantine_core()` alone, before this Lisp work | 2.63 s |
+| current build, no `compile_diophantine_core()` | 0.77 s |
+| current build, with `compile_diophantine_core()` | 0.50 s |
+
+`x^2 - 1621*y^2 - 900900` tracks it: 1.76 s interpreted before this work,
+0.10 s now with `compile_diophantine_core()`. The project's own test suite
+went from 64.9 s to 46.6 s over the same span. Compiling costs 0.045 s, once
 per session, and calling it twice is harmless.
 
-It is **opt-in on purpose**: it replaces function definitions in your session,
-which is yours to ask for, not the library's to do on load. One translator
-warning about `%form_class_roots_maxroots` is expected and benign — see
-Section M of `diophantine_solver.mac` for why, and for why the set of compiled
-functions is deliberately small.
+Because the seed search is now native either way, `compile_diophantine_core()`
+buys less on this path than it used to — most of that win already shipped —
+but it still earns its keep on the rest of the compiled core (the elliptic
+scan, `%pqa`, and the other twelve functions in the list). It is **opt-in on
+purpose**: it replaces function definitions in your session, which is yours
+to ask for, not the library's to do on load. One translator warning about
+`%form_class_roots_maxroots` is expected and benign — see Section M of
+`diophantine_solver.mac` for why, and for why the set of compiled functions
+is deliberately small.
 
 ## Tests
 
