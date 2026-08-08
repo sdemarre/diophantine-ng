@@ -162,6 +162,14 @@ load("to_poly_solve")$
 
 %dio_load_sibling("dio_elliptic.lisp", ?$%elliptic_scan)$
 
+/* The norm-1 seed search, hand-written Lisp with the PQa walk fused in (TODO
+ * item 37).  Replaces the Maxima %form_norm1_seeds that used to live in
+ * Section J — 2.70 s -> 0.654 s on x²−1621y²−39729690000.  The Maxima version
+ * is retained in the test suite as %form_norm1_seeds_oracle and the two are
+ * diffed over a harvested tuple corpus on every run; see that function's
+ * header for why the gate must be differential and not pinned. */
+%dio_load_sibling("dio_hyperbolic_seed_search.lisp", ?$%form_norm1_seeds)$
+
 /* Global verbosity switch. When false (default) solve_diophantine and
  * %solve_diophantine_full emit no trace; set true to see the step-by-step
  * classification/solve trace. print_solutions is a separate explicit
@@ -2052,98 +2060,6 @@ _pell_fundamental(D) := block(
 %form_norm1_params(a, b, c, np, T) := [ (a*T^2 + b*T + c)/np,
                                         -(2*a*T + b),
                                         a*np ]$
-
-/* Integer points [X,Y] with a·X² + b·X·Y + c·Y² = n', found by scanning PQa
- * convergents for solutions of P·Y² + Q·Y·k + R·k² = 1 and mapping back with
- * X = T·Y − n'·k.
- *
- * Completing the square on the norm-1 form gives the identity actually used:
- *   4R·(P·Y² + Q·Y·k + R·k²) = (2R·k + Q·Y)² − D·Y².
- * So [Y,k] solves the form exactly when u = 2R·k + Q·Y satisfies u² − D·Y² = 4R.
- * PQa's fundamental relation (Task 1's docs/pell-algorithms-jetir2202033.md §6)
- * is G_i² − D·B_i² = (−1)^(i+1)·Q0·Q_{i+1}, so setting Y = B_i and u = ±G_i tests
- * exactly the rows where that relation lands on 4R, and k is then recovered as
- * k = (u − Q·Y)/(2R) — an integer exactly when u,Y is a genuine hit. (An earlier
- * version of this function paired k directly with ±G_i instead of deriving it
- * through this identity; that pairing is dimensionally wrong — Q0 = 2R divides
- * G_i identically in some cases — and provably finds zero solutions for some
- * valid inputs, e.g. a=1,b=0,c=-2,np=1,T=0,D=8, where the true fundamental
- * solution [Y,k]=[2,3] requires k=(6−0)/2, not k=6.)
- *
- * Two expansions are scanned, (Q, 2R) and (−Q, −2R), covering both roots of the
- * associated quadratic; empirically (both test cases below), each expansion
- * contributes solutions the other misses. The PQa precondition P0² ≡ D (mod Q0)
- * holds automatically: Q² − D = 4PR and 2R | 4PR.
- *
- * Two periods: solutions of the norm-1 equation need not appear in the first
- * (TODO item 1, docs/lmm-extra-period-design.md).
- *
- * WHICH representatives of a class this returns is NOT under its control and
- * callers must not assume they are complete under the form's automorph group:
- * the scan returns whichever the expansion reaches. %solve_hyperbolic_legendre
- * closes the result under M0^j afterwards (%form_coset_closure, TODO item 9),
- * which is what makes depth 2 sufficient FOR SUB-ORBIT COVERAGE. Depth remains
- * the open question for CLASS ENUMERATION — that is TODO item 1's second
- * question, "is a two-period PQa scan sufficient for class enumeration in the
- * live Legendre path?", which item 9 used to carry as a placeholder and which
- * item 1 now owns explicitly. The closure does not touch it.
- *
- * SIGN CLOSURE: Y is always row[6] = B_i, a continued-fraction denominator, so
- * Y ≥ 0 and the scan can only ever emit one member of each ± pair. But
- * a(−X)²+b(−X)(−Y)+c(−Y)² = aX²+bXY+cY², so [−X,−Y] is a solution whenever
- * [X,Y] is, and the caller's affine lift x = (X+α)/sc is NOT sign-symmetric —
- * the surviving member can fail the integrality gate while its negation passes.
- * (e.g. a=1,b=−3,c=−3,n'=−21,T=12,D=21: every emitted seed fails the lift while
- * [3,−5], [−18,−5], [87,−110], [−417,−110] all lift to genuine solutions.) So
- * the negations are appended before the dedup, which then folds away any pair
- * that was already symmetric.
- *
- * THE NEGATION APPEND IS ALSO HALF OF TODO ITEM 9'S FIX — do not delete it as
- * redundant now that %form_coset_closure exists. The lift gate is invariant
- * under ⟨Pm⟩, of index 2k in ⟨±M0⟩; the closure's j-walk covers the k POWER
- * cosets and this append covers the SIGNS. All three seed rungs downstream map
- * seeds linearly, so they preserve it. Measured with the closure in place and
- * this append removed: 66 of 464 sweep tuples change class count, 37 of them
- * with k > 1 — e.g. [3,3,−4,1,1,0] (k=2) falls from 3 classes to 0.
- *
- * Accumulates every hit, so no early exit — a `for … unless` would be wrong
- * here, we want them all. */
-%form_norm1_seeds(a, b, c, np, T, D) := block(
-  [prm, P, Q, R, rows, row, out, Y, kk, sgn, expansion, u],
-  prm : %form_norm1_params(a, b, c, np, T),
-  P : prm[1],  Q : prm[2],  R : prm[3],
-  if R = 0 then
-    error("%form_norm1_seeds: R = a·n' = 0, the norm-1 form has collapsed; ",
-          "the caller must use the dual or unimodular rung of the T-reduction ",
-          "ladder. a=", a, " n'=", np),
-  if not integerp(P) then
-    error("%form_norm1_seeds: P = (aT²+bT+c)/n' is not an integer (P=", P,
-          "); T=", T, " is not a root mod ", np, " — %form_class_roots is wrong"),
-  if Q^2 - 4*P*R # D then
-    error("%form_norm1_seeds: Q²−4PR = ", Q^2 - 4*P*R, " but D = ", D),
-
-  out : [],
-  for expansion in [[Q, 2*R], [-Q, -2*R]] do (
-    rows : %pqa_periods(expansion[1], expansion[2], D, 2),
-    for row in rows do (
-      Y : row[6],
-      for sgn in [1, -1] do (
-        u : sgn*row[5],
-        if integerp((u - Q*Y)/(2*R)) then (
-          kk : (u - Q*Y)/(2*R),
-          if P*Y^2 + Q*Y*kk + R*kk^2 = 1 then
-            out : endcons([T*Y - np*kk, Y], out)
-        )
-      )
-    )
-  ),
-  /* close under negation (see SIGN CLOSURE above), then dedupe by exact
-     equality, order preserved */
-  out : append(out, map(lambda([p], [-p[1], -p[2]]), out)),
-  block([uniq, p], uniq : [],
-    for p in out do if not member(p, uniq) then uniq : endcons(p, uniq),
-    uniq)
-)$
 
 /* Default ladder bound for %form_automorph, in ε_D RUNGS. The measured maximum
  * is k = 2 over 88,040 coefficient tuples (68,040 exhaustive + 20,000 random,
@@ -4444,7 +4360,7 @@ diophantine_invert_recurrence(rec) := block(
  */
 %diophantine_core_functions : [
   '%pqa_a, '%pqa, '%pqa_periods,
-  '%form_norm1_seeds, '%form_norm1_params,
+  '%form_norm1_params,
   '%form_class_roots, '%form_class_roots_pp,
   '%sqrt_mod, '%sqrt_mod_pp, '%crt_pair,
   '%integer_sqrt, '%is_perfect_square,

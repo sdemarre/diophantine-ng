@@ -27,23 +27,27 @@
 ;;;   load_pathname is FALSE under $translate_file, so %dio_load_sibling's
 ;;;   own load of dio_elliptic.lisp misses -- does not become the loud named
 ;;;   error its witness check exists to raise (TODO item 9/10/20), because
-;;;   the :components order below loads dio_elliptic.lisp as its OWN :file
-;;;   component first; by the time diophantine_solver.mac's top-level
-;;;   %dio_load_sibling call runs, %elliptic_scan is already fboundp, so the
-;;;   witness check passes.  The redundant failed load attempt still prints
-;;;   two harmless "file_search1: dio_elliptic.lisp not found" lines on every
-;;;   load-system -- cosmetic noise, not a defect, and the reason this is
-;;;   documented as unsupported rather than promoted to supported: it has
-;;;   only been spot-checked against two equations here, not run through the
-;;;   full suite the way load-source-op is on every test run.
+;;;   the :components order below loads dio_elliptic.lisp and (as of TODO
+;;;   item 37) dio_hyperbolic_seed_search.lisp as their OWN :file components
+;;;   first; by the time diophantine_solver.mac's top-level %dio_load_sibling
+;;;   calls run, %elliptic_scan and %form_norm1_seeds are already fboundp, so
+;;;   both witness checks pass.  The redundant failed load attempts still
+;;;   print four harmless "file_search1: ... not found" lines on every
+;;;   load-system -- two per sibling file, cosmetic noise, not a defect, and
+;;;   the reason this is documented as unsupported rather than promoted to
+;;;   supported: it has only been spot-checked against two equations here,
+;;;   not run through the full suite the way load-source-op is on every test
+;;;   run.
 ;;;
 ;;; asdf_load (maxima-asdf's Quicklisp-backed installer) remains untested and
 ;;; unsupported here regardless: it needs Quicklisp and drakma, which this
 ;;; project does not depend on and has not verified.
 ;;;
 ;;; compile_diophantine_core() is the supported way to get native speed: it
-;;; compiles fifteen named pure-integer functions, a list gated by a green
-;;; suite, not the whole file via ASDF compile-op.
+;;; compiles fourteen named pure-integer functions, a list gated by a green
+;;; suite, not the whole file via ASDF compile-op.  ('%form_norm1_seeds left
+;;; this list under TODO item 37: it is a hand-written Lisp $-function now,
+;;; not a Maxima function compile() can see.)
 ;;;
 ;;; :defsystem-depends-on ("maxima-file") is what makes this a maxima-asdf
 ;;; system.  maxima-file.lisp is 33 lines and needs plain ASDF only; Quicklisp
@@ -52,8 +56,9 @@
 ;;; dio_oracle.lisp is deliberately NOT a component: it is the test suite's
 ;;; independent oracle and the library must not load it.  See its header.
 ;;;
-;;; :components lists dio_elliptic before diophantine_solver on purpose --
-;;; see the load-op/compile-op paragraph above for why the order matters.
+;;; :components lists both sibling .lisp files before diophantine_solver on
+;;; purpose -- see the load-op/compile-op paragraph above for why the order
+;;; matters.
 
 (defsystem diophantine_solver
   :defsystem-depends-on ("maxima-file")
@@ -61,4 +66,5 @@
   :author "Serge De Marre"
   :description "Solver for binary quadratic Diophantine equations a*x^2+b*x*y+c*y^2+d*x+e*y+f = 0"
   :components ((:file "dio_elliptic")
+               (:file "dio_hyperbolic_seed_search")
                (:maxima-file "diophantine_solver")))
