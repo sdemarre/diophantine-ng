@@ -3680,6 +3680,12 @@ hyperbolic path costs 4.244 s on the 24,576-point row and removes nothing —
 twice the entire solve. It is hashed here. **The hyperbolic path still has the
 `O(n²)` version and should get the same treatment; that is item 28.**
 
+> **The "same treatment" clause did not survive its own measurement.** Item 28
+> is CLOSED without a code change: on the hyperbolic path the `member` costs
+> ~1% and removes ~half the points, because that path's per-point cost is
+> 2.0 ms against the elliptic path's microseconds. Same symptom, different
+> situation.
+
 **Also settled:** no `%form_coset_closure` analogue is needed. Item 9 exists
 because the PQa scan leaves the seed set partial before the integrality gate;
 the definite enumeration is complete, so there are no cosets to close.
@@ -3783,10 +3789,16 @@ item 13 was filed.
 The last row is the target: it should become fast, and it is the one case here
 the current path cannot deliver in reasonable time.
 
-## 28. `%solve_hyperbolic_legendre`'s dedup is `O(n²)`
+## 28. CLOSED — the hyperbolic dedup is `O(n²)`, measured, and the quadratic cannot matter
 
 **Where:** `%solve_hyperbolic_legendre` (`diophantine_solver.mac:2691`), the
 `for pt in raw do ... if not member(cn, uniq)` canonicalise-and-dedup loop.
+
+**No code was changed.** The item asked for a measurement before a fix; the
+measurement was taken on 2026-08-08 and says do not fix it. The list version
+stays.
+
+### Original report
 
 Item 27 measured the same pattern on the elliptic path: `member` against a
 growing list costs 4.244 s on 24,576 points and removed nothing. The elliptic
@@ -3801,6 +3813,89 @@ measurement justifies it; item 27 deliberately did not smuggle it in.
 Note one difference that makes this less than a copy-paste: the hyperbolic dedup
 keys on `%canonical_seed(pt, Pm, sh)`, not on the raw point, so the hash key is
 the canonicalised seed and the canonicalisation cost stays per-point either way.
+
+### The measurement
+
+Instrumented copy of the library, `elapsed_real_time()` around the
+canonicalisation and the `member` separately, so the two halves of the loop are
+attributed independently.
+
+**Across the whole suite** — 792 calls reach that loop:
+
+| | |
+|---|---|
+| largest `raw` seen | **141** |
+| total raw points, all calls | 9,437 |
+| total time in the entire dedup loop | **0.775 s of a 48 s run** (1.6%) |
+| of which `member` | below the clock |
+
+**Constructed worst cases**, scaling item 12's reproducer
+`x² − 1621y² − 900900k` to force `raw` up by two orders of magnitude over
+anything the suite reaches:
+
+| `raw` | `uniq` | `%canonical_seed` | `member` | whole solve |
+|---|---|---|---|---|
+| 896 | 432 | 0.056 s | 0.005 s | 1.76 s |
+| 1500 | 720 | 0.094 s | 0.009 s | 2.98 s |
+| 2512 | 1200 | 0.150 s | 0.031 s | 4.98 s |
+| 5040 | 2400 | 0.316 s | **0.112 s** | 10.35 s |
+
+Both asymptotics are confirmed, not assumed: doubling `n` from 2512 to 5040
+multiplies `member` by 3.6 (quadratic, `c ≈ 4.6e-9 s`) and `%canonical_seed` by
+2.1 (linear).
+
+### Why the quadratic can never dominate
+
+**The rest of the solve is itself linear in `raw`, at ~2.0 ms per point** —
+`total_s/raw` is 1.96, 1.98, 1.98, 2.05 ms across the four rows above. That is
+three orders of magnitude more per point than the quadratic's coefficient, so
+the fraction `member` takes is `4.6e-9·n² / 2.0e-3·n` = **`2.3e-6 · n`**:
+
+- 1% of the solve at `raw ≈ 4,300`
+- 10% at `raw ≈ 43,000` — a solve that would itself take **~90 seconds**
+
+There is no input that makes this loop hurt without first producing a solve
+nobody would wait for. **The fix would buy under 1% on anything realistic**, at
+the cost of a hash array and a `local(seen)` declaration.
+
+**This is the opposite of the elliptic case that motivated the item.** There
+`member` cost 4.244 s *and removed nothing*. Here it costs ~1% and does real
+work: the dedup consistently collapses `raw` by ~2.1× (896→432, 1500→720,
+2512→1200, 5040→2400), from `%form_norm1_seeds`' negation append and the coset
+closure. In the suite it is a no-op on 193 of 792 calls, but never across the
+expensive ones. The shared symptom — `member` against a growing list — pointed
+at two different situations, and only one of them was a bottleneck.
+
+### Two things this turned up that the entry did not anticipate
+
+1. **`%canonical_seed` is ~3× the `member` cost at every size measured** —
+   63–74 µs per point, linear, ~3% of the solve. The entry noted the
+   canonicalisation cost "stays per-point either way" as a caveat about the
+   hash key; it is in fact the dominant term of the loop it was filed against.
+   Hashing removes the cheaper half.
+2. **The scale loop is 95% of the solve.** Stage timing at `raw = 5040`:
+   scale loop 12.230 s, `%form_coset_closure` 0.000 s, integrality gate
+   0.046 s, dedup 0.547 s. That 12.2 s is `%form_class_roots` +
+   `%form_norm1_seeds` — **item 12's territory**. Anyone who arrives at
+   hyperbolic performance through this item is at the wrong door.
+
+### This also discharges item 29's deferral
+
+Item 29 left `%solve_hyperbolic_legendre`'s `endcons` accumulation
+(`diophantine_solver.mac:2656`) untouched "for the same reason as item 28 —
+unmeasured there". It is measured now and it is the same answer: the
+integrality gate that accumulates `lifted` one `endcons` at a time is
+**0.046 s of a 10.35 s solve** (0.4%) at 5040 points, and the scale loop's own
+`raw : endcons(...)` extrapolates from item 29's measured constant
+(`c ≈ 1.0e-9 s`) to ~0.026 s at the same size. Neither is worth touching, and
+neither should be re-filed.
+
+**Caveat carried forward, in this file's tradition:** these numbers say the
+quadratic is harmless *at the sizes `raw` reaches on this path*, which is a
+claim about `%form_square_scales` × `%form_class_roots` × `%form_norm1_seeds`
+staying small. If a future change makes the hyperbolic path emit tens of
+thousands of raw seeds, the `2.3e-6 · n` formula above is how to re-decide —
+but the 2.0 ms/point linear cost would be the emergency, not the dedup.
 
 ## 29. RESOLVED — half the congruence solve was list plumbing, and a sort I measured wrong
 
@@ -3848,6 +3943,14 @@ interpreted loop body, not the matrix.
 **Not done, deliberately:** `%solve_hyperbolic_legendre` has the same `endcons`
 accumulation (`diophantine_solver.mac:2656`). Untouched for the same reason as
 item 28 — unmeasured there, and hyperbolic class counts are small. Measure first.
+
+> **Measured on 2026-08-08 during item 28, and the answer is leave it alone.**
+> At `raw = 5040` — an order of magnitude past anything the suite reaches — the
+> integrality gate's `endcons` accumulation is 0.046 s of a 10.35 s solve, and
+> the scale loop's own accumulation extrapolates from the `c ≈ 1.0e-9 s`
+> constant measured above to ~0.026 s. The hyperbolic path's cost is 95% scale
+> loop (`%form_class_roots` + `%form_norm1_seeds`, item 12). See item 28 for the
+> full table.
 
 Suite: **903 passed, 0 failed** — unchanged, which is the point; output is
 identical on all 12 elliptic shapes checked directly, including both large rows,
