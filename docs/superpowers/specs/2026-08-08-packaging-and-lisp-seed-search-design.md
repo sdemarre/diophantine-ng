@@ -92,7 +92,7 @@ The package root becomes exactly the package:
 
 ```
 diophantine_solver.mac      diophantine_solver.asd
-dio_elliptic.lisp           dio_oracle.lisp          dio_seeds.lisp  (part 2)
+dio_elliptic.lisp           dio_oracle.lisp          dio_hyperbolic_seed_search.lisp  (part 2)
 test_diophantine_solver.mac hyperbolic_examples.mac  test_seed_tuples.mac (part 2)
 README.md  CLAUDE.md  docs/
 ```
@@ -123,7 +123,7 @@ half-converted state is worse than either, so this is one commit.
   :author "Serge De Marre"
   :description "Solver for binary quadratic Diophantine equations"
   :components ((:file "dio_elliptic")
-               (:file "dio_seeds")          ; added in part 2
+               (:file "dio_hyperbolic_seed_search")          ; added in part 2
                (:maxima-file "diophantine_solver")))
 ```
 
@@ -213,7 +213,7 @@ calls it at `diophantine_solver.mac:2876` (LMM step 4, third sub-case) and
 indexes into the materialised row list, and the suite has 9 direct assertions on
 it. It also stays in `%diophantine_core_functions`.
 
-### `dio_seeds.lisp`
+### `dio_hyperbolic_seed_search.lisp`
 
 Third sibling, loaded through `%dio_load_sibling` with `?$%form_norm1_seeds` as
 witness. It defines `$%form_norm1_seeds` under the **real name** — no `_lisp`
@@ -224,8 +224,8 @@ own `%form_norm1_seeds` at `:2092` is evaluated *after* the sibling load at
 `:141` and would silently shadow the Lisp definition. So it must leave the
 library.
 
-Its header prose moves to `dio_seeds.lisp` — the SIGN CLOSURE note, the
-two-expansion contract, and the negation-then-dedup **order** contract. That
+Its header prose moves to `dio_hyperbolic_seed_search.lisp` — the SIGN CLOSURE
+note, the two-expansion contract, and the negation-then-dedup **order**. That
 prose is load-bearing (item 28 measured that the downstream dedup removes ~half
 the points) and it belongs with the implementation, not with the oracle.
 
@@ -266,6 +266,14 @@ that standard. These are loud errors today and must stay loud — they catch a
 caller reaching the function with a state the T-reduction ladder should have
 prevented.
 
+**Two of them are already gated for free.** The suite has four direct
+`%form_norm1_seeds` call sites, and `test_diophantine_solver.mac:1006` and
+`:1010` are `errcatch` assertions that the function *raises* — on
+`(0, 3, 1, 5, 1, 9)` and on `(5, -13, 1, 287719, 28505, 148)`. The Lisp version
+has to raise on the same two inputs or the suite goes red, with no new test
+written. The other two sites (`:978`, `:997`) pin returned seed lists and become
+ordinary cross-implementation checks.
+
 ### The differential gate
 
 Harvest happens **before** the swap, while the Maxima implementation is still
@@ -296,9 +304,10 @@ widen the corpus until it fails, then remove the mutation.
 
 **Redefining a function after `compile()` breaks it silently.** Swapping
 `%pqa_periods` for a Lisp version *after* `compile_diophantine_core()` made the
-solve return a wrong answer in 0.02 s. This lands in `compile_diophantine_core`'s
-header and in `dio_seeds.lisp`'s. Our own swap happens in source, so we are not
-exposed — but anyone combining item 36 with hand-written Lisp is.
+solve return a wrong answer in 0.02 s. This lands in the headers of both
+`compile_diophantine_core` and `dio_hyperbolic_seed_search.lisp`. Our own swap
+happens in source, so we are not exposed — but anyone combining item 36 with
+hand-written Lisp is.
 
 ### Gates for part 2
 
