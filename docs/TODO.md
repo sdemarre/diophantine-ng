@@ -3955,3 +3955,544 @@ item 28 — unmeasured there, and hyperbolic class counts are small. Measure fir
 Suite: **903 passed, 0 failed** — unchanged, which is the point; output is
 identical on all 12 elliptic shapes checked directly, including both large rows,
 the `Δ = −20` class filter, the rung-3 tuple and the negative-definite branch.
+
+## 30. `TODO.md` is 220 KB in one file — split it into an index plus one file per item
+
+**Where:** this file. 3,854 lines, 219,837 bytes, 29 items as of item 29.
+
+It has stopped being findable. The five longest items are 5 (267 lines), 16
+(251), 17 (245), 25 (223) and 13 (206); reading any one of them means scrolling
+past the others, and an agent that greps for a symbol gets hits from six
+unrelated entries.
+
+**Proposed layout.** `docs/TODO.md` keeps the preamble narrative and becomes a
+table of contents — one line per item: number, title, status (OPEN/RESOLVED),
+link. Each item body moves to `docs/todo/NN-slug.md`.
+
+**Three constraints the split must respect.**
+
+1. **Item numbers are the identity and may not be renumbered.** They are
+   compiled into the source: 78 `TODO item` references in
+   `diophantine_solver.mac` and 31 in `test_diophantine_solver.mac`. The number
+   must lead the filename so `item 13` maps to a file by inspection.
+2. **The cross-references are dense** — 224 `item N` mentions inside this file
+   alone. They become links, or they stay as prose and the reader resolves them
+   through the index; either is fine, but a half-converted state is worse than
+   neither. Whatever is chosen must be applied in one sweep.
+3. **The preamble is not a table of contents.** It is a running record of how
+   this file's own claims have gone wrong — stale numbers, attributions written
+   during another item's resolution, "no known silent wrong answer" claims that
+   were superseded. It is the most load-bearing prose here and it belongs in the
+   index, at the top, unabridged.
+
+Grep still works afterwards (`grep -r docs/todo/`), and `git log --follow` per
+item file becomes possible, which is a gain.
+
+**Open question, decide before starting:** whether RESOLVED items move to
+`docs/todo/resolved/` or stay alongside the open ones with the status in the
+index. Recommendation: stay put — the resolutions are the measurements, and
+several open items are only legible next to the resolved one that corrected
+them.
+
+## 31. The library sets `display2d : false` on load — a global side effect on the caller's session
+
+**Where:** `diophantine_solver.mac:101`.
+
+Loading this library silently reconfigures the caller's output mode. A library
+must not do that: the setting belongs to whoever owns the session, and someone
+who loads the solver in an interactive wxMaxima session to solve one equation
+gets flat output for the rest of their session with no indication why.
+
+**It is the only such assignment** — a sweep for top-level `sym : val$` in the
+file finds nothing else, so this is a one-line removal, not a policy sweep.
+
+**Nothing in the project depends on the library setting it:**
+
+- `test_diophantine_solver.mac:2` sets `display2d : false$` itself, before it
+  loads the library. The suite is already self-sufficient.
+- The library never reads `display2d`.
+
+What still has to be checked before deleting the line: the 77 `print`/`sconcat`/
+`string` sites, principally `print_solutions`, were all written and eyeballed
+under 1-D output. Removing the line does not change the suite (which sets its
+own), but it does change what a caller sees, so re-read `print_solutions`'
+output in 2-D once and confirm it is merely different rather than broken.
+
+**Policy to record with the fix:** anything that wants 1-D output — a batch
+script, an agent's exploration, the suite — sets it in its own preamble. The
+one-line assignments at the top of the ~17 scratch `.mac` files in the project
+root are already doing exactly that and are correct as they stand.
+
+## 32. No Maxima-style documentation — the public API is invisible to `?`
+
+**Where:** nothing exists yet; `README.md`'s API table is all there is.
+
+`? solve_diophantine` finds nothing, which is the first thing a Maxima user
+tries. The convention for a share package is texinfo: `share/template.texi` in
+the Maxima tree is the skeleton, and `share/logic/logic.texi`,
+`share/contrib/elliptic_curves/elliptic_curves.texi`,
+`share/contrib/integration/abs_integrate.texi` and
+`share/contrib/symplectic_ode/symplectic_ode.texi` are worked examples of the
+house style — `@deffn {Function} name (args)`, a description, an example block,
+a category line.
+
+**Scope:** the ten public names listed in `diophantine_solver.mac`'s header —
+`solve_diophantine` (both arities), `solution_set`, `classify_form`,
+`test_solubility`, `print_solutions`, `diophantine_closed_form`,
+`diophantine_instantiate_recurrence`, `diophantine_instantiate_closed_form`,
+and the `diophantine_verbose` switch. The internal `%`-prefixed functions are
+deliberately out of scope.
+
+**The part to settle first, because it decides the work:** how an out-of-tree
+package gets its `.info` into Maxima's index so `?` finds it. In-tree share
+docs are built by the Maxima doc Makefile and folded into the manual's index;
+a package living in its own repository has to either ship a built `.info` plus
+an index entry that Maxima's `describe` can search, or accept that `?` will not
+find it and document loading it explicitly. Find out which before writing 400
+lines of texinfo against the wrong assumption. Ties into item 33 — packaging
+and doc installation are the same question asked twice.
+
+> **Start from `../diophantine-old/diophantine.texi`, not from
+> `share/template.texi`** (noted 2026-08-08). The predecessor already has a
+> texinfo file for this same library, with the `@menu` / `@node` / `@section`
+> skeleton filled in and an introduction written for exactly our equation
+> shape. **It is a partially-filled template, not a finished document** — it
+> still carries the template's own commentary at the top, and `MYTOPIC`
+> survives in a live node line:
+> `@node Introduction to diophantine, Functions and Variables for MYTOPIC, Top, Top`.
+> So it is a starting point that saves the skeleton work and nothing more; the
+> `@deffn` bodies for our ten public names are still to be written. Item 33's
+> resolution now targets maxima-asdf, so ask there whether it installs
+> documentation — that is the open question above, and it is the same question.
+
+## 33. The project is not a loadable package — it is one `.mac` file in the working directory
+
+**Where:** `diophantine_solver.mac`, and the sibling loads at
+`diophantine_solver.mac:113` (`to_poly_solve`), `:141` (`dio_elliptic.lisp`).
+
+Today the documented way in is `load("diophantine_solver.mac")$` from *this*
+directory. The library already carries the scar tissue of not being a package:
+the `dio_elliptic.lisp` load resolves against `load_pathname` with a
+hand-rolled `pathname_directory` concatenation and a `false` fallback for the
+batched case, because a bare `load` "works when the caller happens to sit in the
+project directory ... and fails everywhere else" — measured, and the failure was
+silent enough to leave every elliptic solve broken. That comment is a packaging
+problem written as a workaround.
+
+**Precedent to read, both in the installed Maxima tree:**
+
+- `share/odepack/` — `odepack.asd` with a real `defsystem`, plus
+  `load-odepack.lisp` to bootstrap it. The only `.asd` in the share tree, so it
+  is *the* in-tree answer to "how does a Maxima package become ASDF-loadable".
+- `share/contrib/elliptic_curves/` — the plain-package shape: `.mac` + several
+  `.lisp` + `rtest_elliptic_curves.mac` + `elliptic_curves.texi` in one
+  directory. This is the layout items 32 and 34 also point at.
+- Robert Dodier's GitHub Maxima packages, per the request — not yet consulted.
+
+**One fact to check rather than assume:** the manual entry for `load` documents
+only `file_search_maxima` / `file_search_lisp` and `.mac`/`.lisp` handling, and
+says nothing about `.asd`; `?? asdf` finds no manual topic at all. So "ASDF
+loadable" may mean shipping an `.asd` *and* a small loader, as odepack does,
+rather than `load("diophantine_solver.asd")` working out of the box. Establish
+that before designing.
+
+### DECIDED (2026-08-08): target Robert Dodier's maxima-asdf
+
+And the best precedent is not in the share tree at all — it is
+**`../diophantine-old`, this project's own predecessor**, which already solved
+this and whose files are the template to copy.
+
+**First, a correction to the paragraph above, because it reads as if the
+`load_pathname` concatenation were merely embarrassing.** It is load-bearing,
+and the predecessor is the proof: loaded by absolute path from another
+directory,
+
+```
+$ cd /tmp && maxima --batch-string='load("/home/serge/src/diophantine-old/diophantine.mac")'
+file_search1: dio_lisp_helpers not found in file_search_maxima,file_search_lisp
+```
+
+— and it carries on, leaving the helpers undefined, exactly the failure mode
+this item describes. **The same test against the current project loads and
+solves correctly.** So the workaround is doing real work today and must not be
+removed until the packaging that replaces it is in place. It was tempting to
+read the predecessor as evidence that no problem exists; measured, it is
+evidence that the problem is real and that the current code is the one handling
+it.
+
+**What the predecessor actually does — the two masks that hide the failure:**
+
+1. `diophantine.mac:30` —
+   `if is(using_asdf_loading='using_asdf_loading) then load(dio_lisp_helpers)`.
+   When loaded through maxima-asdf that variable is *bound*, so the manual load
+   is skipped entirely: ASDF has already loaded the `(:file "dio_lisp_helpers")`
+   component. The guard is "did something better already do this".
+2. `README.md` makes path setup the caller's job:
+   ```
+   push(sconcat(diophantine_source_dir, "$$$.mac"),  file_search_maxima)$
+   push(sconcat(diophantine_source_dir, "$$$.lisp"), file_search_lisp)$
+   ```
+   to be put in `maxima-init.mac`. This is the intended Maxima idiom, and the
+   `$$$` wildcard is the part worth copying.
+
+**`diophantine.asd` is the template**, and it is already the right shape:
+
+```lisp
+(defsystem diophantine
+  :defsystem-depends-on ("maxima-file")
+  :components ((:file "dio_lisp_helpers")
+               (:maxima-file "diophantine")
+               (:maxima-file "diophantine_devel")
+               (:maxima-file "diophantine_draw")))
+```
+
+`:maxima-file` is maxima-asdf's component type — that `:defsystem-depends-on`
+line is what makes this a maxima-asdf system rather than a plain ASDF one. Our
+mapping is direct: `(:file "dio_elliptic")`, `(:file "dio_oracle")`,
+`(:maxima-file "diophantine_solver")`.
+
+**Four facts measured here on 2026-08-08, so the design starts from the ground
+truth rather than from the `load` manual entry:**
+
+- **ASDF is not in the Maxima image by default** — `(find-package "ASDF")` is
+  `NIL` — but `(require :asdf)` pulls in **ASDF 3.3.1** on this SBCL. So the
+  bootstrap step is real but one line, which is what odepack's
+  `load-odepack.lisp` exists to do.
+- **maxima-asdf is not installed here.** `install_github` and
+  `asdf_load_source` are unbound; nothing matching `*maxima-asdf*` is on disk.
+  Targeting it is therefore adding a dependency the developer must install, and
+  the README has to say so — the predecessor's README offers it as the
+  *alternative* to the `push` lines, not the only way in. Ours should do the
+  same: `push` works with zero dependencies, ASDF is the nicer path.
+- **Neither default search path contains the working directory.** Both
+  `file_search_maxima` and `file_search_lisp` start at `~/.maxima/**` and then
+  the installed share/src trees. `~/.maxima` on this machine holds only
+  `binary/` and `test-directory-cached/` — nothing installed. That is *why*
+  bare-name loading fails from anywhere but the project directory, and it is
+  also the cheapest possible install target: dropping the package under
+  `~/.maxima/` makes bare `load(diophantine_solver)` work with no configuration
+  at all.
+- **The `push` idiom and the current `load_pathname` code coexist** — verified
+  from `/tmp`: with the two `push` lines, `load(diophantine_solver)` by bare
+  name loads and solves. `load_pathname` is set to the resolved path, so the
+  existing concatenation still finds `dio_elliptic.lisp`. **Packaging can
+  therefore be added without first ripping the workaround out**, and the
+  workaround can be deleted afterwards as a separate, independently testable
+  step.
+
+**The one thing still to settle** is what item 32 raises: whether an
+out-of-tree package's `.info` can reach `describe`, and whether maxima-asdf has
+anything to say about installing documentation. Answer it once for both items.
+
+## 34. Emit a Maxima-style `rtest_diophantine_solver.mac` from the current suite
+
+**Where:** `test_diophantine_solver.mac` (5,242 lines).
+
+Maxima's own convention is an rtest file: alternating expressions, each input
+followed by its expected result, run by `batch(file, test)` or
+`run_testsuite(tests=[...])` — see
+`share/contrib/elliptic_curves/rtest_elliptic_curves.mac` for the shape,
+including the `( load(...), 0 ); 0;` preamble idiom. Our suite instead defines
+61 `test_*` functions that call assertion helpers and keep their own counters,
+which is the better shape for agentic development — a named assertion that
+prints `PASS:`/`FAIL:` with expected-vs-actual beats a diff — and it stays.
+This item is an **export**, not a replacement.
+
+**What is mechanical:** the 585 `check(name, actual, expected)` call sites map
+straight onto an `actual;` / `expected;` pair.
+
+**What is not, and is the whole difficulty:**
+
+- 205 `check_bool` and 30 `check_not` sites carry their assertion in the helper,
+  not in a literal — they become `is(...)` / `true;` pairs, and `check_bool`'s
+  three-way `is` dispatch (item 19) has no rtest equivalent: a non-boolean
+  becomes a silent mismatch again.
+- 820 static call sites produce 903 runtime assertions, so ~83 come from
+  assertions inside loops. Those have no static form at all; they either stay
+  as a loop reduced to one pass/fail expression, or get unrolled.
+- Several tests compute their expected value at runtime from an oracle
+  (`dio_brute_force`, the retained pre-item-11 and pre-item-26 implementations,
+  `%brute_points`) rather than pinning a literal. Those are differential tests
+  by design and pinning them would destroy the point; they translate as
+  "expression that must be `[]` or `true`".
+- The `errcatch` tests assert on an error being raised, which rtest expresses
+  differently.
+
+So: a program can do the 585, and the remaining ~235 sites need judgement —
+which makes this a skill rather than a script, or a script that emits the easy
+two-thirds and flags the rest for a pass by hand. Either way the generated file
+must be checked into the repo and kept green, or it will rot the moment the real
+suite changes.
+
+### `../diophantine-old/rtest_diophantine.mac` is the in-house example (2026-08-08)
+
+1,033 lines, 101 KB, for the predecessor of this library — a closer model than
+`rtest_elliptic_curves.mac`, since it is testing the same kind of answers.
+
+**And it answers an obstacle this item had not identified**, which is the one
+that would have bitten first. Item 17 allocates the emitted parameter through
+`new_variable`, so the index symbol is `%zNNN` with a **counter that varies
+between runs** — it is not stable, and an rtest pins literals by definition.
+Measured today while A/B-ing two builds: the same equation produced `%z891` in
+one session and a different number in another, and a naive string comparison
+called two identical answers different. A generated rtest that pins `%z891`
+would be broken on arrival.
+
+The predecessor's preamble is the fix, and it is four lines:
+
+```maxima
+/* setup */
+kill(r,s,x,y,p,q,a,%param,%pparam);
+done$
+
+%param:dio_gensym();
+''(dio_gensym())$
+```
+
+The parameter is captured into a name once, and the *expected* side is the
+quote-quoted call producing the same thing — so the test pins the parameter's
+identity without pinning its spelling. The leading `kill` of every symbol the
+file uses is the same discipline items 16/18 arrived at from the other
+direction, and an rtest needs it more, since its expected values are bare
+literals in a session the caller may have dirtied.
+
+Whoever writes the generator should read that preamble before designing the
+`%param_sym` handling, and should expect to need a `kill` list covering every
+unknown the emitted file mentions.
+
+## 35. The suite takes 48 s — unacceptable, and the cause is not yet measured
+
+**Where:** `test_diophantine_solver.mac`, whole run.
+
+**Measured 2026-08-03:** `maxima --very-quiet -b test_diophantine_solver.mac`
+takes **48.04 s** wall for 903 passed, 0 failed. A `showtime:all` run puts
+47.72 s CPU on the batch and — the interesting number — **22.56 GB allocated**.
+That allocation figure is the same signature item 29 found on the elliptic
+path, where `ENDCONS-IMPL` was 71.6% of everything a solve allocated: it points
+at list plumbing and interpreter overhead, not at arithmetic.
+
+**What is NOT yet known, and must be before anything is deleted:** which tests
+own the 48 s. `showtime` does not attribute inside a batched file — every inner
+statement reports 0.0000 and the whole run reports as one 47.72 s statement — so
+per-test timing needs actual instrumentation (wrap the 61 `test_*` calls in
+`elapsed_real_time()` deltas, or run them in separate processes). This entry
+deliberately files no attribution: the preamble of this file records three
+separate occasions where a plausible cause was written into an entry and
+survived a re-measurement of the number untouched. **Profile before designing.**
+
+**On the oracles specifically, which the request names as the suspect:** the
+arithmetic does not obviously support it, and that is worth knowing before
+anyone starts deleting them. `dio_brute_force` is an `O(box²)` lattice sweep,
+but item 25 already compiled it to ~5 ns/point, and the boxes in the suite are
+6, 8, 12, 12, 120 and 3000 (`test_diophantine_solver.mac:2913`, `:4087`,
+`:4400`, `:4534`, `:3367`, `:3144`). Even the 3000 one is 36M points ≈ 0.2 s of
+sweep. The oracles may still be expensive through what they make the *solver*
+do — `test_hyperbolic_sweep` runs the full solver over 36 equations and the
+oracle only checks the answers — but the sweep itself is not 48 s, and note the
+constraint at `:3367`: that box is pinned at 120 because the assertions above it
+pin brute-force *output*, which is box-dependent. It cannot simply be lowered.
+
+**A better first place to look, because it is already instrumented:** eleven
+tests carry explicit performance budgets — `elapsed < 30` and `< 60` for the
+item 27 k=11/k=12 elliptic rows (`:4922`, `:4936`), `< 8` for the item 26 long
+PQa period (`:721`), plus eight smaller ones. Item 29 measured k=11 at 1.12 s
+and k=12 at 2.32 s *in suite*, so those two alone are ~3.4 s of the 48. Reading
+the observed cost of the other nine off a per-test instrumentation run is the
+cheapest possible attribution and should be step one.
+
+**Directions, once there is a measurement:**
+
+1. **Tier the suite.** A fast gate that runs on every change, and a slow tier
+   (oracles, exhaustive sweeps, the large elliptic rows) run on demand and
+   before merge. This is the likely answer and it costs nothing in coverage —
+   but it changes what "the suite is green" means, and `CLAUDE.md` says the
+   whole suite is the gate for every change. That instruction has to be updated
+   in the same commit or the tiering is a silent weakening of the gate.
+2. **Shrink boxes and sweeps** where the oracle's job is to catch a class of
+   bug rather than to certify a range. Most differential oracles here saturate
+   long before their current box.
+3. **Fix what the 22.56 GB is telling us**, if the allocation turns out to be in
+   the library rather than the harness. **Note that the two candidates this
+   plan originally named have since been measured and cleared** — item 28 took
+   the measurement both were waiting for, and neither the `%solve_hyperbolic_legendre`
+   `endcons` accumulation (`diophantine_solver.mac:2656`) nor the `O(n²)` dedup
+   beside it is worth touching: together they are under 1% of a hyperbolic
+   solve, and across the whole suite the entire dedup loop is 0.775 s of 48 s.
+   Whatever owns the 22.56 GB, it is not those. The suite profile still has to
+   find it.
+
+## 36. RESOLVED — `compile_diophantine_core()`, and what compiling more than that costs
+
+**Where:** `diophantine_solver.mac` Section M; test `test_compile_core_item36`.
+
+Maxima's `compile` translates a function to Lisp and compiles it. Applied to
+this library's pure-integer core it is the largest measured win in the file,
+and it needed no rewrite — the entry exists because *choosing what to compile*
+turned out to be the whole problem.
+
+### What it is worth
+
+| | interpreted | compiled |
+|---|---|---|
+| `x²−1621y²−39729690000` | 12.9 s | **2.7 s** |
+| `x²−1621y²−900900` | 1.76 s | **0.43 s** |
+| whole test suite (CPU) | 61.0 s | **47.8 s** |
+
+Compilation costs 0.045 s, once, and `compile` is idempotent. Suite after the
+change: **908 passed, 0 failed** (903 + 5 new).
+
+### Why a public opt-in function and not a call on load
+
+It replaces the caller's function definitions, which is a side effect on their
+session in the same sense as item 31's `display2d : false`. It is theirs to
+ask for. It also prints translator chatter, which a library must not do on
+load. The interpreted path stays the one the suite gates.
+
+### The set is EMPIRICAL, and both ways of widening it were measured to fail
+
+This is the part that must survive into the future, because the list looks
+arbitrary and is not:
+
+- **`compile(all)` returns silently wrong answers.** It also sweeps in the 77
+  `to_poly_solve` / `solve_rec` functions this library loads. `x²−991y²−1`
+  came back `[]` — an infinite solution set reported as empty, the item 10/20
+  defect class, reintroduced by a build decision rather than by a solver bug.
+- **Compiling all 88 of our own functions kills the suite** with `The value $X
+  is not of type FIXNUM`, in the hyperbolic differential oracle. The translator
+  infers fixnum modes from a function's integer call sites; the oracle then
+  calls it with a symbolic `x`. **No `Results:` line is printed at all** —
+  precisely the failure CLAUDE.md warns about, and it would be easy to mistake
+  the 14.7 s "fast" run for a win.
+
+Fifteen names, all pure-integer, verified as a set by a green suite. Adding one
+is a change gated by a full suite run, not by inspection. `compile_diophantine_core`
+checks its list against `functions` and errors loudly if a rename has made it
+stale, rather than degrading into a partial compile.
+
+### Two things checked because they were expected to be losses, and were not
+
+- **`savedef` is `true`**, so compiled functions stay in `functions` and
+  `timer`/`timer_info` still profile them. The profiling route into this code
+  survives compilation.
+- **The compiled code still sees caller-set globals.** The one expected
+  translation warning — "encountered undefined variable
+  `%form_class_roots_maxroots`" — means the translator emitted a dynamic
+  special-variable lookup instead of folding a constant, which is what we want.
+  Verified directly: with `%form_class_roots_maxroots : 0` the guard raises in
+  the compiled build exactly as interpreted. **The first attempt to verify this
+  used `maxroots : 2` and proved nothing** — the guard caps roots *per prime
+  power* and never fired in either build, so the test passed vacuously in both
+  directions. Pick a value that trips the guard interpreted before comparing.
+
+### Silencing that warning was tried and is a trap
+
+`tr_warn_undeclared` is not a boolean but a MODE naming when to warn; Maxima
+rejects anything outside `{all, compile, compfile, translate}`. Setting it to
+`'translate` to silence a `compile` does suppress that one line — and unleashes
+~160 `no type declaration for X; assume type is 'any'` warnings the default
+suppresses. **The shipped default is the quietest setting available.** One line
+is the floor.
+
+### Not done, deliberately
+
+- **The `Q_{i+1} = ±2` filter** in `%form_norm1_seeds`, found while profiling
+  this: the seed test `P·Y²+Q·Y·k+R·k² = 1` expands to `(G_i²−D·B_i²)/(4R) = 1`,
+  and the PQa identity `G_i²−D·B_i² = (−1)^(i+1)·Q_0·Q_{i+1}` with `Q_0 = 2R`
+  makes `|Q_{i+1}| = 2` a NECESSARY condition — a small-integer test replacing a
+  quadratic form on 90-digit convergents. Measured selectivity 5,063 of 415,616
+  rows (82×); prototyped at 12.79 → 10.58 s interpreted and 2.59 → 2.17 s
+  compiled, byte-identical output, suite green. It stacks with compilation
+  rather than being subsumed by it. Left unlanded pending a decision; it
+  belongs to **item 12**, whose reproducers are exactly these equations.
+- **The suite does not call it.** `test_compile_core_item36` must stay LAST in
+  `run_all_tests` — it compiles the core for the rest of the session, so any
+  test after it would gate the compiled build instead of the shipped one. If
+  item 35 ever wants the suite's 61 s down, compiling it is a 13 s shortcut
+  that costs the interpreted path its coverage; that is a trade to make
+  deliberately, not by moving a line.
+
+### Where the remaining time goes
+
+Before compilation the whole solve was 415,616 continued-fraction rows visited
+by three interpreted layers at ~27 µs/row: `%pqa_periods` 6.25 s,
+`%form_norm1_seeds` 5.22 s, `%pqa_a` 1.56 s — 93% of the total in three
+functions.
+
+**Measured since, and it is now item 37's subject.** The remaining 2.7 s is the
+same three functions, and hand-written Lisp takes them to 0.654 s (19.7× from
+interpreted). Item 37 also establishes the non-obvious part: translating
+`%pqa_periods` alone reaches only 1.50 s, because its caller then owns 83% of
+the solve.
+
+## 37. Hand-written Lisp for the seed search — prototyped at 19.7×, not landed
+
+**Where:** `%form_norm1_seeds` and `%pqa_periods` (`diophantine_solver.mac`).
+**Full design, contract surface and both prototypes:**
+[`lisp-fused-seed-search.md`](lisp-fused-seed-search.md).
+
+Item 36 landed `compile_diophantine_core()` and took the hyperbolic path 4.8×.
+This item is the next rung and the last one visible: replacing the seed search
+with hand-written Lisp, as item 13/25 did for the elliptic scan.
+
+### Measured, `x²−1621y²−39729690000`
+
+| build | time | vs interpreted |
+|---|---|---|
+| interpreted | 12.9 s | 1× |
+| `compile_diophantine_core()` (item 36, landed) | 2.70 s | 4.8× |
+| + hand-Lisp `%pqa_periods` | 1.50 s | 8.6× |
+| + **fused Lisp seed search** | **0.654 s** | **19.7×** |
+
+Both prototypes pass the full suite: **908 passed, 0 failed**.
+`x²−1621y²−900900` tracks it, 1.76 s → 0.093 s.
+
+### The finding that decides the design: `%pqa` is the wrong boundary
+
+In isolation the Lisp walk is 117× over interpreted and **18× over
+Maxima-compiled** (0.0250 vs 0.4525 ms/call, byte-identical output). **In situ
+it buys only 2.70 → 1.50 s**, because `%form_norm1_seeds` then becomes 83% of
+the solve — `%pqa_periods` drops 6.25 s → 0.118 s and the caller inherits
+everything. Translating "`%pqa` and callees" literally stops one function short
+of the payoff.
+
+The remaining 2.3× is **not** the language. It is that `%pqa_periods`
+materialises 415,616 rows as Maxima lists which `%form_norm1_seeds` walks once
+and keeps 2,544 of. Fusing the walk into its consumer deletes the interface
+rather than speeding it up. Note the fused version is **0.978 s with no
+`compile()` at all** — it largely subsumes item 36 on this path, though item 36
+still earns its keep elsewhere in the library.
+
+### The gate must be a differential oracle, not pinned expectations
+
+The prototype's first version negated `Q` and `R` for the second expansion —
+walk start *and* test parameters — where only the starting point should be
+negated. It returned **2 seeds where the truth is 4**: no error, correct shape,
+plausible values, first element identical. That is the item 9/10/20 signature,
+a silently incomplete answer on a public API, and it was caught only by diffing
+against the Maxima implementation.
+
+So the migration path is **retire the Maxima `%form_norm1_seeds` into the suite
+as the oracle rather than deleting it**. That satisfies `dio_oracle.lisp`'s rule
+(an oracle sharing an implementation with what it checks is not an oracle),
+follows item 25's precedent of keeping superseded implementations as oracles,
+and converts "two implementations to keep alive" — the real cost of this item —
+from pure overhead into test coverage.
+
+### Blocking work before this can land
+
+- Restore `%pqa_periods`' four argument checks, folded away in the prototype:
+  `D > 0` non-square, `Q0 ≠ 0`, `P0² ≡ D (mod Q0)`, `nper ≥ 1`. Loud today,
+  must stay loud.
+- Restore the error-message quality on `%form_norm1_seeds`' three checks.
+- Build the differential oracle over many `(a, b, c, n', T, D)` tuples.
+- Decide whether the fused version or the narrower standalone `%pqa` version
+  lands; the doc keeps both prototypes for that reason.
+- Settle where the file sits and how it loads — this adds a third `.lisp`, so
+  it wants **item 33** resolved first, not another `load_pathname` hand-roll.
+
+### Footgun to document wherever both mechanisms exist
+
+**Redefining a function after `compile()` breaks it silently.** Swapping
+`%pqa_periods` for the Lisp version *after* `compile_diophantine_core()` made
+the solve return a wrong answer in 0.02 s. Do the swap in source, or before
+compiling — never after.
