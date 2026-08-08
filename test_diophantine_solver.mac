@@ -5164,6 +5164,53 @@ test_elliptic_bounds_item5() := block([eq, sols],
 )$
 
 /* Run all tests */
+/* TODO item 36 / Section M: opt-in native compilation of the integer core.
+ *
+ * MUST RUN LAST, and run_all_tests calls it last for that reason: it replaces
+ * the core's function definitions for the remainder of the session, so every
+ * test after it would be gating the COMPILED build rather than the interpreted
+ * one the library ships.  Everything above this line runs interpreted.
+ *
+ * The comparison is self-contained: each equation is solved interpreted, the
+ * answer kept, then re-solved after compiling.  Answers must be identical.
+ * The %zNNN parameter symbol is allocated once per session by %param_sym and
+ * memoized, so the two answers share it and compare with plain equality —
+ * across two SESSIONS they would not, which is the trap TODO item 34 records. */
+test_compile_core_item36() := block([eqs, before, after, res, e, missing],
+  print("--- TODO item 36: compile_diophantine_core() ---"),
+
+  /* 1. The core list must name real functions. This is the guard that catches
+        a rename elsewhere in the library turning the list stale. */
+  missing : sublist(%diophantine_core_functions,
+                    lambda([f], not member(f, map(op, functions)))),
+  check("item 36: every core name is a defined function", missing, []),
+
+  /* 2. Answers are unchanged by compiling. */
+  eqs : [ x^2 - 13*y^2 - 12,
+          x^2 - 991*y^2 - 1,
+          x^2 - 1621*y^2 - 900900,
+          9*y^2 + 42*y - 425*x^2 + 5100*x - 15226,
+          x^2 + y^2 - 25,
+          x*y - 6,
+          3*x^2 + 2*y^2 - 11,
+          x^2 - 5*x*y + 6*y^2 - 1 ],
+  before : map(lambda([e], errcatch(solve_diophantine(e, x, y))), eqs),
+
+  res : compile_diophantine_core(),
+  check("item 36: compiled the whole core list",
+        length(res), length(%diophantine_core_functions)),
+
+  after : map(lambda([e], errcatch(solve_diophantine(e, x, y))), eqs),
+  check("item 36: compiling changes no answer", after, before),
+
+  /* 3. Idempotent — a caller may reasonably call it twice. */
+  res : compile_diophantine_core(),
+  check("item 36: second call is harmless",
+        length(res), length(%diophantine_core_functions)),
+  check("item 36: answers still unchanged after a second compile",
+        map(lambda([e], errcatch(solve_diophantine(e, x, y))), eqs), before)
+)$
+
 run_all_tests() := block([],
   print("========================================"),
   print("Diophantine Solver — Test Suite"),
@@ -5231,6 +5278,9 @@ run_all_tests() := block([],
   test_elliptic_congruence_item27(),
   test_elliptic_scan_item13(),
   test_elliptic_bounds_item5(),
+  /* MUST BE LAST — compiles the core, so anything after it would test the
+     compiled build instead of the interpreted one. See the function header. */
+  test_compile_core_item36(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

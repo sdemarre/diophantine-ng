@@ -42,6 +42,7 @@ load("diophantine_solver.mac")$
 | `diophantine_closed_form(sol)` | Explicit `x(n), y(n)` per seed (hyperbolic infinite case). |
 | `diophantine_instantiate_recurrence(rec_sol, n, i, j)` | Concrete points for indices `i..j`, one list per seed, by iterating the recurrence (`0 ≤ i ≤ j`). |
 | `diophantine_instantiate_closed_form(cf_sol, n, i, j)` | Same, evaluated from the closed form; negative indices allowed (backward orbit). |
+| `compile_diophantine_core()` | Opt-in: compile the integer core to native code. ~4.7× on slow solves. See [Performance](README.md#performance). |
 | `diophantine_verbose` | Global switch (default `false`); set `true` to trace the solve. |
 
 The equation is passed as an expression that is implicitly `= 0`, so `x^2 + y^2 - 25` means `x² + y² = 25`. Variables are auto-detected.
@@ -229,6 +230,28 @@ solve_diophantine(x^2 - 3*y^2 - 1);
 ```
 
 `print_solutions` is a separate explicit pretty-printer and is **not** gated by this flag.
+
+## Performance
+
+Most solves are fast enough that nothing is needed. For the slow ones — large
+constants with many square factors, which make the continued-fraction work
+explode — the library can compile its integer core to native code:
+
+```
+	(%i1) load("diophantine_solver.mac")$
+	(%i2) compile_diophantine_core()$
+	(%i3) solve_diophantine(x^2 - 1621*y^2 - 39729690000, x, y)$
+```
+
+Measured on Maxima 5.49/SBCL, that equation goes from **12.9 s to 2.7 s**, and
+the project's own test suite from 61 s to 48 s. Compiling costs 0.045 s, once
+per session, and calling it twice is harmless.
+
+It is **opt-in on purpose**: it replaces function definitions in your session,
+which is yours to ask for, not the library's to do on load. One translator
+warning about `%form_class_roots_maxroots` is expected and benign — see
+Section M of `diophantine_solver.mac` for why, and for why the set of compiled
+functions is deliberately small.
 
 ## Tests
 

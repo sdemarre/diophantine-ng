@@ -14,6 +14,8 @@
  *   diophantine_instantiate_recurrence(rec_sol,n,i,j) — points x,y for index i..j per seed
  *   diophantine_instantiate_closed_form(cf_sol,n,i,j) — same, from the closed form (allows n<0)
  *     (the `n` argument of both instantiators is ignored — see Section L)
+ *   compile_diophantine_core()    — opt-in native compilation of the integer
+ *                                   core; ~4.7x on slow solves (Section M)
  *   diophantine_verbose           — global trace switch (default false)
  *
  * Methods: purely algebraic (no brute-force bounded search)
@@ -4365,4 +4367,90 @@ diophantine_invert_recurrence(rec) := block(
   Pm2 : inv[1],  sh2 : inv[2],
   [ xn1 = Pm2[1][1]*xn + Pm2[1][2]*yn + sh2[1],
     yn1 = Pm2[2][1]*xn + Pm2[2][2]*yn + sh2[2] ]
+)$
+
+/* ================================================================ */
+/* Section M: Optional native compilation of the integer core       */
+/* ================================================================ */
+/*
+ * compile_diophantine_core() translates this library's pure-integer core to
+ * Lisp and compiles it, via Maxima's own `compile`.  It is OPT-IN: nothing
+ * calls it on load, and the library's behaviour without it is exactly what the
+ * test suite gates.  Call it before a solve you expect to be slow.
+ *
+ * WHAT IT IS WORTH, measured 2026-08-08 on Maxima 5.49/SBCL:
+ *
+ *   x²−1621y²−39729690000   12.2 s  ->  2.59 s   (4.7x)
+ *   x²−1621y²−900900         1.76 s ->  0.43 s
+ *   whole test suite        61.0 s  -> 47.8 s    (903 passed, 0 failed)
+ *
+ * Compilation itself costs 0.040 s, paid once per session, and `compile` is
+ * idempotent — calling this twice is harmless.
+ *
+ * WHY OPT-IN RATHER THAN ON LOAD.  Compiling replaces the caller's function
+ * definitions, which is a side effect on their session in the same sense as
+ * TODO item 31's `display2d : false`; it is theirs to ask for.  It also emits
+ * SBCL translation chatter, which a library has no business printing on load.
+ *
+ * WHY THESE FIFTEEN AND NOT MORE — this is the part not to "improve" without
+ * re-running the suite.  `compile` is a translator that INFERS argument modes,
+ * and the manual warns that "translated functions may not run identically".
+ * Both failure modes were observed here:
+ *
+ *   - compile(all) — which also sweeps in the 77 to_poly_solve / solve_rec
+ *     functions this library loads — returns SILENTLY WRONG ANSWERS.
+ *     x²−991y²−1 came back `[]`, an infinite solution set reported as empty:
+ *     the TODO item 10/20 defect class, reintroduced by a build decision.
+ *   - Compiling all 88 of this library's own functions KILLS the suite with
+ *     `The value $X is not of type FIXNUM`, in the hyperbolic differential
+ *     oracle: the translator infers fixnum modes from a function's integer
+ *     call sites, and the oracle then calls it with a symbolic x.  No
+ *     `Results:` line is printed at all.
+ *
+ * The list below is therefore EMPIRICAL — pure-integer functions, every one of
+ * them, verified as a set by a green suite.  Adding a name is a change that
+ * must be gated by a full suite run, not by inspection.
+ *
+ * ONE TRANSLATION WARNING IS EXPECTED and is benign:
+ * "encountered undefined variable %form_class_roots_maxroots in translation".
+ * It means the translator emitted a dynamic special-variable lookup rather
+ * than folding a constant — which is the behaviour we want.  Verified: with
+ * %form_class_roots_maxroots : 0 the guard raises in the compiled build
+ * exactly as it does interpreted, so the caller's value is still seen.
+ *
+ * NOT LOST by compiling, checked because it was expected to be: `savedef` is
+ * true, so these stay in `functions` and `timer`/`timer_info` still profile
+ * them.
+ */
+%diophantine_core_functions : [
+  '%pqa_a, '%pqa, '%pqa_periods,
+  '%form_norm1_seeds, '%form_norm1_params,
+  '%form_class_roots, '%form_class_roots_pp,
+  '%sqrt_mod, '%sqrt_mod_pp, '%crt_pair,
+  '%integer_sqrt, '%is_perfect_square,
+  '%canonical_seed, '%invert_recurrence, '%pt_less
+]$
+
+compile_diophantine_core() := block([missing, res],
+  /* A rename elsewhere in the file must not degrade into a silent no-op:
+     `compile` on an undefined name raises, but with no indication that the
+     CORE LIST is what went stale.  Check first and say so. */
+  missing : sublist(%diophantine_core_functions,
+                    lambda([f], not member(f, map(op, functions)))),
+  if missing # [] then
+    error("compile_diophantine_core: not defined as Maxima functions: ",
+          missing, " — %diophantine_core_functions is out of sync with the ",
+          "library; fix the list, do not delete the entry"),
+  /* The one %form_class_roots_maxroots warning (see header) is left ON.
+     Silencing it was tried and is a trap: tr_warn_undeclared is not a boolean
+     but a MODE naming when to warn — Maxima rejects anything outside
+     {all, compile, compfile, translate} — and setting it to 'translate to
+     silence a `compile` suppresses that one line at the cost of unleashing
+     ~160 "no type declaration for X; assume type is 'any'" warnings that the
+     default suppresses.  The shipped default is already the quietest setting
+     available; one line is the floor, not an oversight. */
+  res : apply('compile, %diophantine_core_functions),
+  if diophantine_verbose then
+    print("compile_diophantine_core: compiled ", length(res), " functions"),
+  res
 )$
