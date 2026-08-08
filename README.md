@@ -10,7 +10,7 @@ The solver finds **integer** solutions using **purely algebraic methods** — no
 
 ## Why this exists
 
-Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a single loadable `.mac` file that:
+Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a package of one loadable `.mac` file and one sibling `.lisp` file (a second `.lisp` file is planned) that:
 
 - **auto-classifies** the equation (linear, elliptic, hyperbolic, parabolic, xy-only) from its discriminant,
 - runs a **local solubility test** to reject equations with no solutions cheaply,
@@ -21,9 +21,46 @@ Maxima has no built-in general solver for quadratic Diophantine equations. This 
 
 - Maxima (developed against `branch_5_49_base`, SBCL). The bundled `solve_rec` package is loaded automatically for the closed-form generator.
 
+## Install
+
+The package is one `.mac` file plus a sibling `.lisp` file that the `.mac`
+loads on its own (see `%dio_load_sibling` in `diophantine_solver.mac`) — no
+manual step is needed to pull the `.lisp` in once the `.mac` itself is
+found. Three ways to make it findable, in order of how much setup they need:
+
+1. **Search-path push (recommended, no dependencies).** Put in `maxima-init.mac`:
+   ```maxima
+   diophantine_source_dir : "/path/to/diophantine/"$
+   push(sconcat(diophantine_source_dir, "$$$.mac"),  file_search_maxima)$
+   push(sconcat(diophantine_source_dir, "$$$.lisp"), file_search_lisp)$
+   ```
+   then `load(diophantine_solver)$` from anywhere.
+
+2. **Drop-in under `~/.maxima/`.** Both `file_search_maxima` and
+   `file_search_lisp` already start there, so copying (or symlinking) the
+   package's files into `~/.maxima/` makes `load(diophantine_solver)$` work
+   with no configuration at all.
+
+3. **ASDF (optional).** Needs plain ASDF — `(require :asdf)` gives 3.3.1 on
+   this Maxima, no Quicklisp involved — plus `maxima-file.lisp` from
+   [robert-dodier/maxima-asdf](https://github.com/robert-dodier/maxima-asdf)
+   on `asdf:*central-registry*`. Then:
+   ```lisp
+   :lisp (require :asdf)
+   :lisp (push #p"/path/to/maxima-asdf/" (symbol-value (find-symbol "*CENTRAL-REGISTRY*" :asdf)))
+   :lisp (push #p"/path/to/diophantine/" (symbol-value (find-symbol "*CENTRAL-REGISTRY*" :asdf)))
+   :lisp (asdf:oos 'asdf:load-source-op "diophantine_solver")
+   ```
+   **`load-source-op` is the documented, suite-exercised route** — it is
+   what maxima-asdf's own `asdf_load_source` wraps, and it behaves like the
+   plain `load()` above (`load_pathname` is set, nothing is translated).
+   `asdf:load-system` (`load-op`/`compile-op`) is not officially supported —
+   it has only been spot-checked, not run through the full test suite — see
+   the header of `diophantine_solver.asd` for what that spot check found.
+
 ## Loading the library
 
-From a Maxima session started in this directory:
+However the files were made findable above:
 
 ```maxima
 load("diophantine_solver.mac")$
