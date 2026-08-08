@@ -164,8 +164,9 @@ load("to_poly_solve")$
 
 /* The norm-1 seed search, hand-written Lisp with the PQa walk fused in (TODO
  * item 37).  Replaces the Maxima %form_norm1_seeds that used to live in
- * Section J — 2.70 s -> 0.654 s on x²−1621y²−39729690000.  The Maxima version
- * is retained in the test suite as %form_norm1_seeds_oracle and the two are
+ * Section J — measured on the landed build, 2.63 s -> 0.500 s on
+ * x²−1621y²−39729690000, both with compile_diophantine_core().  The Maxima
+ * version is retained in the test suite as %form_norm1_seeds_oracle and the two are
  * diffed over a harvested tuple corpus on every run; see that function's
  * header for why the gate must be differential and not pinned. */
 %dio_load_sibling("dio_hyperbolic_seed_search.lisp", ?$%form_norm1_seeds)$
@@ -4328,7 +4329,7 @@ diophantine_invert_recurrence(rec) := block(
  * theirs to ask for.  It also emits
  * SBCL translation chatter, which a library has no business printing on load.
  *
- * WHY THESE FIFTEEN AND NOT MORE — this is the part not to "improve" without
+ * WHY THESE FOURTEEN AND NOT MORE — this is the part not to "improve" without
  * re-running the suite.  `compile` is a translator that INFERS argument modes,
  * and the manual warns that "translated functions may not run identically".
  * Both failure modes were observed here:

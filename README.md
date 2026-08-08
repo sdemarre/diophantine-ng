@@ -10,7 +10,7 @@ The solver finds **integer** solutions using **purely algebraic methods** — no
 
 ## Why this exists
 
-Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a package of one loadable `.mac` file and one sibling `.lisp` file (a second `.lisp` file is planned) that:
+Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a package of one loadable `.mac` file and two sibling `.lisp` files that:
 
 - **auto-classifies** the equation (linear, elliptic, hyperbolic, parabolic, xy-only) from its discriminant,
 - runs a **local solubility test** to reject equations with no solutions cheaply,
@@ -23,9 +23,9 @@ Maxima has no built-in general solver for quadratic Diophantine equations. This 
 
 ## Install
 
-The package is one `.mac` file plus a sibling `.lisp` file that the `.mac`
+The package is one `.mac` file plus two sibling `.lisp` files that the `.mac`
 loads on its own (see `%dio_load_sibling` in `diophantine_solver.mac`) — no
-manual step is needed to pull the `.lisp` in once the `.mac` itself is
+manual step is needed to pull the `.lisp` files in once the `.mac` itself is
 found. Three ways to make it findable, in order of how much setup they need:
 
 1. **Search-path push (recommended, no dependencies).** Put in `maxima-init.mac`:

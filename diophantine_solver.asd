@@ -3,7 +3,7 @@
 ;;; SUPPORTED / DOCUMENTED OPERATION: load-source-op, i.e. maxima-asdf's
 ;;; asdf_load_source, or plain (asdf:oos 'asdf:load-source-op "diophantine_solver").
 ;;; It is the only route this file's own author has watched exercise the
-;;; whole 908-assertion suite (test_diophantine_solver.mac uses a plain
+;;; whole 912-assertion suite (test_diophantine_solver.mac uses a plain
 ;;; `load`, which behaves like load-source-op: load_pathname set, no
 ;;; translation).  Install route 1 or 2 in README.md's Install section needs
 ;;; no ASDF at all and is the simpler recommendation; this .asd exists for

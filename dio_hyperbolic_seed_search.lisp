@@ -8,9 +8,11 @@
 ;;; in situ, because %form_norm1_seeds then became 83% of the solve.  The
 ;;; remaining 2.3x is NOT the language: %pqa_periods materialised 415,616 rows
 ;;; as Maxima lists which this function walked once and kept 2,544 of.  Fusing
-;;; deletes that interface rather than speeding it up.  Measured on
-;;; x^2-1621y^2-39729690000: 12.9 s interpreted, 2.70 s with item 36, 0.654 s
-;;; here (0.978 s with no compile() at all).
+;;; deletes that interface rather than speeding it up.  Measured on the LANDED
+;;; build, x^2-1621y^2-39729690000: 12.74 s interpreted, 2.63 s with item 36
+;;; alone, 0.500 s here with item 36 (0.768 s here with no compile() at all).
+;;; The design doc's prototype figures (0.654 s / 0.978 s) were measured before
+;;; the packaging and suite work landed; docs/TODO.md item 37 has the ladder.
 ;;;
 ;;; %pqa_periods STAYS in Maxima.  It is not dead: %pell_classes calls it and
 ;;; indexes into the materialised rows, and the suite has 9 assertions on it.

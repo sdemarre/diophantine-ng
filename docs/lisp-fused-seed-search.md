@@ -11,7 +11,7 @@ was drawn where it is.
 **In-tree measured numbers, `x²−1621y²−39729690000` (Maxima 5.49/SBCL):**
 12.74 s interpreted before this work → 0.768 s with the landed Lisp and no
 `compile_diophantine_core()` → 0.500 s with it. `x²−1621y²−900900` tracks it:
-1.76 s → 0.099 s compiled. Full suite: **911 passed, 0 failed, 46.6 s** —
+1.76 s → 0.099 s compiled. Full suite: **912 passed, 0 failed, 46.6 s** —
 see `docs/TODO.md` item 37 for the ladder and the mutation-testing evidence
 that the differential oracle (`test_seed_search_differential`,
 `%form_norm1_seeds_oracle`) actually catches the prototype's known bug

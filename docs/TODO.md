@@ -4165,7 +4165,7 @@ counter vary between runs by design, so that is expected difference, not a
 defect).
 
 **`load-source-op` remains the documented and supported route regardless, and
-that is a choice, not a fallback:** the 911-assertion suite exercises
+that is a choice, not a fallback:** the 912-assertion suite exercises
 `load()`/`load-source-op`'s behaviour (`load_pathname` set, nothing
 translated) on every run, and it does not exercise `load-system` at all. The
 honest statement is not "the compile path works now, so it is supported" — it
@@ -4475,7 +4475,9 @@ arbitrary and is not:
   precisely the failure CLAUDE.md warns about, and it would be easy to mistake
   the 14.7 s "fast" run for a win.
 
-Fifteen names, all pure-integer, verified as a set by a green suite. Adding one
+The list was fifteen names when this item resolved, all pure-integer, verified
+as a set by a green suite; it is fourteen now, item 37 having moved
+`%form_norm1_seeds` out to hand-written Lisp. Adding one
 is a change gated by a full suite run, not by inspection. `compile_diophantine_core`
 checks its list against `functions` and errors loudly if a rename has made it
 stale, rather than degrading into a partial compile.
@@ -4601,6 +4603,11 @@ everything built on top of them.
 pre-Task-1 baseline of 908 passed, 64.9 s, itself with three new
 corpus/oracle assertions folded in along the way (Task 5).
 
+*(The 911 figures throughout this entry are the measurements taken when item 37
+resolved, and are left as measured. The suite is **912** assertions now: the
+branch's final review added one pinning `%dio_load_sibling`'s witness check.
+Re-measured after it: 912 passed, 0 failed, 46.6 s.)*
+
 **Worth setting beside item 35, though this item does not resolve it: the
 suite's premise has moved.** Item 35 filed 48.04 s (903 passed, measured
 2026-08-03) as unacceptable. This session's 46.6 s is *faster than that*,
@@ -4615,11 +4622,17 @@ folded away in the landed file — `dio_hyperbolic_seed_search.lisp` explains
 in its header comment why only one of the four (`D` positive non-square) is
 independently re-checked and the other three are implied by
 `%form_norm1_seeds`' own three checks, which are restored with full
-diagnostic text (naming the offending value, matching the Maxima error style
-byte for byte down to the Unicode operators). The differential oracle was
-built as above. The fused-vs-standalone choice is recorded above. Item 33
-landed first, so this is the third `.lisp` sibling loaded through
-`%dio_load_sibling`, not another `load_pathname` hand-roll.
+diagnostic text (naming the offending value, and following the Maxima
+`name: text` error convention closely, Unicode operators included — *closely*,
+not "byte for byte" as this entry first claimed: the rendered output is not
+matched character for character, because `~M` interpolation wraps the message
+at the printer's own line breaks, so a long value lands mid-sentence on the
+next line. That wrapping is pre-existing Maxima behaviour, not something
+introduced here). The differential oracle was built as above. The
+fused-vs-standalone choice is recorded above.
+Item 33 landed first, so this is the second `.lisp` sibling loaded through
+`%dio_load_sibling` (`dio_oracle.lisp` is test-only and deliberately not a
+component), not another `load_pathname` hand-roll.
 
 The rest of this entry is the original report.
 

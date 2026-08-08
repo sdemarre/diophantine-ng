@@ -5236,6 +5236,33 @@ test_seed_search_differential() := block(
   print("")
 )$
 
+/* %dio_load_sibling's WITNESS CHECK is the library's only defence against a
+ * silent sibling-load failure — the TODO item 9/10/20 defect class, where a
+ * missed load printed `file_search1: ... not found` and then carried on with
+ * the entry point undefined.  Every sibling file is present in the test
+ * environment, so nothing else in this suite would notice if someone dropped
+ * or inverted the ?fboundp test while refactoring the loader: the suite would
+ * stay all-green and the defence would be gone.  This pins it.
+ *
+ * Only the negative case is asserted.  The complementary risk — a loader that
+ * errors UNCONDITIONALLY, passing this for the wrong reason — needs no
+ * assertion: %dio_load_sibling is called at load time on two real siblings, so
+ * such a loader would take the whole library down and no test would run at all.
+ *
+ * The two `file_search1: ... not found` lines and the loader's own long error
+ * message printed during this test are EXPECTED: they are the deliberate miss
+ * being provoked, caught by errcatch, and are not a failing run. */
+test_sibling_loader_witness() := block([],
+  print("--- loader: %dio_load_sibling's witness check ---"),
+  print("    (the file_search1 misses and the loader error below are provoked"),
+  print("     on purpose and are caught — they are not failures)"),
+
+  check_bool("loader: %dio_load_sibling raises when the sibling is missing",
+             errcatch(%dio_load_sibling("no_such_sibling.lisp",
+                                        ?$no_such_function)) = []),
+  print("")
+)$
+
 /* Run all tests */
 /* TODO item 36 / Section M: opt-in native compilation of the integer core.
  *
@@ -5352,6 +5379,7 @@ run_all_tests() := block([],
   test_elliptic_scan_item13(),
   test_elliptic_bounds_item5(),
   test_seed_search_differential(),
+  test_sibling_loader_witness(),
   /* MUST BE LAST — compiles the core, so anything after it would test the
      compiled build instead of the interpreted one. See the function header. */
   test_compile_core_item36(),
