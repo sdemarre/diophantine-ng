@@ -4597,9 +4597,18 @@ suite and packaging work landed — the shape of the win (fusing the walk)
 is what the doc predicted; the exact seconds were always going to move with
 everything built on top of them.
 
-**Suite: 911 passed, 0 failed, 46.6 s wall** — down from the pre-plan
-baseline of 908 passed, 64.9 s (item 35's number), itself with three new
+**Suite: 911 passed, 0 failed, 46.6 s wall** — down from this plan's own
+pre-Task-1 baseline of 908 passed, 64.9 s, itself with three new
 corpus/oracle assertions folded in along the way (Task 5).
+
+**Worth setting beside item 35, though this item does not resolve it: the
+suite's premise has moved.** Item 35 filed 48.04 s (903 passed, measured
+2026-08-03) as unacceptable. This session's 46.6 s is *faster than that*,
+despite the suite growing to 911 assertions and despite
+`test_seed_search_differential` alone — Task 5's addition, comparing every
+harvested tuple against the retired Maxima oracle — costing a measured
+3.33 s of it. Item 35 is not closed by this work; nothing here addresses its
+own attribution question. But the number it complained about is gone.
 
 **Blocking work, resolved:** `%pqa_periods`' argument checks were never
 folded away in the landed file — `dio_hyperbolic_seed_search.lisp` explains

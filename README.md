@@ -299,9 +299,10 @@ per session, and calling it twice is harmless.
 
 Because the seed search is now native either way, `compile_diophantine_core()`
 buys less on this path than it used to — most of that win already shipped —
-but it still earns its keep on the rest of the compiled core (the elliptic
-scan, `%pqa`, and the other twelve functions in the list). It is **opt-in on
-purpose**: it replaces function definitions in your session, which is yours
+but it still earns its keep on the rest of the compiled core (`%pqa` and the
+other thirteen functions in the list — the elliptic scan is separately
+native, in `dio_elliptic.lisp`, and was never part of this list). It is
+**opt-in on purpose**: it replaces function definitions in your session, which is yours
 to ask for, not the library's to do on load. One translator warning about
 `%form_class_roots_maxroots` is expected and benign — see Section M of
 `diophantine_solver.mac` for why, and for why the set of compiled functions
