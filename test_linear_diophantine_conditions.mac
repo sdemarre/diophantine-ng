@@ -313,6 +313,72 @@ test_toplevel() := block([r],
   check("unknown symbol reason", assoc('reason, r), 'unknown_symbol)
 )$
 
+%ldc_t_sys2 : [J = -4*%z2 - 112593*%z1 + 204001718688,
+               K = 64*%z2 + 1801499*%z1 - 3264047429229,
+               L = -31*%z2 - 872606*%z1 + 1581031891236,
+               M = 6*%z1 - 10871070]$
+
+test_golden() := block([r, vals],
+  print("Task 9: golden end-to-end cases"),
+  if not %ldc_qepcad_available() then (
+    skip("golden cases"), return(true) ),
+
+  /* --- system 1, all positive: real region non-empty, NO integer point ---
+     x3 > 0 and x5 > 0 confine %z1 to (-8/11, -2/3), width 2/33.
+     Equivalently 3*x3 + 11*x5 = 2, unreachable for positive integers. */
+  r : linear_diophantine_conditions(%ldc_t_sys1),
+  check("sys1 positive: no integer solution", assoc('status, r), 'none),
+  check("sys1 positive: but the REALS are satisfiable",
+        assoc('real_status, r), 'satisfiable),
+
+  /* --- system 1, all negative: the reals are unsatisfiable outright ---
+     x3 < 0 needs %z1 < -8/11 while x5 < 0 needs %z1 > -2/3.
+     Same verdict as above, completely different reason. */
+  r : linear_diophantine_conditions(%ldc_t_sys1, [%all < 0]),
+  check("sys1 negative: no integer solution", assoc('status, r), 'none),
+  check("sys1 negative: and the REALS are unsatisfiable",
+        assoc('real_status, r), 'unsatisfiable),
+
+  /* --- system 2: exactly two integer solutions ---
+     %z1 is confined to (1811845, 38048867/21), five candidates, of which
+     two admit an integer %z2. */
+  r : linear_diophantine_conditions(%ldc_t_sys2),
+  check("sys2: finite", assoc('status, r), 'finite),
+  check("sys2: exactly two solutions", length(assoc('solutions, r)), 2),
+  check("sys2: the solutions",
+        sort(assoc('solutions, r)),
+        sort([[%z1 = 1811847, %z2 = 107353], [%z1 = 1811849, %z2 = 51056]])),
+
+  /* INDEPENDENT VERIFICATION: re-substitute into the ORIGINAL equations and
+     check positivity with plain Maxima arithmetic, so a bug in the walk
+     cannot validate itself. */
+  for b in assoc('solutions, r) do (
+    vals : map(lambda([e], expand(subst(b, rhs(e)))), %ldc_t_sys2),
+    check_bool(sconcat("sys2: every value positive for ", string(b)),
+               every(lambda([v], is(v > 0)), vals)) ),
+  check("sys2: reported values match",
+        sort(map(lambda([v], sort(map(rhs, v))), assoc('values, r))),
+        sort([sort([5, 16, 11, 12]), sort([7, 6, 6, 24])]))
+)$
+
+test_edge_cases() := block([r],
+  print("Task 9: edge cases"),
+  if not %ldc_qepcad_available() then (
+    skip("edge cases"), return(true) ),
+  /* unconstrained -> qepcad returns TRUE */
+  r : linear_diophantine_conditions([x1 = %z1], [%z1 - %z1 >= 0]),
+  check_bool("trivially true system is not 'none",
+             assoc('status, r) # 'none),
+  /* unbounded with solutions -> proven infinite */
+  r : linear_diophantine_conditions([x1 = %z1]),
+  check("half-line is infinite", assoc('status, r), 'infinite),
+  check("infinite reports one witness", length(assoc('solutions, r)), 1),
+  /* budget */
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 10^9 - %z1], [], ['budget = 10]),
+  check("budget yields 'exhausted", assoc('status, r), 'exhausted),
+  check_bool("'exhausted is NOT 'none", assoc('status, r) # 'none)
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
@@ -325,6 +391,8 @@ run_all_tests() := block(
   test_walk(),
   test_recession(),
   test_toplevel(),
+  test_golden(),
+  test_edge_cases(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
