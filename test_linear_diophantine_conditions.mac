@@ -274,6 +274,21 @@ test_walk() := block([r, lv],
         assoc('solutions, r), [[%z1 = 2]])
 )$
 
+test_recession() := block([jklm],
+  print("Task 7: recession cone"),
+  if not %ldc_qepcad_available() then (
+    skip("recession cone"), return(true) ),
+  /* bounded region -> trivial cone.  Measured: qepcad returns FALSE. */
+  jklm : [%z1 - 1811845 > 0,
+          64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+          -(31*%z2 + 872606*%z1 - 1581031891236) > 0],
+  check("bounded region has trivial recession cone",
+        %ldc_recession(jklm, [%z1, %z2]), false),
+  /* a half-plane is unbounded */
+  check("half-plane is unbounded",
+        %ldc_recession([%z1 - 1 > 0], [%z1]), true)
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
@@ -284,6 +299,7 @@ run_all_tests() := block(
   test_bounds(),
   test_conjuncts(),
   test_walk(),
+  test_recession(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

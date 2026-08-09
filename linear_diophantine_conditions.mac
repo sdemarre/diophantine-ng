@@ -420,3 +420,39 @@ load(to_poly_solve)$
   recurse(1, []),
   ['solutions = solutions, 'searched = searched,
    'truncated = truncated, 'unbounded = unbounded, 'early = early])$
+
+/* ------------------------------------------------------------------
+ * [5] Unboundedness, properly
+ *
+ * An unbounded real region does NOT imply infinitely many integer points --
+ * the strip 0 < z1 < 1 is unbounded in z2 and contains no integer point at
+ * all.  Without this test the walk would search such a strip until the
+ * budget ran out and report 'exhausted where a truthful answer exists.
+ *
+ * For each atom a.z + c > 0 a recession direction must satisfy a.d >= 0.
+ * If a non-zero rational d exists, scale it to integers: witness + n*d is
+ * integral and feasible for every n >= 0, so 'infinite is PROVEN.
+ * ------------------------------------------------------------------ */
+
+%ldc_recession(atoms, vars) := block([hom, body, vl, quant, inp, r, f],
+  if not %ldc_qepcad_available() then return('unknown),
+  /* drop the constant term of each atom, keep the relation non-strict */
+  hom : map(lambda([a],
+              block([e], e : lhs(a) - subst(map(lambda([v], v = 0), vars), lhs(a)),
+                    e >= 0)),
+            atoms),
+  vl    : simplode(map(lambda([v], %ldc_qname(vars, v)), vars), ","),
+  quant : simplode(map(lambda([v], sconcat("(E ", %ldc_qname(vars, v), ")")), vars), ""),
+  body  : simplode(map(lambda([a], %ldc_emit_atom(a, vars)), hom), " /\\ "),
+  /* ... and require the direction to be non-zero */
+  body : sconcat(body, " /\\ [ ",
+           simplode(map(lambda([v], sconcat(%ldc_qname(vars, v), " /= 0")), vars),
+                    " \\/ "),
+           " ]"),
+  inp : sconcat("[recession cone]", ascii(10),
+                "(", vl, ")", ascii(10), "0", ascii(10),
+                quant, "[ ", body, " ].", ascii(10), "finish", ascii(10)),
+  r : %ldc_run(inp),
+  if first(r) # 'ok then return('unknown),
+  f : %ldc_read(second(r)),
+  if f = true then true elseif f = false then false else 'unknown)$
