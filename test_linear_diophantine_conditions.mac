@@ -1,0 +1,67 @@
+/* Test harness for linear_diophantine_conditions.mac */
+display2d : false$
+load("linear_diophantine_conditions.mac")$
+
+tests_passed : 0$
+tests_failed : 0$
+tests_skipped : 0$
+
+check(test_name, actual, expected) := block(
+  if actual = expected then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name),
+    print("    expected: ", expected),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+/* Three-way dispatch through `is`, per item 19: prederror defaults to false,
+   so a bare `if actual then ... else ...` on a non-boolean takes NEITHER
+   branch and the assertion vanishes with no PASS, no FAIL and no counter
+   movement. */
+check_bool(test_name, actual) := block([v],
+  v : is(actual),
+  if v = true then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) elseif v = false then (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL (non-boolean): ", test_name),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+skip(test_name) := block(
+  tests_skipped : tests_skipped + 1,
+  print("  SKIP: ", test_name, " (qepcad not available)"),
+  true
+)$
+
+test_probe() := block(
+  print("Task 1: qepcad probe"),
+  check_bool("probe returns a boolean",
+             %ldc_qepcad_available() = true or %ldc_qepcad_available() = false),
+  check_bool("probe is memoised after the first call",
+             %ldc_qepcad_probe # 'unknown)
+)$
+
+run_all_tests() := block(
+  test_probe(),
+  print(""),
+  print("========================================"),
+  print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
+  print("Skipped: ", tests_skipped),
+  print("========================================"),
+  tests_failed = 0
+)$
+
+run_all_tests();
+quit();

@@ -1,0 +1,42 @@
+/* linear_diophantine_conditions.mac
+ *
+ * Given a SOLVED linear Diophantine system
+ *     [x1 = <affine in %z1,%z2,...>, x2 = ..., ...]
+ * report which INTEGER values of the free parameters make every xi satisfy a
+ * set of conditions -- by default, strict positivity.
+ *
+ * Public API:
+ *   linear_diophantine_conditions(eqns)              -- all xi > 0
+ *   linear_diophantine_conditions(eqns, conds)       -- explicit conditions
+ *   linear_diophantine_conditions(eqns, conds, opts) -- ... with options
+ *
+ * The reserved symbol %all stands for every non-free variable:
+ *   linear_diophantine_conditions(eqns, [%all < 0])
+ *
+ * Design: docs/superpowers/specs/2026-08-09-linear-diophantine-conditions-design.md
+ *
+ * HOUSE RULE (items 16/18): symbols used as DATA are quoted on both sides.
+ * Maxima block locals are dynamically scoped, so a bare data symbol means
+ * whatever the caller last bound it to.
+ */
+
+load(stringproc)$
+
+/* ------------------------------------------------------------------
+ * qepcad availability
+ * ------------------------------------------------------------------ */
+
+%ldc_qepcad_probe : 'unknown$
+
+/* True iff a qepcad binary is on PATH.  Probed once and cached: the whole
+   suite would otherwise pay a subprocess per assertion. */
+%ldc_qepcad_available() := block([rcfile, st, line],
+  if %ldc_qepcad_probe # 'unknown then return(%ldc_qepcad_probe),
+  rcfile : sconcat(maxima_tempdir, "/ldc_probe_", string(random(10^9)), ".rc"),
+  system(sconcat("command -v qepcad > /dev/null 2>&1; echo $? > ", rcfile)),
+  st : openr(rcfile),
+  line : readline(st),
+  close(st),
+  system(sconcat("rm -f ", rcfile)),
+  %ldc_qepcad_probe : is(parse_string(line) = 0),
+  %ldc_qepcad_probe)$
