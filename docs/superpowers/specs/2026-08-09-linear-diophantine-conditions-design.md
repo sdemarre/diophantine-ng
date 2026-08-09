@@ -145,7 +145,7 @@ escape.
 | `finite` | search space finite and fully covered | every solution |
 | `infinite` | witness found **and** unboundedness proven | one witness |
 | `none` | proven no integer solution | `[]` |
-| `exhausted` | budget hit first | partial, not exhaustive |
+| `exhausted` | the enumeration was not completed — budget hit first, or a level had an open end so there was no completion to reach | partial, not exhaustive |
 | `error` | qepcad missing/failed, or input rejected | `[]`, plus `'reason` |
 
 `'real_status` is `'satisfiable` or `'unsatisfiable` — qepcad's verdict on the
@@ -289,8 +289,14 @@ Reason for the failure: Too few cells reclaimed.
 
 Detection is exit code non-zero **or** absence of the
 `An equivalent quantifier-free formula:` marker — both, because neither alone
-is known to be reliable across failure modes. On exhaustion, retry with the
-next `+N` in the escalation ladder.
+is known to be reliable across failure modes. On exhaustion — and **only** on
+exhaustion, identified by the `Too few cells reclaimed` line — retry with the
+next `+N` in the escalation ladder. Every other failure (malformed input,
+missing binary, a syntax error) fails identically at every rung, so retrying it
+merely spends two more doomed subprocesses to reach the same verdict; those
+fail fast, carrying qepcad's captured output out as the `'qepcad_failed`
+detail. Output that qepcad produced but the reader cannot parse is the
+separate `'unreadable_output`, carrying the raw text.
 
 ### [3] Read
 
@@ -329,6 +335,17 @@ coefficients the size of `3264047429229`.
 
 Each candidate examined decrements the budget. On exhaustion the walk stops and
 the result is `'exhausted`.
+
+A level with an **open end** has no last candidate: its span *is* the budget,
+so running that loop to completion — or never entering it at all, with a
+non-positive budget — still leaves candidates unexamined. Such a level is
+therefore recorded as a truncation whatever the node counter says. The
+alternative is the module's worst possible bug: a walk that stopped early
+reporting `'none` alongside `'real_status = 'satisfiable`, which reads as
+"the reals allow it, integrality killed it" — the module's headline claim —
+when nothing of the sort was proven. The one exception is the deliberate stop
+on the first witness of an unbounded branch, which is what `'infinite` needs
+and not a shortfall.
 
 ### [5] Unboundedness
 
@@ -369,7 +386,8 @@ All errors return `'status = 'error` with a `'reason`.
 | qepcad fails after `+N` escalation | `'qepcad_failed` + output excerpt |
 | rhs not linear in a free variable | `'nonlinear` + the equation |
 | condition names an unknown symbol | `'unknown_symbol` + the symbol |
-| `%all` outside a condition's left-hand side | `'all_misuse` |
+| `%all` outside a condition's left-hand side, including anywhere in `eqns` | `'all_misuse` + the offending condition or equation |
+| a condition that is not a relation (a bare `x1`) | `'malformed_condition` + the condition |
 | output will not parse | `'unreadable_output` + the raw text |
 | lhs symbol used inside a rhs | `'lhs_in_rhs` + the symbol |
 
@@ -385,7 +403,7 @@ presented as the second.
 | qepcad returns `TRUE`, k >= 1 | region is all of R^k; `'constraints = []`, origin is a witness, `'infinite` |
 | qepcad returns `FALSE` | `'none` + `'real_status = 'unsatisfiable`; no walk |
 | equality conditions (`x1 = 5`) | lower-dimensional region; walk gets one candidate per `= 0` atom, pruned when non-integral |
-| disjunctions in a level formula (from `#`) | reduced to the hull of the disjuncts — a superset of the true range. Safe because the original atoms are re-checked at the leaf, so it can cost extra enumeration but never a wrong answer |
+| disjunctions in a level formula (from `#`) | contribute **no bound** at that level — not a hull of the disjuncts, the whole line. Safe because the original atoms are re-checked at the leaf; the cost is that a bounded region behind a disjunction enumerates as if open-ended. A non-relational conjunct of an `%and` (a nested disjunction is one) is dropped on the same footing, rather than normalised into a bound that does not follow |
 | single free variable | ordinary path, k = 1 |
 | budget hit | `'exhausted` with partial witnesses and `'searched` |
 

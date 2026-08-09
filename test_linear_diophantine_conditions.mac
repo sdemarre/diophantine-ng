@@ -105,6 +105,16 @@ test_vars_and_all() := block(
         first(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'error),
   check("%all misuse names the reason",
         second(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'all_misuse),
+  /* %all is valid ONLY as a condition's left-hand side -- an equation's
+     left-hand side is misuse too, and conds is not the only place to look */
+  check("%all as an equation's lhs is an error",
+        second(%ldc_check_input([%all = %z1], [%all > 0])), 'all_misuse),
+  check("%all inside an equation's rhs is an error",
+        second(%ldc_check_input([x1 = %z1 + %all], [])), 'all_misuse),
+  /* a bare non-relation is a malformed condition, NOT %all misuse: reporting
+     it as all_misuse names a symbol the caller never wrote */
+  check("a non-relation condition is malformed, not %all misuse",
+        second(%ldc_check_input(%ldc_t_sys1, [x1])), 'malformed_condition),
   check("unknown symbol in a condition is an error",
         second(%ldc_check_input(%ldc_t_sys1, [zzz > 0])), 'unknown_symbol),
   check("lhs symbol inside an rhs is an error",
@@ -114,7 +124,7 @@ test_vars_and_all() := block(
   check("well-formed input passes", %ldc_check_input(%ldc_t_sys1, []), false)
 )$
 
-test_normalise() := block([a],
+test_normalise() := block(
   print("Task 4: normalisation"),
   check("x > 0 substitutes the rhs",
         %ldc_atoms([x1 = 11*%z1 + 8], [x1 > 0]), [11*%z1 + 8 > 0]),
@@ -175,7 +185,24 @@ test_run() := block([r, sys2],
   r : %ldc_run(%ldc_emit_input(sys2, [%z1, %z2], 1)),
   check("level 1 bounds v1 on BOTH sides",
         %ldc_read(second(r)),
-        (v1 - 1811845 > 0) %and (21*v1 - 38048867 < 0))
+        (v1 - 1811845 > 0) %and (21*v1 - 38048867 < 0)),
+
+  /* A FAILING run must carry qepcad's own words out to the caller: this is
+     the one failure mode nobody can debug without them.  An empty atom list
+     emits an empty formula body, which qepcad rejects. */
+  r : %ldc_levels([], [%z1]),
+  check("a failed projection fails", first(r), 'fail),
+  check("a failed projection names qepcad_failed", second(r), 'qepcad_failed),
+  check_bool("qepcad_failed carries the captured output, not a constant string",
+             stringp(third(r)) and slength(third(r)) > 0
+               and third(r) # "level projection failed"),
+  check_bool("the detail is qepcad's own output",
+             ssearch("Enter", third(r)) # false),
+
+  /* the precondition of the 'unreadable_output path: %ldc_read raises on text
+     it cannot parse, so %ldc_levels' errcatch has something to catch */
+  check("unparseable qepcad text raises rather than returning junk",
+        errcatch(%ldc_read("3 + + > 0")), [])
 )$
 
 test_bounds() := block([z],
@@ -212,8 +239,15 @@ test_conjuncts() := block(
   check("conjunction is split and normalised",
         %ldc_conjuncts((%z1 - 5 > 0) %and (2*%z1 - 30 < 0)),
         [%z1 - 5 > 0, 30 - 2*%z1 > 0]),
-  check("disjunction reduces to the hull",
-        %ldc_conjuncts((a > 0) %or (b > 0)), [])
+  check("disjunction contributes no bound at this level",
+        %ldc_conjuncts((a > 0) %or (b > 0)), []),
+  /* a nested disjunction is an argument of the %and too, and is NOT a
+     relation -- normalising it yields a garbage bound that prunes solutions */
+  check("a non-relational conjunct is dropped, not normalised",
+        %ldc_conjuncts((%z1 - 1 > 0) %and ((%z1 - 3 > 0) %or (3 - %z1 > 0))),
+        [%z1 - 1 > 0]),
+  check("a bare non-relation formula contributes no bound",
+        %ldc_conjuncts(%z1 + 1), [])
 )$
 
 test_walk() := block([r, lv],
@@ -310,7 +344,15 @@ test_toplevel() := block([r],
         assoc('free_vars, r), []),
   r : linear_diophantine_conditions([x1 = %z1], [zzz > 0]),
   check("unknown symbol is an error", assoc('status, r), 'error),
-  check("unknown symbol reason", assoc('reason, r), 'unknown_symbol)
+  check("unknown symbol reason", assoc('reason, r), 'unknown_symbol),
+  r : linear_diophantine_conditions([x1 = %z1], [x1]),
+  check("a bare condition is an error", assoc('status, r), 'error),
+  check("a bare condition reason", assoc('reason, r), 'malformed_condition),
+  check("the malformed condition itself is the detail", assoc('detail, r), x1),
+  /* %all in eqns must be rejected before qepcad is ever reached, not answered */
+  r : linear_diophantine_conditions([%all = %z1], [%all > 0]),
+  check("%all in eqns is an error end to end", assoc('status, r), 'error),
+  check("%all in eqns names all_misuse", assoc('reason, r), 'all_misuse)
 )$
 
 %ldc_t_sys2 : [J = -4*%z2 - 112593*%z1 + 204001718688,
@@ -370,6 +412,11 @@ test_edge_cases() := block([r],
   r : linear_diophantine_conditions([x1 = %z1], [%z1 - %z1 >= 0]),
   check_bool("trivially true system is not 'none",
              assoc('status, r) # 'none),
+  /* the status is deterministic, so pin it: the region is all of R, the walk
+     stops on the origin, and the recession cone is the whole line */
+  check("trivially true system is 'infinite", assoc('status, r), 'infinite),
+  check("trivially true system witnesses the origin",
+        assoc('solutions, r), [[%z1 = 0]]),
   /* unbounded with solutions -> proven infinite */
   r : linear_diophantine_conditions([x1 = %z1]),
   check("half-line is infinite", assoc('status, r), 'infinite),
@@ -377,7 +424,31 @@ test_edge_cases() := block([r],
   /* budget */
   r : linear_diophantine_conditions([x1 = %z1, x2 = 10^9 - %z1], [], ['budget = 10]),
   check("budget yields 'exhausted", assoc('status, r), 'exhausted),
-  check_bool("'exhausted is NOT 'none", assoc('status, r) # 'none)
+  check_bool("'exhausted is NOT 'none", assoc('status, r) # 'none),
+
+  /* An open-ended level that exhausts its budget without finding anything is
+     'exhausted -- "I could not tell" -- never 'none.  %z1 = 100, %z2 = 1 is a
+     real solution that a budget of 5 cannot reach.  A 'none here paired with
+     'real_status = 'satisfiable would tell the caller "integrality killed it",
+     the module's headline claim, when the walk merely stopped early. */
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 100*%z2 - %z1],
+                                    [x1 > 0, x2 = 0], ['budget = 5]),
+  check("open-ended budget exhaustion is 'exhausted", assoc('status, r), 'exhausted),
+  check_bool("open-ended budget exhaustion is NOT 'none", assoc('status, r) # 'none),
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 100*%z2 - %z1],
+                                    [x1 > 0, x2 = 0], ['budget = 200]),
+  check("a larger budget reaches the solution",
+        assoc('solutions, r), [[%z1 = 100, %z2 = 1]]),
+  /* measured: the region is a half-line in %z1, so the recession cone is
+     non-trivial and the witness proves 'infinite, not 'finite */
+  check("a larger budget proves the half-line infinite",
+        assoc('status, r), 'infinite),
+  /* a budget that enumerates NOTHING cannot have proven anything empty */
+  r : linear_diophantine_conditions([x1 = %z1], [], ['budget = 0]),
+  check_bool("a zero budget is not 'none", assoc('status, r) # 'none),
+  check("a zero budget is 'exhausted", assoc('status, r), 'exhausted),
+  r : linear_diophantine_conditions([x1 = %z1], [], ['budget = -3]),
+  check("a negative budget is 'exhausted too", assoc('status, r), 'exhausted)
 )$
 
 run_all_tests() := block(

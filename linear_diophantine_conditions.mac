@@ -79,11 +79,13 @@ load(to_poly_solve)$
 %ldc_qepcad_available() := block([rcfile, st, line],
   if %ldc_qepcad_probe # 'unknown then return(%ldc_qepcad_probe),
   rcfile : sconcat(maxima_tempdir, "/ldc_probe_", string(random(10^9)), ".rc"),
-  system(sconcat("command -v qepcad > /dev/null 2>&1; echo $? > ", rcfile)),
+  /* every interpolated path is shell-quoted: maxima_tempdir is the user's, and
+     a single space in it would otherwise split the redirection target */
+  system(sconcat("command -v qepcad > /dev/null 2>&1; echo $? > \"", rcfile, "\"")),
   st : openr(rcfile),
   line : readline(st),
   close(st),
-  system(sconcat("rm -f ", rcfile)),
+  system(sconcat("rm -f \"", rcfile, "\"")),
   %ldc_qepcad_probe : is(parse_string(line) = 0),
   %ldc_qepcad_probe)$
 
@@ -160,7 +162,7 @@ load(to_poly_solve)$
 %ldc_expand(conds, nonfree) := block([out],
   out : [],
   for c in conds do
-    if not atom(c) and not freeof('%all, lhs(c)) and lhs(c) = '%all
+    if not atom(c) and lhs(c) = '%all
       then out : append(out, map(lambda([v], apply(op(c), [v, rhs(c)])), nonfree))
       else out : endcons(c, out),
   out)$
@@ -168,6 +170,14 @@ load(to_poly_solve)$
 /* Returns false when the input is well formed, else ['error, reason, detail]. */
 %ldc_check_input(eqns, conds) := block([nf, fv, known, bad],
   nf : %ldc_nonfree(eqns),
+  /* %all is reserved for a CONDITION's left-hand side.  Anywhere in eqns it
+     would be taken for an ordinary variable name -- as an lhs it becomes a
+     non-free variable that %all then expands to include, which reads as a
+     working call and is not one. */
+  bad : false,
+  for e in eqns do
+    if not freeof('%all, e) then bad : e,
+  if bad # false then return(['error, 'all_misuse, bad]),
   /* an lhs symbol occurring inside any rhs */
   bad : false,
   for e in eqns do
@@ -181,11 +191,17 @@ load(to_poly_solve)$
     for v in fv do
       if hipow(expand(rhs(e)), v) > 1 then bad : e,
   if bad # false then return(['error, 'nonlinear, bad]),
+  /* a condition must BE a relation.  This is its own diagnosis: a bare `x1`
+     is a malformed condition, and reporting it as %all misuse names a symbol
+     the caller never wrote. */
+  bad : false,
+  for c in conds do
+    if atom(c) then bad : c,
+  if bad # false then return(['error, 'malformed_condition, bad]),
   /* %all may appear only as a condition's left-hand side */
   bad : false,
   for c in conds do
-    if atom(c) then bad : c
-    elseif not freeof('%all, rhs(c)) then bad : c,
+    if not freeof('%all, rhs(c)) then bad : c,
   if bad # false then return(['error, 'all_misuse, bad]),
   /* conditions may name only non-free variables and %all */
   known : append(nf, ['%all]),
@@ -205,10 +221,9 @@ load(to_poly_solve)$
  * shape so the bound arithmetic has one case per relation, not six.
  * ------------------------------------------------------------------ */
 
-/* Multiply through by the denominator of the combined rational form. */
-%ldc_clear_denoms(e) := block([d],
-  d : denom(ratsimp(e)),
-  if d = 0 then e else expand(ratsimp(e * d)))$
+/* Multiply through by the denominator of the combined rational form.  denom
+   never returns 0, so there is no degenerate case to guard. */
+%ldc_clear_denoms(e) := expand(ratsimp(e * denom(ratsimp(e))))$
 
 /* Any relation -> e REL 0 with REL in {>, >=, =, #}.  Used both on the
    caller's conditions and, in Task 6, on the relations qepcad hands back
@@ -297,17 +312,28 @@ load(to_poly_solve)$
           "finish", ascii(10)))$
 
 /* The cylindrical stack: level i is the region projected onto z1..zi.
-   Returns ['ok, [formula_1, ..., formula_k]] or ['fail, detail]. */
-%ldc_levels(atoms, vars) := block([out, i, r, f, regmap],
-  out : [],
+   Returns ['ok, [formula_1, ..., formula_k]] or ['fail, reason, detail].
+
+   The two failure modes are distinct and the caller reports them apart: qepcad
+   itself failed, or qepcad answered and the answer would not parse.  Both
+   carry the text that explains them -- for 'qepcad_failed the run's captured
+   output, for 'unreadable_output the raw formula line.  `return` inside the
+   `for` breaks only the loop, so the reason and detail are carried out on
+   locals (the capture-flag idiom) rather than returned from it. */
+%ldc_levels(atoms, vars) := block([out, i, r, f, regmap, reason, detail],
+  out : [], reason : false, detail : false,
   regmap : map(lambda([v], parse_string(%ldc_qname(vars, v)) = v), vars),
   for i : 1 thru length(vars) do (
     r : %ldc_run(%ldc_emit_input(atoms, vars, i)),
-    if first(r) # 'ok then return(0),
+    if first(r) # 'ok then (
+      reason : 'qepcad_failed, detail : second(r), return(0) ),
     f : errcatch(%ldc_read(second(r))),
-    if emptyp(f) then return(0),
+    if emptyp(f) then (
+      reason : 'unreadable_output, detail : second(r), return(0) ),
     out : endcons(subst(regmap, first(f)), out) ),
-  if length(out) # length(vars) then ['fail, "level projection failed"]
+  if reason # false then ['fail, reason, detail]
+  elseif length(out) # length(vars)
+    then ['fail, 'qepcad_failed, "level projection failed"]
   else ['ok, out])$
 
 /* Escalating cell space.  Measured: qepcad's default is 500000 cells and the
@@ -315,8 +341,13 @@ load(to_poly_solve)$
    ladder exists only for inputs that outgrow it. */
 %ldc_cell_ladder : [false, 8000000, 64000000]$
 
+/* qepcad's own words for cell exhaustion -- the ONE failure the +N ladder can
+   do anything about.  Measured, from the spec's failure block:
+     Reason for the failure: Too few cells reclaimed. */
+%ldc_exhaustion_marker : "Too few cells reclaimed"$
+
 %ldc_run(input_str) := block(
-  [tag, inpf, outf, rcf, st, line, lines, rc, marker, formula, n, cmd, res],
+  [tag, inpf, outf, rcf, st, line, lines, rc, marker, formula, n, cmd, res, txt],
   if not %ldc_qepcad_available() then return(['fail, "qepcad not found"]),
   tag  : sconcat(maxima_tempdir, "/ldc_", string(random(10^9))),
   inpf : sconcat(tag, ".qep"),
@@ -328,7 +359,8 @@ load(to_poly_solve)$
     cmd : if n = false then "qepcad" else sconcat("qepcad +N", string(n)),
     /* system() returns false, not an exit code -- measured -- so the status
        is round-tripped through a sentinel file. */
-    system(sconcat(cmd, " < ", inpf, " > ", outf, " 2>&1; echo $? > ", rcf)),
+    system(sconcat(cmd, " < \"", inpf, "\" > \"", outf,
+                   "\" 2>&1; echo $? > \"", rcf, "\"")),
     st : openr(rcf), rc : parse_string(readline(st)), close(st),
     lines : [], st : openr(outf),
     while stringp(line : readline(st)) do lines : cons(line, lines),
@@ -346,8 +378,15 @@ load(to_poly_solve)$
     if rc = 0 and marker = true and formula # false then (
       res : ['ok, formula],
       return(0) )
-    else res : ['fail, simplode(lines, ascii(10))] ),
-  system(sconcat("rm -f ", inpf, " ", outf, " ", rcf)),
+    else (
+      txt : simplode(lines, ascii(10)),
+      res : ['fail, txt],
+      /* Escalate ONLY on cell exhaustion.  A malformed input, a missing
+         binary or a syntax error fails identically at every rung, so retrying
+         it just spends two more doomed subprocesses to reach the same
+         verdict. */
+      if ssearch(%ldc_exhaustion_marker, txt) = false then return(0) ) ),
+  system(sconcat("rm -f \"", inpf, "\" \"", outf, "\" \"", rcf, "\"")),
   res)$
 
 /* ------------------------------------------------------------------
@@ -372,7 +411,9 @@ load(to_poly_solve)$
   a : ratcoef(e, v),
   b : subst(v = 0, e),
   if a = 0 then (
-    /* no v: a constant truth check, unless it still holds other variables */
+    /* v has no linear coefficient.  That is a constant truth check only if v
+       is genuinely absent -- ratcoef can return 0 while v still occurs, so the
+       freeof guard is what distinguishes "no v" from "v, but not linearly". */
     if not freeof(v, e) then return(['skip]),
     if o = ">"  then return(if b > 0  then ['true] else ['false]),
     if o = ">=" then return(if b >= 0 then ['true] else ['false]),
@@ -388,18 +429,29 @@ load(to_poly_solve)$
     if o = ">"  then ['hi, ceiling(r) - 1] else ['hi, floor(r)] ))$
 
 /* Flatten a level formula into normalised relations.
-   A disjunction is reduced to the HULL of its disjuncts -- a superset of the
-   true range.  That is safe because the original atoms are re-checked at the
-   leaf; it can only cost extra enumeration, never a wrong answer.  For the
-   conjunctive linear input this module accepts, qepcad returns disjunctions
-   only when the caller used "#". */
+
+   A disjunction contributes NO bound at this level -- not a hull, the whole
+   line.  Safe because the original atoms are re-checked at the leaf; the cost
+   is that a bounded region behind a disjunction enumerates as if open-ended.
+   For the conjunctive linear input this module accepts, qepcad returns
+   disjunctions only when the caller used "#".
+
+   A conjunct is not necessarily a relation -- a nested disjunction is one of
+   an %and's arguments too -- and %ldc_norm_rel would compute rhs - lhs on it,
+   producing a garbage "relation" whose %ldc_bound can be a SPURIOUS 'lo that
+   silently prunes valid solutions.  Non-relations are therefore dropped, on
+   the same footing as the %or case above: no bound, and the leaf re-check
+   still enforces the real condition.  op() of a relation is a STRING. */
+%ldc_relation_p(g) :=
+  not atom(g) and member(op(g), [">", ">=", "<", "<=", "=", "#"])$
+
 %ldc_conjuncts(f) :=
   if f = true then []
   elseif f = false then 'dead
   elseif atom(f) then []
-  elseif op(f) = "%and" then map(%ldc_norm_rel, args(f))
+  elseif op(f) = "%and" then map(%ldc_norm_rel, sublist(args(f), %ldc_relation_p))
   elseif op(f) = "%or" then []
-  else [%ldc_norm_rel(f)]$
+  else if %ldc_relation_p(f) then [%ldc_norm_rel(f)] else []$
 
 %ldc_walk(levels, atoms, vars, budget) := block(
   [solutions, searched, truncated, unbounded, early, recurse],
@@ -449,17 +501,26 @@ load(to_poly_solve)$
     elseif lo = false then (start : hi, span : budget)
     elseif hi = false then (start : lo, span : budget)
     else (start : lo, span : hi - lo + 1),
-    if span < 0 then return(false),
-    for k : 0 thru span - 1 do (
-      if truncated or early then return(false),
-      searched : searched + 1,
-      if searched > budget then (
-        searched : budget, truncated : true, return(false) ),
-      c : if lo # false then start + k
-          elseif hi # false then start - k
-          else (if evenp(k) then start + k/2
-                            else start - (k+1)/2),
-      recurse(i + 1, endcons(v = c, bindings)) ),
+    if span > 0 then
+      for k : 0 thru span - 1 do (
+        if truncated or early then return(false),
+        searched : searched + 1,
+        if searched > budget then (
+          searched : budget, truncated : true, return(false) ),
+        c : if lo # false then start + k
+            elseif hi # false then start - k
+            else (if evenp(k) then start + k/2
+                              else start - (k+1)/2),
+        recurse(i + 1, endcons(v = c, bindings)) ),
+    /* THE INVARIANT, not an off-by-one.  A level with an open end has no last
+       candidate: its span is the budget, so running the loop to completion --
+       or never entering it at all, with a non-positive budget -- still leaves
+       candidates beyond the budget unexamined.  That is an incomplete
+       enumeration whatever the node counter says, and reporting it as complete
+       is what lets 'exhausted collapse into 'none.  The one exception is
+       'early: the walk stopped on a witness deliberately, having found what
+       'infinite needs, so nothing was left unexamined by shortfall. */
+    if (lo = false or hi = false) and early # true then truncated : true,
     true),
 
   recurse(1, []),
@@ -557,7 +618,9 @@ linear_diophantine_conditions(eqns, [extra]) := block(
   /* k calls: level i projects onto fv[1..i].  One all-free call is NOT
      enough -- see the plan header and the spec's "Why k calls and not one". */
   r : %ldc_levels(atoms, fv),
-  if first(r) # 'ok then return(%ldc_error('qepcad_failed, second(r))),
+  /* the reason is %ldc_levels' to choose -- 'qepcad_failed and
+     'unreadable_output are different diagnoses and carry different text */
+  if first(r) # 'ok then return(%ldc_error(second(r), third(r))),
   levels : second(r),
   formula : last(levels),
 
@@ -583,7 +646,8 @@ linear_diophantine_conditions(eqns, [extra]) := block(
   if assoc('early, w) = true then (
     rec : %ldc_recession(atoms, fv),
     status : if rec = true then 'infinite else 'exhausted )
-  elseif assoc('truncated, w) = true then status : 'exhausted
+  elseif assoc('truncated, w) = true
+         or (emptyp(sols) and assoc('unbounded, w) = true) then status : 'exhausted
   elseif emptyp(sols) then status : 'none
   else status : 'finite,
 
