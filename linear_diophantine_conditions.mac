@@ -150,3 +150,42 @@ load(to_poly_solve)$
       if not member(v, known) then bad : v,
   if bad # false then return(['error, 'unknown_symbol, bad]),
   false)$
+
+/* ------------------------------------------------------------------
+ * [1b] Normalising conditions to integer-coefficient atoms
+ *
+ * Every atom leaves here as  e REL 0  with REL in {>, >=, =, #} and e a
+ * linear expression over the free variables with INTEGER coefficients.
+ * qepcad wants integer coefficients; the walk wants a single canonical
+ * shape so the bound arithmetic has one case per relation, not six.
+ * ------------------------------------------------------------------ */
+
+/* Multiply through by the denominator of the combined rational form. */
+%ldc_clear_denoms(e) := block([d],
+  d : denom(ratsimp(e)),
+  if d = 0 then e else expand(ratsimp(e * d)))$
+
+/* Any relation -> e REL 0 with REL in {>, >=, =, #}.  Used both on the
+   caller's conditions and, in Task 6, on the relations qepcad hands back
+   inside a level formula -- qepcad writes "< 0" freely and the walk's bound
+   arithmetic handles only the four canonical relations. */
+%ldc_norm_rel(c) := block([e, o],
+  o : op(c),
+  if o = ">" or o = ">=" or o = "=" or o = "#"
+    then e : lhs(c) - rhs(c)
+    else e : rhs(c) - lhs(c),
+  if o = "<"  then o : ">",
+  if o = "<=" then o : ">=",
+  apply(o, [%ldc_clear_denoms(expand(e)), 0]))$
+
+%ldc_atoms(eqns, conds) := block([nf, cs, out],
+  nf  : %ldc_nonfree(eqns),
+  cs  : if emptyp(conds) then [%all > 0] else conds,
+  cs  : %ldc_expand(cs, nf),
+  out : [],
+  for c in cs do
+    out : endcons(
+      %ldc_norm_rel(apply(op(c), [expand(subst(eqns, lhs(c))),
+                                  expand(subst(eqns, rhs(c)))])),
+      out),
+  out)$

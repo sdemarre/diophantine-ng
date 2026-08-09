@@ -114,10 +114,33 @@ test_vars_and_all() := block(
   check("well-formed input passes", %ldc_check_input(%ldc_t_sys1, []), false)
 )$
 
+test_normalise() := block([a],
+  print("Task 4: normalisation"),
+  check("x > 0 substitutes the rhs",
+        %ldc_atoms([x1 = 11*%z1 + 8], [x1 > 0]), [11*%z1 + 8 > 0]),
+  check("< is flipped to >",
+        %ldc_atoms([x1 = %z1], [x1 < 0]), [-%z1 > 0]),
+  check("<= is flipped to >=",
+        %ldc_atoms([x1 = %z1], [x1 <= 0]), [-%z1 >= 0]),
+  check("a non-zero bound is moved left",
+        %ldc_atoms([x1 = %z1], [x1 > 100]), [%z1 - 100 > 0]),
+  check("denominators are cleared",
+        %ldc_atoms([x1 = %z1/3 + 1/2], [x1 > 0]), [2*%z1 + 3 > 0]),
+  check("equality is preserved",
+        %ldc_atoms([x1 = %z1], [x1 = 5]), [%z1 - 5 = 0]),
+  check("disequality is preserved",
+        %ldc_atoms([x1 = %z1], [x1 # 5]), [%z1 - 5 # 0]),
+  check("default conditions are positivity of all",
+        %ldc_atoms([x1 = %z1, x2 = %z2], []), [%z1 > 0, %z2 > 0]),
+  check("%all reaches normalisation",
+        %ldc_atoms([x1 = %z1, x2 = %z2], [%all < 0]), [-%z1 > 0, -%z2 > 0])
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
   test_vars_and_all(),
+  test_normalise(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
