@@ -3,15 +3,60 @@
  * Given a SOLVED linear Diophantine system
  *     [x1 = <affine in %z1,%z2,...>, x2 = ..., ...]
  * report which INTEGER values of the free parameters make every xi satisfy a
- * set of conditions -- by default, strict positivity.
+ * set of conditions -- by default, strict positivity.  The free parameters
+ * are DERIVED from eqns (every symbol on a right-hand side that is not a
+ * left-hand side, sorted) -- there is no free-variable argument.
+ *
+ * Two engines split the work: qepcad does real quantifier elimination, in k
+ * subprocess calls for k free parameters (level i projects onto the first i
+ * free variables, existentially quantifying the rest, giving a cylindrical
+ * stack of quantifier-free formulas); Maxima then walks that stack for
+ * integer points using exact rational arithmetic.  Integrality is usually
+ * what decides the answer and qepcad cannot express it -- that split is why
+ * this module exists rather than a single qepcad call.
  *
  * Public API:
  *   linear_diophantine_conditions(eqns)              -- all xi > 0
  *   linear_diophantine_conditions(eqns, conds)       -- explicit conditions
  *   linear_diophantine_conditions(eqns, conds, opts) -- ... with options
  *
- * The reserved symbol %all stands for every non-free variable:
+ * The reserved symbol %all stands for every non-free variable, and is valid
+ * only as a condition's left-hand side:
  *   linear_diophantine_conditions(eqns, [%all < 0])
+ *
+ * Options (opts is a quoted-key assoc list):
+ *   'budget = n   -- max enumeration nodes before giving up; default 10^6.
+ *
+ * Result is a quoted-key assoc list:
+ *   ['status = ..., 'real_status = ..., 'constraints = ..., 'solutions = ...,
+ *    'values = ..., 'searched = ..., 'free_vars = ...]
+ * (an 'error result also carries 'reason and 'detail, and omits
+ * 'real_status -- see below).
+ *
+ * The five statuses:
+ *   'finite    -- search space finite and fully covered; every solution
+ *                 reported.
+ *   'infinite  -- unboundedness proven by the recession-cone test; ONE
+ *                 witness is reported, not every solution.
+ *   'none      -- proven no integer solution.  Paired with
+ *                 'real_status = 'satisfiable, this means the real region is
+ *                 non-empty and integrality alone eliminated it -- qepcad
+ *                 said yes, no integer point exists anyway.  That pairing is
+ *                 this module's reason for existing.
+ *   'exhausted -- the budget ran out, or unboundedness could not be decided
+ *                 (e.g. a disequality condition makes the recession-cone
+ *                 test undecidable, since the ray witness + n*d can cross
+ *                 the excluded hyperplane).  A deliberately honest "I could
+ *                 not tell", never collapsed into 'none.
+ *   'error     -- qepcad missing/failed, or input rejected; carries 'reason
+ *                 and 'detail but no 'real_status.  An error never degrades
+ *                 into 'none.
+ *
+ * Dependencies: loads stringproc and to_poly_solve (the latter for the
+ * %and/%or noun operators used to hold qepcad's formulas symbolically), and
+ * shells out to a qepcad binary that must be on PATH.  This dependency
+ * belongs ONLY to this module -- test_diophantine_solver.mac, the main
+ * suite, needs no external binary and is untouched by it.
  *
  * Design: docs/superpowers/specs/2026-08-09-linear-diophantine-conditions-design.md
  *
