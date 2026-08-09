@@ -451,6 +451,8 @@ Suite: 908 passed, 0 failed."
 
 At this point the oracle is a **verbatim copy** of the live implementation, so the differential test is trivially green. That is expected: this task builds the harness and the corpus; Task 6 proves the corpus discriminates and Task 7 makes the comparison mean something.
 
+**The oracle is copied rather than aliased, deliberately, and this is not the duplication a reviewer should flag.** Task 7 deletes the library's `%form_norm1_seeds`, at which point the suite's copy is the *only* Maxima implementation left — an alias of a function that no longer exists would be nothing at all. So this is a move staged across two tasks, not a duplicate. The harvest script's probe, by contrast, *is* aliased, for exactly the drift reason. And the trivially-green run is not worthless: comparing the copy against the live original over the whole corpus is what proves the transcription is faithful before Task 7 removes the thing it was copied from.
+
 - [ ] **Step 1: Write the harvest script**
 
 `scratch/harvest_seed_tuples.mac`. It shadows `%form_norm1_seeds` with a record-and-delegate wrapper, then drives the two grids the suite already uses.
@@ -468,30 +470,15 @@ load("diophantine_solver.mac")$
 
 %seed_tuple_log : []$
 
-/* Verbatim copy of the library's %form_norm1_seeds body, so the shadow below
-   delegates to the real algorithm rather than reimplementing it. */
-%form_norm1_seeds_probe(a, b, c, np, T, D) := block(
-  [prm, P, Q, R, rows, row, out, Y, kk, sgn, expansion, u],
-  prm : %form_norm1_params(a, b, c, np, T),
-  P : prm[1],  Q : prm[2],  R : prm[3],
-  if R = 0 then error("probe: R = 0"),
-  if not integerp(P) then error("probe: P not integer"),
-  if Q^2 - 4*P*R # D then error("probe: Q^2-4PR /= D"),
-  out : [],
-  for expansion in [[Q, 2*R], [-Q, -2*R]] do (
-    rows : %pqa_periods(expansion[1], expansion[2], D, 2),
-    for row in rows do (
-      Y : row[6],
-      for sgn in [1, -1] do (
-        u : sgn*row[5],
-        if integerp((u - Q*Y)/(2*R)) then (
-          kk : (u - Q*Y)/(2*R),
-          if P*Y^2 + Q*Y*kk + R*kk^2 = 1 then
-            out : endcons([T*Y - np*kk, Y], out))))),
-  out : append(out, map(lambda([p], [-p[1], -p[2]]), out)),
-  block([uniq, p], uniq : [],
-    for p in out do if not member(p, uniq) then uniq : endcons(p, uniq),
-    uniq))$
+/* Clone the library's %form_norm1_seeds under a second name, so the shadow
+ * below can delegate to the real algorithm.  ALIASED, NOT COPIED: pasting the
+ * body here would be a third copy of it, free to drift from the one this
+ * script is supposed to be recording.  Verified on 2026-08-08 that the clone
+ * reproduces the original exactly, including the 90-digit
+ * (5,-13,1,287719,28505,149) case. */
+%dio_probe_def : fundef(%form_norm1_seeds)$
+define(funmake(%form_norm1_seeds_probe, args(lhs(%dio_probe_def))),
+       rhs(%dio_probe_def))$
 
 %form_norm1_seeds(a, b, c, np, T, D) := (
   %seed_tuple_log : cons([a, b, c, np, T, D], %seed_tuple_log),

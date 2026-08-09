@@ -93,7 +93,7 @@ which `docs/TODO.md` §8 calls this project's signature failure mode.
 
 Backward compatible — every consumer reads by index `[1]`/`[2]`/`[3]`:
 `%solve_hyperbolic_legendre:1725`, seven sites in `test_diophantine_solver.mac`,
-and `verify_automorph_ladder.mac:60`.
+and `scratch/verify_automorph_ladder.mac:60`.
 
 ### (b) New helper `%form_coset_closure(pts, M0, k)`
 

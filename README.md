@@ -10,7 +10,7 @@ The solver finds **integer** solutions using **purely algebraic methods** — no
 
 ## Why this exists
 
-Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a single loadable `.mac` file that:
+Maxima has no built-in general solver for quadratic Diophantine equations. This library fills that gap with a package of one loadable `.mac` file and two sibling `.lisp` files that:
 
 - **auto-classifies** the equation (linear, elliptic, hyperbolic, parabolic, xy-only) from its discriminant,
 - runs a **local solubility test** to reject equations with no solutions cheaply,
@@ -21,9 +21,46 @@ Maxima has no built-in general solver for quadratic Diophantine equations. This 
 
 - Maxima (developed against `branch_5_49_base`, SBCL). The bundled `solve_rec` package is loaded automatically for the closed-form generator.
 
+## Install
+
+The package is one `.mac` file plus two sibling `.lisp` files that the `.mac`
+loads on its own (see `%dio_load_sibling` in `diophantine_solver.mac`) — no
+manual step is needed to pull the `.lisp` files in once the `.mac` itself is
+found. Three ways to make it findable, in order of how much setup they need:
+
+1. **Search-path push (recommended, no dependencies).** Put in `maxima-init.mac`:
+   ```maxima
+   diophantine_source_dir : "/path/to/diophantine/"$
+   push(sconcat(diophantine_source_dir, "$$$.mac"),  file_search_maxima)$
+   push(sconcat(diophantine_source_dir, "$$$.lisp"), file_search_lisp)$
+   ```
+   then `load(diophantine_solver)$` from anywhere.
+
+2. **Drop-in under `~/.maxima/`.** Both `file_search_maxima` and
+   `file_search_lisp` already start there, so copying (or symlinking) the
+   package's files into `~/.maxima/` makes `load(diophantine_solver)$` work
+   with no configuration at all.
+
+3. **ASDF (optional).** Needs plain ASDF — `(require :asdf)` gives 3.3.1 on
+   this Maxima, no Quicklisp involved — plus `maxima-file.lisp` from
+   [robert-dodier/maxima-asdf](https://github.com/robert-dodier/maxima-asdf)
+   on `asdf:*central-registry*`. Then:
+   ```lisp
+   :lisp (require :asdf)
+   :lisp (push #p"/path/to/maxima-asdf/" (symbol-value (find-symbol "*CENTRAL-REGISTRY*" :asdf)))
+   :lisp (push #p"/path/to/diophantine/" (symbol-value (find-symbol "*CENTRAL-REGISTRY*" :asdf)))
+   :lisp (asdf:oos 'asdf:load-source-op "diophantine_solver")
+   ```
+   **`load-source-op` is the documented, suite-exercised route** — it is
+   what maxima-asdf's own `asdf_load_source` wraps, and it behaves like the
+   plain `load()` above (`load_pathname` is set, nothing is translated).
+   `asdf:load-system` (`load-op`/`compile-op`) is not officially supported —
+   it has only been spot-checked, not run through the full test suite — see
+   the header of `diophantine_solver.asd` for what that spot check found.
+
 ## Loading the library
 
-From a Maxima session started in this directory:
+Whichever of the three routes above made the library findable, loading it is the same one line:
 
 ```maxima
 load("diophantine_solver.mac")$
@@ -235,7 +272,10 @@ solve_diophantine(x^2 - 3*y^2 - 1);
 
 Most solves are fast enough that nothing is needed. For the slow ones — large
 constants with many square factors, which make the continued-fraction work
-explode — the library can compile its integer core to native code:
+explode — the norm-1 seed search that dominates those solves is hand-written
+Lisp (`dio_hyperbolic_seed_search.lisp`), loaded unconditionally alongside the
+`.mac` file, so it is native regardless of anything you call. On top of that
+the library can compile the rest of its integer core to native code too:
 
 ```
 	(%i1) load("diophantine_solver.mac")$
@@ -243,15 +283,30 @@ explode — the library can compile its integer core to native code:
 	(%i3) solve_diophantine(x^2 - 1621*y^2 - 39729690000, x, y)$
 ```
 
-Measured on Maxima 5.49/SBCL, that equation goes from **12.9 s to 2.7 s**, and
-the project's own test suite from 61 s to 48 s. Compiling costs 0.045 s, once
+Measured on Maxima 5.49/SBCL, the full ladder for that equation:
+
+| build | time |
+|---|---|
+| interpreted, before this Lisp work | 12.74 s |
+| `compile_diophantine_core()` alone, before this Lisp work | 2.63 s |
+| current build, no `compile_diophantine_core()` | 0.77 s |
+| current build, with `compile_diophantine_core()` | 0.50 s |
+
+`x^2 - 1621*y^2 - 900900` tracks it: 1.76 s interpreted before this work,
+0.10 s now with `compile_diophantine_core()`. The project's own test suite
+went from 64.9 s to 46.6 s over the same span. Compiling costs 0.045 s, once
 per session, and calling it twice is harmless.
 
-It is **opt-in on purpose**: it replaces function definitions in your session,
-which is yours to ask for, not the library's to do on load. One translator
-warning about `%form_class_roots_maxroots` is expected and benign — see
-Section M of `diophantine_solver.mac` for why, and for why the set of compiled
-functions is deliberately small.
+Because the seed search is now native either way, `compile_diophantine_core()`
+buys less on this path than it used to — most of that win already shipped —
+but it still earns its keep on the rest of the compiled core (`%pqa` and the
+other thirteen functions in the list — the elliptic scan is separately
+native, in `dio_elliptic.lisp`, and was never part of this list). It is
+**opt-in on purpose**: it replaces function definitions in your session, which is yours
+to ask for, not the library's to do on load. One translator warning about
+`%form_class_roots_maxroots` is expected and benign — see Section M of
+`diophantine_solver.mac` for why, and for why the set of compiled functions
+is deliberately small.
 
 ## Tests
 

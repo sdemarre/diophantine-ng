@@ -5163,6 +5163,106 @@ test_elliptic_bounds_item5() := block([eq, sols],
   print("")
 )$
 
+/* ===== TODO item 37: the retired Maxima %form_norm1_seeds, kept as oracle =====
+ *
+ * This was the library's implementation until dio_hyperbolic_seed_search.lisp
+ * replaced it.  It is retained here rather than deleted, following item 25's
+ * precedent, because dio_oracle.lisp's rule applies: an oracle that shares an
+ * implementation with the thing it checks has stopped being an oracle.  It
+ * still works from here — it calls %pqa_periods, which stays in the library.
+ *
+ * WHY A DIFFERENTIAL GATE AND NOT PINNED EXPECTATIONS.  The Lisp prototype's
+ * first version negated Q and R for the second expansion — walk start AND test
+ * parameters — where only the starting point should be negated.  It returned 2
+ * seeds where the truth is 4: no error, correct shape, plausible values, first
+ * element identical.  Pinned expectations over a handful of inputs would not
+ * have caught it; diffing against this implementation did. */
+%form_norm1_seeds_oracle(a, b, c, np, T, D) := block(
+  [prm, P, Q, R, rows, row, out, Y, kk, sgn, expansion, u],
+  prm : %form_norm1_params(a, b, c, np, T),
+  P : prm[1],  Q : prm[2],  R : prm[3],
+  if R = 0 then error("%form_norm1_seeds_oracle: R = a·n' = 0"),
+  if not integerp(P) then error("%form_norm1_seeds_oracle: P is not an integer"),
+  if Q^2 - 4*P*R # D then error("%form_norm1_seeds_oracle: Q²−4PR /= D"),
+  out : [],
+  for expansion in [[Q, 2*R], [-Q, -2*R]] do (
+    rows : %pqa_periods(expansion[1], expansion[2], D, 2),
+    for row in rows do (
+      Y : row[6],
+      for sgn in [1, -1] do (
+        u : sgn*row[5],
+        if integerp((u - Q*Y)/(2*R)) then (
+          kk : (u - Q*Y)/(2*R),
+          if P*Y^2 + Q*Y*kk + R*kk^2 = 1 then
+            out : endcons([T*Y - np*kk, Y], out))))),
+  out : append(out, map(lambda([p], [-p[1], -p[2]]), out)),
+  block([uniq, p], uniq : [],
+    for p in out do if not member(p, uniq) then uniq : endcons(p, uniq),
+    uniq))$
+
+test_seed_search_differential() := block(
+  [loaded, ntup, bad, first_bad, t, got, want],
+  print("--- item 37: seed search vs the retired Maxima oracle ---"),
+
+  /* errcatch, not a bare load: a missing corpus must fail ONE assertion, not
+     kill the run before the Results line (TODO item 22's lesson). */
+  loaded : errcatch(load("test_seed_tuples.mac")),
+  if loaded = [] then (
+    check_bool("item37: test_seed_tuples.mac loads", false),
+    return(false)),
+  check_bool("item37: test_seed_tuples.mac loads", true),
+
+  ntup : length(%seed_tuples),
+  check_bool("item37: corpus has at least 200 tuples", ntup >= 200),
+
+  bad : 0,  first_bad : false,
+  for t in %seed_tuples do (
+    got  : %form_norm1_seeds(t[1], t[2], t[3], t[4], t[5], t[6]),
+    want : %form_norm1_seeds_oracle(t[1], t[2], t[3], t[4], t[5], t[6]),
+    /* FULL LIST equality, order included.  Order is contract: it feeds
+       %solve_hyperbolic_legendre's canonicalise-and-dedup, which item 28
+       measured removes about half the points.  Comparing as sets would hide
+       exactly the reordering that breaks downstream. */
+    if got # want then (
+      bad : bad + 1,
+      if first_bad = false then first_bad : [t, got, want])),
+
+  check("item37: every tuple agrees with the oracle", bad, 0),
+  if bad > 0 then (
+    print("    first disagreement, tuple ", first_bad[1]),
+    print("      lisp:   ", first_bad[2]),
+    print("      oracle: ", first_bad[3])),
+  print("    ", ntup, " tuples compared"),
+  print("")
+)$
+
+/* %dio_load_sibling's WITNESS CHECK is the library's only defence against a
+ * silent sibling-load failure — the TODO item 9/10/20 defect class, where a
+ * missed load printed `file_search1: ... not found` and then carried on with
+ * the entry point undefined.  Every sibling file is present in the test
+ * environment, so nothing else in this suite would notice if someone dropped
+ * or inverted the ?fboundp test while refactoring the loader: the suite would
+ * stay all-green and the defence would be gone.  This pins it.
+ *
+ * Only the negative case is asserted.  The complementary risk — a loader that
+ * errors UNCONDITIONALLY, passing this for the wrong reason — needs no
+ * assertion: %dio_load_sibling is called at load time on two real siblings, so
+ * such a loader would take the whole library down and no test would run at all.
+ *
+ * The two `file_search1: ... not found` lines and the loader's own long error
+ * message printed during this test are EXPECTED: they are the deliberate miss
+ * being provoked, caught by errcatch, and are not a failing run. */
+test_sibling_loader_witness() := block([],
+  print("--- loader: %dio_load_sibling's witness check ---"),
+  print("    (the file_search1 misses and the loader error below are provoked"),
+  print("     on purpose and are caught — they are not failures)"),
+
+  check_bool("loader: %dio_load_sibling raises when the sibling is missing",
+             errcatch(%dio_load_sibling("no_such_sibling.lisp",
+                                        ?$no_such_function)) = []),
+  print("")
+)$
+
 /* Run all tests */
 /* TODO item 36 / Section M: opt-in native compilation of the integer core.
  *
@@ -5278,6 +5378,8 @@ run_all_tests() := block([],
   test_elliptic_congruence_item27(),
   test_elliptic_scan_item13(),
   test_elliptic_bounds_item5(),
+  test_seed_search_differential(),
+  test_sibling_loader_witness(),
   /* MUST BE LAST — compiles the core, so anything after it would test the
      compiled build instead of the interpreted one. See the function header. */
   test_compile_core_item36(),
