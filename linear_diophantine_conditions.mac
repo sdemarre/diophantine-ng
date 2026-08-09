@@ -21,6 +21,7 @@
  */
 
 load(stringproc)$
+load(to_poly_solve)$
 
 /* ------------------------------------------------------------------
  * qepcad availability
@@ -91,4 +92,4 @@ load(stringproc)$
                elseif t = "\\/" then "or"
                elseif t = "/=" then "#"
                else t), toks),
-  ev(parse_string(%ldc_join(toks)), pred))$
+  subst("%and", "and", subst("%or", "or", parse_string(%ldc_join(toks)))))$
