@@ -1,5 +1,26 @@
 # linear_diophantine_conditions Implementation Plan
 
+> **⚠️ THIS PLAN HAS BEEN OVERRULED IN ELEVEN PLACES. It is now a historical
+> document — do not treat its code as the specification of what was built.**
+>
+> The plan was written before the module existed. During execution, eleven of
+> its instructions were measured to be wrong — including one that would have
+> shipped a wrong answer: the status ladder it prescribes lets `'exhausted`
+> collapse into `'none`, so the module would claim "the reals allow it,
+> integrality killed it" for systems that merely outran their budget.
+>
+> **Every ruling, with the measurement behind it, is in
+> [`2026-08-09-linear-diophantine-conditions-rulings.md`](2026-08-09-linear-diophantine-conditions-rulings.md).
+> Read that file first; where it and this plan disagree, it governs.**
+>
+> Two of the rulings are project-wide and touch every task below: `ev()` is
+> banned in this module, and logical connectives in formulas use `%and` / `%or`
+> from `to_poly_solve`, never Maxima's `and` / `or`, which evaluate their
+> operands through `is` and collapse to booleans.
+>
+> The design spec was corrected in place, so it and the code agree. This plan
+> was deliberately left as written, to preserve the record of what was intended.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Given a solved linear Diophantine system `xi = <affine expression in free integer parameters %zi>`, report which integer values of the `%zi` make every `xi` satisfy a set of conditions (positivity by default).
