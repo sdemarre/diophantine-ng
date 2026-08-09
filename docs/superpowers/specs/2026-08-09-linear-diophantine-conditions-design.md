@@ -80,23 +80,38 @@ is a one-line assertion, not a feature.
 
 ### Conditions
 
+The reserved symbol **`%all`** stands for every non-free variable. Used on the
+left of any relation, it expands to one condition per non-free variable before
+normalisation.
+
 | call | conditions used |
 |---|---|
-| `(eqns)` | positivity of every non-free variable |
+| `(eqns)` | `[%all > 0]` — the default |
+| `(eqns, [%all < 0])` | every non-free variable negative |
+| `(eqns, [%all >= 0])` | every non-free variable non-negative |
+| `(eqns, [%all > 0, x1 > 100])` | all positive, and `x1 > 100` |
 | `(eqns, [x1 > 100, x2 < 20000])` | exactly those two |
-| `(eqns, [x1 > 100], ['require_positive = true])` | those, plus positivity of all |
+
+This replaces an earlier `'require_positive` option. That option privileged
+positivity as the one uniform condition expressible without enumeration, which
+contradicts the whole point of the name: positivity is *a* default set of
+conditions, not a special one. Asking for "all negative" had to be written out
+variable by variable. `%all` is symmetric across all six relations
+(`>`, `>=`, `<`, `<=`, `=`, `#`) and composes with specific conditions.
+
+`%all` is spelled with the `%` prefix rather than a bare `all` deliberately.
+Items 16 and 18 were both about bare data symbols colliding with whatever the
+caller last bound; `all` is a plausible user variable, `%all` is not.
+
+`%all` anywhere other than the left-hand side of a relation in `conds` — on a
+right-hand side, or as an equation's left-hand side — is an error
+(`'reason = 'all_misuse`).
 
 ### Options
 
 | key | default | meaning |
 |---|---|---|
 | `'budget` | `10^6` | maximum enumeration nodes before giving up |
-| `'require_positive` | `false` | add positivity of all non-free variables to an explicit `conds` |
-
-`'require_positive` governs only the case where `conds` **is** supplied.
-Omitting `conds` entirely means positivity, regardless of this option — the
-option cannot be used to request "no conditions at all", which would make the
-call meaningless.
 
 There is deliberately **no** option for qepcad's `+N` cell space. Measured: the
 J,K,L,M system below, the largest-coefficient case to hand, used about 18 000
@@ -180,7 +195,8 @@ status + result assoc list
 
 ### [1] Normalise
 
-Replace each `xi` in the conditions by its right-hand side, giving a linear
+Expand `%all REL expr` into one condition per non-free variable, then
+replace each `xi` in the conditions by its right-hand side, giving a linear
 expression in the free variables. Put each into `expr REL 0` form and multiply
 through by the lcm of the denominators so qepcad receives integer
 coefficients. Reject degree > 1 in any free variable here, with the offending
@@ -307,6 +323,7 @@ All errors return `'status = 'error` with a `'reason`.
 | qepcad fails after `+N` escalation | `'qepcad_failed` + output excerpt |
 | rhs not linear in a free variable | `'nonlinear` + the equation |
 | condition names an unknown symbol | `'unknown_symbol` + the symbol |
+| `%all` outside a condition's left-hand side | `'all_misuse` |
 | output will not parse | `'unreadable_output` + the raw text |
 | lhs symbol used inside a rhs | `'lhs_in_rhs` + the symbol |
 
@@ -352,6 +369,11 @@ The important tier: it covers the code most likely to be wrong.
 `TRUE`, `FALSE`, juxtaposition (`11 z1`), `/\`, `\/`, `>=`, `/=`, big
 coefficients.
 
+**Condition expansion.** `%all REL expr` expands to one condition per non-free
+variable, for all six relations. Omitted `conds` produces exactly the same
+condition list as an explicit `[%all > 0]`. `%all` on a right-hand side, or as
+an equation's left-hand side, raises `'all_misuse`.
+
 **Walk arithmetic.** Constraint lists fed in directly, bypassing qepcad.
 Positive and negative divisors, strict versus non-strict, and the
 exact-integer boundary — `2*z - 4 > 0` (⇒ `z >= 3`) against `2*z - 4 >= 0`
@@ -362,8 +384,10 @@ exact-integer boundary — `2*z - 4 > 0` (⇒ `z >= 3`) against `2*z - 4 >= 0`
 Golden end-to-end cases, both already verified independently:
 
 ```
-system 1 -> 'none, 'real_status = 'satisfiable,
+system 1, [%all > 0] -> 'none, 'real_status = 'satisfiable,
             constraints [11*%z1 + 8 > 0, 3*%z1 + 2 < 0]
+
+system 1, [%all < 0] -> 'none, 'real_status = 'unsatisfiable
 
 system 2 -> 'finite,
             solutions [[%z1=1811847, %z2=107353], [%z1=1811849, %z2=51056]]
@@ -379,10 +403,18 @@ where system 2 is
  M = 6*%z1 - 10871070]
 ```
 
-Plus: an unbounded system (`'infinite`, recession cone non-trivial), a `FALSE`
-system, a `TRUE` system, a zero-free-variable system, and a deliberately huge
-bounded one that trips the budget — asserting it reports `'exhausted` and
-specifically **not** `'none`.
+The two system-1 rows are the sharpest pair in the suite: the **same** system
+returns `'none` under both condition sets, for opposite reasons. Under
+`[%all > 0]` the real region is a genuine two-dimensional cell that contains no
+integer point. Under `[%all < 0]` the real region is empty outright — `x3 < 0`
+demands `%z1 < -8/11` while `x5 < 0` demands `%z1 > -2/3` (measured: qepcad
+returns `FALSE`). An implementation that dropped `'real_status` would pass a
+naive test on both and still have lost the distinction.
+
+Plus: an unbounded system (`'infinite`, recession cone non-trivial), a `TRUE`
+system, a zero-free-variable system, and a deliberately huge bounded one that
+trips the budget — asserting it reports `'exhausted` and specifically **not**
+`'none`.
 
 ### Independent verification
 
@@ -400,6 +432,7 @@ All taken on this machine, qepcad B 1.74, Maxima 5.49/SBCL:
 - Cell exhaustion prints `Failure occurred in: GCSI (final check)` /
   `Reason for the failure: Too few cells reclaimed.`
 - `/=`, `>=` and bracketed `\/` parse in qepcad formulas.
-- System 1: real region non-empty (`TRUE`), zero integer points.
+- System 1 with all `xi > 0`: real region non-empty (`TRUE`), zero integer
+  points. With all `xi < 0`: real region empty (`FALSE`).
 - System 2: `%z1` confined to `(1811845, 38048867/21)` — five integer
   candidates, of which two yield an integer `%z2`.
