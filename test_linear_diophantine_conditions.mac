@@ -136,11 +136,55 @@ test_normalise() := block([a],
         %ldc_atoms([x1 = %z1, x2 = %z2], [%all < 0]), [-%z1 > 0, -%z2 > 0])
 )$
 
+test_emit() := block([inp],
+  print("Task 5: qepcad emitter"),
+  check("coefficients are emitted, not stringified Maxima",
+        %ldc_emit_atom(3444*%z1 + 92*%z2 - 617 > 0, [%z1, %z2]),
+        "3444 v1 + 92 v2 - 617 > 0"),
+  check("negative coefficients",
+        %ldc_emit_atom(-3*%z1 - 2 > 0, [%z1]), "-3 v1 - 2 > 0"),
+  check("zero coefficient is omitted",
+        %ldc_emit_atom(11*%z1 + 8 > 0, [%z1, %z2]), "11 v1 + 8 > 0"),
+  check(">= survives", %ldc_emit_atom(%z1 >= 0, [%z1]), "1 v1 >= 0"),
+  check("# becomes /=", %ldc_emit_atom(%z1 # 0, [%z1]), "1 v1 /= 0"),
+  inp : %ldc_emit_input([11*%z1 + 8 > 0], [%z1], 1),
+  check_bool("input declares the variable list",
+             ssearch("(v1)", inp) # false),
+  check_bool("input ends with finish",
+             ssearch("finish", inp) # false),
+  check_bool("nfree < length(vars) emits a quantifier",
+             ssearch("(E v2)", %ldc_emit_input([%z1 + %z2 > 0], [%z1, %z2], 1)) # false),
+  check_bool("nfree = length(vars) emits no quantifier",
+             ssearch("(E ", %ldc_emit_input([%z1 + %z2 > 0], [%z1, %z2], 2)) = false)
+)$
+
+test_run() := block([r, sys2],
+  print("Task 5: qepcad runner"),
+  if not %ldc_qepcad_available() then (
+    skip("qepcad runner"), return(true) ),
+  r : %ldc_run(%ldc_emit_input([11*%z1 + 8 > 0, -3*%z1 - 2 > 0], [%z1], 1)),
+  check("runner succeeds", first(r), 'ok),
+  check("region is the expected interval",
+        %ldc_read(second(r)), (11*v1 + 8 > 0) %and (3*v1 + 2 < 0)),
+  /* THE CASE THAT JUSTIFIES k CALLS: the level-1 projection of system 2
+     carries an upper bound on v1 that the full-region formula omits. */
+  sys2 : [-4*%z2 - 112593*%z1 + 204001718688 > 0,
+          64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+          -31*%z2 - 872606*%z1 + 1581031891236 > 0,
+          6*%z1 - 10871070 > 0],
+  r : %ldc_run(%ldc_emit_input(sys2, [%z1, %z2], 1)),
+  check("level 1 bounds v1 on BOTH sides",
+        %ldc_read(second(r)),
+        (v1 - 1811845 > 0) %and (21*v1 - 38048867 < 0))
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
   test_vars_and_all(),
   test_normalise(),
+  test_emit(),
+  test_run(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
