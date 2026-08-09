@@ -53,8 +53,34 @@ test_probe() := block(
              %ldc_qepcad_probe # 'unknown)
 )$
 
+test_reader() := block(
+  print("Task 2: qepcad output reader"),
+  check("TRUE",  %ldc_read("TRUE"),  true),
+  check("FALSE", %ldc_read("FALSE"), false),
+  check("juxtaposition and conjunction",
+        %ldc_read("11 z1 + 8 > 0 /\\ 3 z1 + 2 < 0"),
+        (11*z1 + 8 > 0) and (3*z1 + 2 < 0)),
+  check("three conjuncts survive",
+        length(args(%ldc_read(
+          "z1 - 1811845 > 0 /\\ 64 z2 + 1801499 z1 - 3264047429229 > 0 /\\ 31 z2 + 872606 z1 - 1581031891236 < 0"))),
+        3),
+  check("big coefficient is exact",
+        %ldc_read("92 z2 - 2913 > 0"),
+        92*z2 - 2913 > 0),
+  check("brackets, /= and \\/",
+        %ldc_read("[ d1 /= 0 \\/ d2 >= 0 ]"),
+        (d1 # 0) or (d2 >= 0)),
+  check("nested brackets",
+        %ldc_read("[a > 0 /\\ b < 0] \\/ [c >= 0]"),
+        ((a > 0) and (b < 0)) or (c >= 0)),
+  check("leading/trailing whitespace tolerated",
+        %ldc_read("   11 z1 + 8 > 0   "),
+        11*z1 + 8 > 0)
+)$
+
 run_all_tests() := block(
   test_probe(),
+  test_reader(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

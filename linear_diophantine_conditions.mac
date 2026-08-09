@@ -40,3 +40,55 @@ load(stringproc)$
   system(sconcat("rm -f ", rcfile)),
   %ldc_qepcad_probe : is(parse_string(line) = 0),
   %ldc_qepcad_probe)$
+
+/* ------------------------------------------------------------------
+ * [3] Reading qepcad's answer
+ *
+ * The ONLY parser in the module.  qepcad writes multiplication as
+ * juxtaposition ("11 z1"), uses /\ and \/ for the connectives, /= for
+ * not-equal, and [ ] for grouping -- which is list syntax in Maxima.
+ * ------------------------------------------------------------------ */
+
+/* A token is an OPERAND (number or identifier) iff every character is
+   alphanumeric or underscore.  "and"/"or" pass that test but are operators,
+   so they are excluded BY NAME -- without that exclusion "0" followed by
+   "and" looks like two adjacent operands and the joiner emits "0*and". */
+%ldc_operand_p(tok) := block([i, n, c, ok],
+  if tok = "and" or tok = "or" then return(false),
+  n : slength(tok),
+  if n = 0 then return(false),
+  ok : true,
+  for i : 1 thru n do (
+    c : charat(tok, i),
+    if not (digitcharp(c) or alphacharp(c) or c = "_") then ok : false ),
+  ok)$
+
+/* Re-insert the "*" between adjacent operand tokens; space everywhere else. */
+%ldc_join(toks) := block([acc, i, t],
+  if emptyp(toks) then return(""),
+  acc : first(toks),
+  for i : 2 thru length(toks) do (
+    t : toks[i],
+    if %ldc_operand_p(toks[i-1]) and %ldc_operand_p(t)
+      then acc : sconcat(acc, "*", t)
+      else acc : sconcat(acc, " ", t) ),
+  acc)$
+
+/* Pad a delimiter with spaces so splitting on whitespace isolates it. */
+%ldc_pad(s, d) := ssubst(sconcat(" ", d, " "), d, s)$
+
+%ldc_read(str) := block([s, toks],
+  s : strim(" ", str),
+  if s = "TRUE"  then return(true),
+  if s = "FALSE" then return(false),
+  s : ssubst("(", "[", s),
+  s : ssubst(")", "]", s),
+  s : %ldc_pad(s, "("),
+  s : %ldc_pad(s, ")"),
+  toks : delete("", split(s, " ")),
+  toks : map(lambda([t],
+               if t = "/\\" then "and"
+               elseif t = "\\/" then "or"
+               elseif t = "/=" then "#"
+               else t), toks),
+  ev(parse_string(%ldc_join(toks)), pred))$
