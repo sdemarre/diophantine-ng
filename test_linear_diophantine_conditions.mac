@@ -356,9 +356,10 @@ test_golden() := block([r, vals],
     vals : map(lambda([e], expand(subst(b, rhs(e)))), %ldc_t_sys2),
     check_bool(sconcat("sys2: every value positive for ", string(b)),
                every(lambda([v], is(v > 0)), vals)) ),
-  check("sys2: reported values match",
-        sort(map(lambda([v], sort(map(rhs, v))), assoc('values, r))),
-        sort([sort([5, 16, 11, 12]), sort([7, 6, 6, 24])]))
+  check("sys2: reported values match, variable by variable",
+        sort(assoc('values, r)),
+        sort([[J = 5, K = 16, L = 11, M = 12],
+              [J = 7, K = 6, L = 6, M = 24]]))
 )$
 
 test_edge_cases() := block([r],
