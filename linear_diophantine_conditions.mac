@@ -410,7 +410,10 @@ load(to_poly_solve)$
       searched : searched + 1,
       if searched > budget then (
         searched : budget, truncated : true, return(false) ),
-      c : if lo # false then start + k else start - k,
+      c : if lo # false then start + k
+          elseif hi # false then start - k
+          else (if evenp(k) then start + k/2
+                            else start - (k+1)/2),
       recurse(i + 1, endcons(v = c, bindings)) ),
     true),
 
