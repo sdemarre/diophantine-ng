@@ -304,3 +304,116 @@ load(to_poly_solve)$
     else res : ['fail, simplode(lines, ascii(10))] ),
   system(sconcat("rm -f ", inpf, " ", outf, " ", rcf)),
   res)$
+
+/* ------------------------------------------------------------------
+ * [4] The integer walk
+ *
+ * Atoms arrive as  e REL 0  with REL in {>, >=, =, #}.  For an atom linear
+ * in v alone, a*v + b REL 0 gives:
+ *
+ *   a > 0, strict      v >= floor(-b/a) + 1
+ *   a > 0, non-strict  v >= ceiling(-b/a)
+ *   a < 0, strict      v <= ceiling(-b/a) - 1
+ *   a < 0, non-strict  v <= floor(-b/a)
+ *
+ * The a < 0 rows are where the inequality flips; the floor/ceiling split is
+ * where the exact-integer boundary lives.  ALL EXACT RATIONALS -- a float
+ * here would silently lose the 3264047429229-sized cases.
+ * ------------------------------------------------------------------ */
+
+%ldc_bound(atom, v) := block([e, o, a, b, r],
+  e : lhs(atom),
+  o : op(atom),
+  a : ratcoef(e, v),
+  b : subst(v = 0, e),
+  if a = 0 then (
+    /* no v: a constant truth check, unless it still holds other variables */
+    if not freeof(v, e) then return(['skip]),
+    if o = ">"  then return(if b > 0  then ['true] else ['false]),
+    if o = ">=" then return(if b >= 0 then ['true] else ['false]),
+    if o = "="  then return(if b = 0  then ['true] else ['false]),
+    if o = "#"  then return(if b # 0  then ['true] else ['false]) ),
+  r : -b/a,
+  if o = "=" then
+    return(if integerp(r) then ['fixed, r] else ['false]),
+  if o = "#" then return(['skip]),
+  if a > 0 then (
+    if o = ">"  then ['lo, floor(r) + 1] else ['lo, ceiling(r)] )
+  else (
+    if o = ">"  then ['hi, ceiling(r) - 1] else ['hi, floor(r)] ))$
+
+/* Flatten a level formula into normalised relations.
+   A disjunction is reduced to the HULL of its disjuncts -- a superset of the
+   true range.  That is safe because the original atoms are re-checked at the
+   leaf; it can only cost extra enumeration, never a wrong answer.  For the
+   conjunctive linear input this module accepts, qepcad returns disjunctions
+   only when the caller used "#". */
+%ldc_conjuncts(f) :=
+  if f = true then []
+  elseif f = false then 'dead
+  elseif atom(f) then []
+  elseif op(f) = "%and" then map(%ldc_norm_rel, args(f))
+  elseif op(f) = "%or" then []
+  else [%ldc_norm_rel(f)]$
+
+%ldc_walk(levels, atoms, vars, budget) := block(
+  [solutions, searched, truncated, unbounded, early, recurse],
+  solutions : [], searched : 0,
+  truncated : false, unbounded : false, early : false,
+
+  recurse(i, bindings) := block(
+    [v, lf, rels, lo, hi, dead, bd, c, span, start, k],
+    if truncated or early then return(false),
+    if i > length(vars) then (
+      /* Every original atom is now constant.  This is where conditions that
+         bound nothing -- disequalities in particular -- are enforced. */
+      dead : false,
+      for a in atoms do (
+        bd : %ldc_bound(expand(subst(bindings, a)), 'ldc_unused_var),
+        if first(bd) = 'false then dead : true ),
+      if not dead then (
+        solutions : endcons(bindings, solutions),
+        /* An open end somewhere above means this branch cannot be enumerated
+           to completion anyway -- 'infinite reports ONE witness, so stop as
+           soon as one exists rather than burning the whole budget. */
+        if unbounded = true then early : true ),
+      return(true) ),
+    v  : vars[i],
+    /* level i, with the already-fixed variables substituted, is a formula
+       in v alone -- this is what makes a bounded region look bounded here */
+    lf : expand(subst(bindings, levels[i])),
+    rels : %ldc_conjuncts(lf),
+    if rels = 'dead then return(false),
+    lo : false, hi : false, dead : false,
+    for a in rels do (
+      bd : %ldc_bound(a, v),
+      if first(bd) = 'false then dead : true
+      elseif first(bd) = 'lo then
+        lo : if lo = false then second(bd) else max(lo, second(bd))
+      elseif first(bd) = 'hi then
+        hi : if hi = false then second(bd) else min(hi, second(bd))
+      elseif first(bd) = 'fixed then (
+        lo : if lo = false then second(bd) else max(lo, second(bd)),
+        hi : if hi = false then second(bd) else min(hi, second(bd)) ) ),
+    if dead then return(false),
+    if lo = false or hi = false then unbounded : true,
+    /* An open end is enumerated outward from the finite end, or from 0 when
+       both ends are open, until the budget stops it.  Completeness in that
+       situation is established by the recession-cone test, not by the walk. */
+    if lo = false and hi = false then (start : 0, span : budget)
+    elseif lo = false then (start : hi, span : budget)
+    elseif hi = false then (start : lo, span : budget)
+    else (start : lo, span : hi - lo + 1),
+    if span < 0 then return(false),
+    for k : 0 thru span - 1 do (
+      if truncated or early then return(false),
+      searched : searched + 1,
+      if searched > budget then (
+        searched : budget, truncated : true, return(false) ),
+      c : if lo # false then start + k else start - k,
+      recurse(i + 1, endcons(v = c, bindings)) ),
+    true),
+
+  recurse(1, []),
+  ['solutions = solutions, 'searched = searched,
+   'truncated = truncated, 'unbounded = unbounded, 'early = early])$

@@ -178,6 +178,94 @@ test_run() := block([r, sys2],
         (v1 - 1811845 > 0) %and (21*v1 - 38048867 < 0))
 )$
 
+test_bounds() := block([z],
+  print("Task 6: bound arithmetic"),
+  /* the boundary that matters: exact integer root, strict vs non-strict */
+  check("2z-4>0  gives z >= 3",  %ldc_bound(2*z - 4 > 0,  z), ['lo, 3]),
+  check("2z-4>=0 gives z >= 2",  %ldc_bound(2*z - 4 >= 0, z), ['lo, 2]),
+  /* non-integer root */
+  check("2z-5>0  gives z >= 3",  %ldc_bound(2*z - 5 > 0,  z), ['lo, 3]),
+  check("2z-5>=0 gives z >= 3",  %ldc_bound(2*z - 5 >= 0, z), ['lo, 3]),
+  /* negative divisor must flip the inequality */
+  check("-2z+4>0  gives z <= 1", %ldc_bound(-2*z + 4 > 0,  z), ['hi, 1]),
+  check("-2z+4>=0 gives z <= 2", %ldc_bound(-2*z + 4 >= 0, z), ['hi, 2]),
+  check("-2z+5>0  gives z <= 2", %ldc_bound(-2*z + 5 > 0,  z), ['hi, 2]),
+  check("-2z+5>=0 gives z <= 2", %ldc_bound(-2*z + 5 >= 0, z), ['hi, 2]),
+  /* equalities */
+  check("2z-4=0 fixes z to 2",   %ldc_bound(2*z - 4 = 0, z), ['fixed, 2]),
+  check("2z-5=0 is unsatisfiable over the integers",
+        %ldc_bound(2*z - 5 = 0, z), ['false]),
+  /* constants */
+  check("true constant",  %ldc_bound(5 > 0, z),  ['true]),
+  check("false constant", %ldc_bound(-5 > 0, z), ['false]),
+  /* big coefficients stay exact */
+  check("big coefficients are exact",
+        %ldc_bound(64*z - 3264047429229 > 0, z), ['lo, 51000741082])
+)$
+
+test_conjuncts() := block(
+  print("Task 6: conjunct extraction"),
+  check("true formula has no constraints", %ldc_conjuncts(true), []),
+  check("false formula is dead", %ldc_conjuncts(false), 'dead),
+  check("single relation is normalised",
+        %ldc_conjuncts(21*%z1 - 38048867 < 0), [38048867 - 21*%z1 > 0]),
+  check("conjunction is split and normalised",
+        %ldc_conjuncts((%z1 - 5 > 0) %and (2*%z1 - 30 < 0)),
+        [%z1 - 5 > 0, 30 - 2*%z1 > 0])
+)$
+
+test_walk() := block([r, lv],
+  print("Task 6: integer walk"),
+  /* system 1 reduced to its %z1 constraints: no integer in (-8/11, -2/3).
+     One free variable, so the level stack has a single entry. */
+  lv : [(11*%z1 + 8 > 0) %and (3*%z1 + 2 < 0)],
+  r : %ldc_walk(lv, [11*%z1 + 8 > 0, -3*%z1 - 2 > 0], [%z1], 1000),
+  check("empty interval yields no solutions", assoc('solutions, r), []),
+  check("and is not truncated", assoc('truncated, r), false),
+  check("and is not unbounded", assoc('unbounded, r), false),
+
+  /* THE REGRESSION FOR k-CALL PROJECTION.  Level 1 bounds %z1 on both sides;
+     level 2 is the full region, which does NOT bound %z1 above.  Walking the
+     level stack must give 'finite behaviour -- bounded, not truncated. */
+  lv : [(%z1 - 1811845 > 0) %and (21*%z1 - 38048867 < 0),
+        (%z1 - 1811845 > 0)
+          %and (64*%z2 + 1801499*%z1 - 3264047429229 > 0)
+          %and (31*%z2 + 872606*%z1 - 1581031891236 < 0)],
+  r : %ldc_walk(lv,
+                [64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+                 -(31*%z2 + 872606*%z1 - 1581031891236) > 0,
+                 %z1 - 1811845 > 0],
+                [%z1, %z2], 1000),
+  check("system 2 finds both solutions",
+        sort(assoc('solutions, r)),
+        sort([[%z1 = 1811847, %z2 = 107353], [%z1 = 1811849, %z2 = 51056]])),
+  check("system 2 is not truncated", assoc('truncated, r), false),
+  check("system 2 is not unbounded", assoc('unbounded, r), false),
+  check("system 2 searched 5 z1 candidates + 2 z2 candidates",
+        assoc('searched, r), 7),
+
+  /* budget */
+  r : %ldc_walk([(%z1 > 0) %and (10^9 - %z1 > 0)],
+                [%z1 > 0, 10^9 - %z1 > 0], [%z1], 10),
+  check("budget truncates", assoc('truncated, r), true),
+  check("budget is respected", assoc('searched, r), 10),
+
+  /* unboundedness is noticed, and the walk stops on the first witness rather
+     than burning the budget -- otherwise an infinite solution set would be
+     reported as "I gave up" */
+  r : %ldc_walk([%z1 - 1 > 0], [%z1 - 1 > 0], [%z1], 10^6),
+  check("missing upper bound is flagged", assoc('unbounded, r), true),
+  check("walk stops early on an unbounded branch", assoc('early, r), true),
+  check("early stop does not exhaust the budget", assoc('searched, r), 1),
+  check("early stop is not truncation", assoc('truncated, r), false),
+
+  /* a disequality bounds nothing but must still be enforced at the leaf */
+  r : %ldc_walk([(%z1 - 1 > 0) %and (4 - %z1 > 0)],
+                [%z1 - 1 > 0, 4 - %z1 > 0, %z1 - 3 # 0], [%z1], 100),
+  check("disequality is enforced at the leaf",
+        assoc('solutions, r), [[%z1 = 2]])
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
@@ -185,6 +273,9 @@ run_all_tests() := block(
   test_normalise(),
   test_emit(),
   test_run(),
+  test_bounds(),
+  test_conjuncts(),
+  test_walk(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
