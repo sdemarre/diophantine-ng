@@ -286,7 +286,11 @@ test_recession() := block([jklm],
         %ldc_recession(jklm, [%z1, %z2]), false),
   /* a half-plane is unbounded */
   check("half-plane is unbounded",
-        %ldc_recession([%z1 - 1 > 0], [%z1]), true)
+        %ldc_recession([%z1 - 1 > 0], [%z1]), true),
+  check("an equality is not relaxed to an inequality",
+        %ldc_recession([%z1 = 0], [%z1]), false),
+  check("a disequality makes the cone undecidable",
+        %ldc_recession([%z1 - 3 # 0], [%z1]), 'unknown)
 )$
 
 run_all_tests() := block(

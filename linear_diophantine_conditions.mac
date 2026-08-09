@@ -434,12 +434,20 @@ load(to_poly_solve)$
  * integral and feasible for every n >= 0, so 'infinite is PROVEN.
  * ------------------------------------------------------------------ */
 
-%ldc_recession(atoms, vars) := block([hom, body, vl, quant, inp, r, f],
+%ldc_recession(atoms, vars) := block([hom, body, vl, quant, inp, r, f, bad],
   if not %ldc_qepcad_available() then return('unknown),
-  /* drop the constant term of each atom, keep the relation non-strict */
+  /* a disequality's recession behaviour is not decided by the cone: the ray
+     witness + n*d can cross the excluded hyperplane.  Refuse rather than
+     guess -- 'unknown costs an 'exhausted downstream, a wrong answer here
+     would cost a false 'infinite. */
+  bad : false,
+  for a in atoms do if op(a) = "#" then bad : true,
+  if bad = true then return('unknown),
+  /* drop the constant term of each atom; an equality keeps a.d = 0, every
+     other relation (here always >/>=) is relaxed to the non-strict a.d >= 0 */
   hom : map(lambda([a],
               block([e], e : lhs(a) - subst(map(lambda([v], v = 0), vars), lhs(a)),
-                    e >= 0)),
+                    if op(a) = "=" then e = 0 else e >= 0)),
             atoms),
   vl    : simplode(map(lambda([v], %ldc_qname(vars, v)), vars), ","),
   quant : simplode(map(lambda([v], sconcat("(E ", %ldc_qname(vars, v), ")")), vars), ""),
