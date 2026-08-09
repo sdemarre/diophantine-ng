@@ -464,3 +464,90 @@ load(to_poly_solve)$
   if first(r) # 'ok then return('unknown),
   f : %ldc_read(second(r)),
   if f = true then true elseif f = false then false else 'unknown)$
+
+/* ------------------------------------------------------------------
+ * Public entry point
+ * ------------------------------------------------------------------ */
+
+%ldc_error(reason, detail) :=
+  ['status = 'error, 'reason = reason, 'detail = detail,
+   'constraints = [], 'solutions = [], 'values = [], 'searched = 0]$
+
+/* Substitute a solution back into the equations to get the xi values. */
+%ldc_values(eqns, binding) :=
+  map(lambda([e], lhs(e) = expand(subst(binding, rhs(e)))), eqns)$
+
+linear_diophantine_conditions(eqns, [extra]) := block(
+  [conds, opts, budget, bad, nf, fv, atoms, r, levels, formula, region,
+   w, sols, status, real_status, rec],
+  conds : if length(extra) >= 1 then extra[1] else [],
+  opts  : if length(extra) >= 2 then extra[2] else [],
+  budget : if assoc('budget, opts) # false then assoc('budget, opts) else 10^6,
+
+  bad : %ldc_check_input(eqns, conds),
+  if bad # false then return(%ldc_error(second(bad), third(bad))),
+
+  nf : %ldc_nonfree(eqns),
+  fv : %ldc_free(eqns),
+  atoms : %ldc_atoms(eqns, conds),
+
+  /* No free variables: qepcad is never invoked.  Every atom is constant. */
+  if emptyp(fv) then (
+    bad : false,
+    for a in atoms do
+      if first(%ldc_bound(a, 'dummy_unused)) = 'false then bad : true,
+    if bad = true then
+      return(['status = 'none, 'real_status = 'unsatisfiable,
+              'constraints = [], 'solutions = [], 'values = [],
+              'searched = 0, 'free_vars = []])
+    else
+      return(['status = 'finite, 'real_status = 'satisfiable,
+              'constraints = [], 'solutions = [[]],
+              'values = [%ldc_values(eqns, [])],
+              'searched = 0, 'free_vars = []]) ),
+
+  if not %ldc_qepcad_available() then
+    return(%ldc_error('qepcad_not_found, "qepcad is not on PATH")),
+
+  /* k calls: level i projects onto fv[1..i].  One all-free call is NOT
+     enough -- see the plan header and the spec's "Why k calls and not one". */
+  r : %ldc_levels(atoms, fv),
+  if first(r) # 'ok then return(%ldc_error('qepcad_failed, second(r))),
+  levels : second(r),
+  formula : last(levels),
+
+  if formula = false then
+    return(['status = 'none, 'real_status = 'unsatisfiable,
+            'constraints = [], 'solutions = [], 'values = [],
+            'searched = 0, 'free_vars = fv]),
+
+  region : if formula = true then []
+           elseif op(formula) = "%and" then args(formula)
+           else [formula],
+  real_status : 'satisfiable,
+
+  /* Walk the LEVEL STACK -- level i supplies z_i's bounds once z1..z(i-1) are
+     fixed.  The original atoms ride along and are re-checked at the leaf, so
+     conditions that bound nothing at any level are still enforced. */
+  w : %ldc_walk(levels, atoms, fv, budget),
+  sols : assoc('solutions, w),
+
+  /* Order matters.  'early means the walk stopped on the first witness of an
+     unbounded branch, so it MUST be resolved before 'truncated -- otherwise a
+     genuinely infinite solution set is reported as "I gave up". */
+  if assoc('early, w) = true then (
+    rec : %ldc_recession(atoms, fv),
+    status : if rec = true then 'infinite else 'exhausted )
+  elseif assoc('truncated, w) = true then status : 'exhausted
+  elseif emptyp(sols) then status : 'none
+  else status : 'finite,
+
+  /* 'infinite reports one witness; 'finite reports every solution. */
+  if status = 'infinite then sols : [first(sols)],
+
+  ['status = status, 'real_status = real_status,
+   'constraints = region,
+   'solutions = sols,
+   'values = map(lambda([b], %ldc_values(eqns, b)), sols),
+   'searched = assoc('searched, w),
+   'free_vars = fv])$

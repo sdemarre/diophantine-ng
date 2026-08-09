@@ -293,6 +293,24 @@ test_recession() := block([jklm],
         %ldc_recession([%z1 - 3 # 0], [%z1]), 'unknown)
 )$
 
+test_toplevel() := block([r],
+  print("Task 8: top-level assembly"),
+  /* no free variables at all -- qepcad is never invoked */
+  r : linear_diophantine_conditions([x1 = 5, x2 = 7]),
+  check("constant system, conditions met", assoc('status, r), 'finite),
+  check("one empty solution", assoc('solutions, r), [[]]),
+  r : linear_diophantine_conditions([x1 = 5, x2 = -7]),
+  check("constant system, conditions unmet", assoc('status, r), 'none),
+  /* errors never degrade into 'none */
+  r : linear_diophantine_conditions([x1 = %z1^2]),
+  check("nonlinear is an error", assoc('status, r), 'error),
+  check("nonlinear reason", assoc('reason, r), 'nonlinear),
+  check("error carries no real_status", assoc('real_status, r), false),
+  r : linear_diophantine_conditions([x1 = %z1], [zzz > 0]),
+  check("unknown symbol is an error", assoc('status, r), 'error),
+  check("unknown symbol reason", assoc('reason, r), 'unknown_symbol)
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
@@ -304,6 +322,7 @@ run_all_tests() := block(
   test_conjuncts(),
   test_walk(),
   test_recession(),
+  test_toplevel(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
