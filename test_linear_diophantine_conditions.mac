@@ -78,9 +78,46 @@ test_reader() := block(
         11*z1 + 8 > 0)
 )$
 
+%ldc_t_sys1 : [x1 = 92*%z2 + 3444*%z1 - 617,
+               x2 = -3*%z2 - 114*%z1 + 25,
+               x4 = -12*%z2 - 450*%z1 + 80,
+               x5 = -3*%z1 - 2,
+               x3 = 11*%z1 + 8]$
+
+test_vars_and_all() := block(
+  print("Task 3: variable derivation and %all expansion"),
+  check("non-free variables in equation order",
+        %ldc_nonfree(%ldc_t_sys1), [x1, x2, x4, x5, x3]),
+  check("free variables sorted",
+        %ldc_free(%ldc_t_sys1), [%z1, %z2]),
+  check("free vars sorted independently of writing order",
+        %ldc_free([a = %z9*3 + %z2, b = %z1]), [%z1, %z2, %z9]),
+  check("%all expands to one condition per non-free variable",
+        %ldc_expand([%all > 0], [x1, x2]), [x1 > 0, x2 > 0]),
+  check("%all works for every relation",
+        %ldc_expand([%all <= 0], [x1, x2]), [x1 <= 0, x2 <= 0]),
+  check("%all composes with specific conditions",
+        %ldc_expand([%all < 0, x1 > 100], [x1, x2]),
+        [x1 < 0, x2 < 0, x1 > 100]),
+  check("conditions without %all pass through",
+        %ldc_expand([x1 > 100], [x1, x2]), [x1 > 100]),
+  check("%all on a right-hand side is an error",
+        first(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'error),
+  check("%all misuse names the reason",
+        second(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'all_misuse),
+  check("unknown symbol in a condition is an error",
+        second(%ldc_check_input(%ldc_t_sys1, [zzz > 0])), 'unknown_symbol),
+  check("lhs symbol inside an rhs is an error",
+        second(%ldc_check_input([x1 = %z1, x2 = x1 + 1], [])), 'lhs_in_rhs),
+  check("nonlinear rhs is an error",
+        second(%ldc_check_input([x1 = %z1^2], [])), 'nonlinear),
+  check("well-formed input passes", %ldc_check_input(%ldc_t_sys1, []), false)
+)$
+
 run_all_tests() := block(
   test_probe(),
   test_reader(),
+  test_vars_and_all(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

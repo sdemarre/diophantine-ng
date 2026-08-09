@@ -93,3 +93,60 @@ load(to_poly_solve)$
                elseif t = "/=" then "#"
                else t), toks),
   subst("%and", "and", subst("%or", "or", parse_string(%ldc_join(toks)))))$
+
+/* ------------------------------------------------------------------
+ * [1a] Deriving the variables, and expanding %all
+ * ------------------------------------------------------------------ */
+
+%ldc_nonfree(eqns) := map(lhs, eqns)$
+
+/* Free variables are sorted, NOT taken in order of appearance: Maxima
+   canonicalises terms before anything can observe them, and listofvars
+   returns a structural order -- measured, listofvars([%z9*3 + %z2, %z1])
+   gives [%z2, %z9, %z1].  Sorting is stable against how the caller wrote
+   the equations.  The order is the qepcad projection order, so it decides
+   the shape of the enumeration tree; it must be deterministic. */
+%ldc_free(eqns) := block([nf, vs],
+  nf : %ldc_nonfree(eqns),
+  vs : listofvars(map(rhs, eqns)),
+  sort(listify(setdifference(setify(vs), setify(nf)))))$
+
+/* %all REL expr  ->  one condition per non-free variable. */
+%ldc_expand(conds, nonfree) := block([out],
+  out : [],
+  for c in conds do
+    if not atom(c) and not freeof('%all, lhs(c)) and lhs(c) = '%all
+      then out : append(out, map(lambda([v], apply(op(c), [v, rhs(c)])), nonfree))
+      else out : endcons(c, out),
+  out)$
+
+/* Returns false when the input is well formed, else ['error, reason, detail]. */
+%ldc_check_input(eqns, conds) := block([nf, fv, known, bad],
+  nf : %ldc_nonfree(eqns),
+  /* an lhs symbol occurring inside any rhs */
+  bad : false,
+  for e in eqns do
+    for v in listofvars(rhs(e)) do
+      if member(v, nf) then bad : v,
+  if bad # false then return(['error, 'lhs_in_rhs, bad]),
+  fv : %ldc_free(eqns),
+  /* every rhs must be affine in every free variable */
+  bad : false,
+  for e in eqns do
+    for v in fv do
+      if hipow(expand(rhs(e)), v) > 1 then bad : e,
+  if bad # false then return(['error, 'nonlinear, bad]),
+  /* %all may appear only as a condition's left-hand side */
+  bad : false,
+  for c in conds do
+    if atom(c) then bad : c
+    elseif not freeof('%all, rhs(c)) then bad : c,
+  if bad # false then return(['error, 'all_misuse, bad]),
+  /* conditions may name only non-free variables and %all */
+  known : append(nf, ['%all]),
+  bad : false,
+  for c in %ldc_expand(conds, nf) do
+    for v in listofvars(c) do
+      if not member(v, known) then bad : v,
+  if bad # false then return(['error, 'unknown_symbol, bad]),
+  false)$
