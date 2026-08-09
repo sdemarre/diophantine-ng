@@ -306,6 +306,8 @@ test_toplevel() := block([r],
   check("nonlinear is an error", assoc('status, r), 'error),
   check("nonlinear reason", assoc('reason, r), 'nonlinear),
   check("error carries no real_status", assoc('real_status, r), false),
+  check("error carries an empty free_vars, not a missing one",
+        assoc('free_vars, r), []),
   r : linear_diophantine_conditions([x1 = %z1], [zzz > 0]),
   check("unknown symbol is an error", assoc('status, r), 'error),
   check("unknown symbol reason", assoc('reason, r), 'unknown_symbol)

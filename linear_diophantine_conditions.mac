@@ -471,14 +471,15 @@ load(to_poly_solve)$
 
 %ldc_error(reason, detail) :=
   ['status = 'error, 'reason = reason, 'detail = detail,
-   'constraints = [], 'solutions = [], 'values = [], 'searched = 0]$
+   'constraints = [], 'solutions = [], 'values = [],
+   'searched = 0, 'free_vars = []]$
 
 /* Substitute a solution back into the equations to get the xi values. */
 %ldc_values(eqns, binding) :=
   map(lambda([e], lhs(e) = expand(subst(binding, rhs(e)))), eqns)$
 
 linear_diophantine_conditions(eqns, [extra]) := block(
-  [conds, opts, budget, bad, nf, fv, atoms, r, levels, formula, region,
+  [conds, opts, budget, bad, fv, atoms, r, levels, formula, region,
    w, sols, status, real_status, rec],
   conds : if length(extra) >= 1 then extra[1] else [],
   opts  : if length(extra) >= 2 then extra[2] else [],
@@ -487,7 +488,6 @@ linear_diophantine_conditions(eqns, [extra]) := block(
   bad : %ldc_check_input(eqns, conds),
   if bad # false then return(%ldc_error(second(bad), third(bad))),
 
-  nf : %ldc_nonfree(eqns),
   fv : %ldc_free(eqns),
   atoms : %ldc_atoms(eqns, conds),
 
