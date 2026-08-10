@@ -1434,8 +1434,8 @@ maxima --very-quiet -b test_smith_normal_form.mac
 
 Both end with the same `Results: <n> passed, <m> failed` line and the same
 caveat: a run that dies mid-way prints no `Results:` line at all, so its
-absence is a failure. `test_smith_normal_form.mac` takes a couple of minutes —
-most of it the randomised property sweep.
+absence is a failure. `test_smith_normal_form.mac` runs in about a second,
+randomised property sweep included.
 ```
 
 - [ ] **Step 3: Verify the documented examples actually work**
