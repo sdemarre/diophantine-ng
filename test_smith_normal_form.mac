@@ -323,13 +323,18 @@ test_chain() := block([A, M, U, V, sV, sz],
   U : r[1],
   S : r[2],
   V : r[3],
+  bad : [],
+  /* Must come before dU/dV are bound below -- a short r would make r[4] an
+     out-of-range index right there, crashing the run with a raw Maxima
+     error instead of naming this fault through the normal FAIL path. */
+  if length(r) # 5 then
+    return(cons("result has five elements", bad)),
   dU : r[4],
   dV : r[5],
   sz : matrix_size(A),
   m : sz[1],
   n : sz[2],
   lim : min(m, n),
-  bad : [],
   /* Shapes first, and bail out if any is wrong.  Every later check either
      multiplies the three factors together or takes a determinant, and both
      throw on a mis-shaped matrix -- so a shape fault reported after them
@@ -339,7 +344,6 @@ test_chain() := block([A, M, U, V, sV, sz],
   if matrix_size(U) # [m,m] then bad : cons("U is m x m", bad),
   if matrix_size(S) # [m,n] then bad : cons("S is m x n", bad),
   if matrix_size(V) # [n,n] then bad : cons("V is n x n", bad),
-  if length(r) # 5 then bad : cons("result has five elements", bad),
   if bad # [] then return(bad),
   if not zeromatrixp(expand(U.S.V - A)) then bad : cons("A = U.S.V", bad),
   if not %snf_is_diagonal(S) then bad : cons("S is diagonal", bad),
