@@ -816,10 +816,14 @@ git commit -m "feat: divisibility chain phase via pairwise gcd/lcm exchange"
 Insert into `test_smith_normal_form.mac`, above `run_all_tests`:
 
 ```maxima
-/* The contract, asserted as eight separate properties so a failure names the
-   one that broke.  The reference implementation this replaces checked only
-   the first, which is why its unnormalised signs went unnoticed. */
-%snf_check(label, A) := block([r, U, S, V, sz, m, n, lim, nz],
+/* THE CONTRACT, IN ONE PLACE.  Returns the list of properties that failed,
+   empty when the result is correct.  The reference implementation this
+   replaces checked only the first of these, which is why its unnormalised
+   signs went unnoticed for as long as they did.
+   Task 7's randomised sweep calls this same function -- it is deliberately
+   silent and list-returning so that 330 matrices cost one assertion rather
+   than four thousand. */
+%snf_faults(A) := block([r, U, S, V, sz, m, n, lim, bad, nz],
   r : smith_normal_form(A),
   U : r[1],
   S : r[2],
@@ -828,30 +832,30 @@ Insert into `test_smith_normal_form.mac`, above `run_all_tests`:
   m : sz[1],
   n : sz[2],
   lim : min(m, n),
-  check_bool(sconcat(label, ": A = U.S.V"),
-             zeromatrixp(expand(U.S.V - A))),
-  check(sconcat(label, ": U is m x m"), matrix_size(U), [m,m]),
-  check(sconcat(label, ": S is m x n"), matrix_size(S), [m,n]),
-  check(sconcat(label, ": V is n x n"), matrix_size(V), [n,n]),
-  check_bool(sconcat(label, ": S is diagonal"), %snf_is_diagonal(S)),
-  check_bool(sconcat(label, ": S has no negative entry"),
-             block([ok], ok : true,
-                   for i:1 thru lim do if S[i,i] < 0 then ok : false, ok)),
-  check_bool(sconcat(label, ": S has its zeros last"), %snf_zeros_last(S)),
-  check_bool(sconcat(label, ": S satisfies the divisibility chain"),
-             %snf_chain_holds(S)),
-  check_bool(sconcat(label, ": det U is +-1"),
-             member(determinant(U), [1,-1])),
-  check_bool(sconcat(label, ": det V is +-1"),
-             member(determinant(V), [1,-1])),
-  check_bool(sconcat(label, ": U, S, V are integer matrices"),
-             every(lambda([e], integerp(e)),
-                   append(flatten(args(U)), flatten(args(S)),
-                          flatten(args(V))))),
+  bad : [],
+  if not zeromatrixp(expand(U.S.V - A)) then bad : cons("A = U.S.V", bad),
+  if matrix_size(U) # [m,m] then bad : cons("U is m x m", bad),
+  if matrix_size(S) # [m,n] then bad : cons("S is m x n", bad),
+  if matrix_size(V) # [n,n] then bad : cons("V is n x n", bad),
+  if not %snf_is_diagonal(S) then bad : cons("S is diagonal", bad),
+  for i:1 thru lim do
+    if S[i,i] < 0 then bad : cons("S has no negative entry", bad),
+  if not %snf_zeros_last(S) then bad : cons("S has its zeros last", bad),
+  if not %snf_chain_holds(S) then bad : cons("S satisfies the chain", bad),
+  if not member(determinant(U), [1,-1]) then bad : cons("det U is +-1", bad),
+  if not member(determinant(V), [1,-1]) then bad : cons("det V is +-1", bad),
+  if not every(lambda([e], integerp(e)),
+               append(flatten(args(U)), flatten(args(S)), flatten(args(V))))
+    then bad : cons("U, S, V are integer matrices", bad),
   nz : 0,
   for i:1 thru lim do if S[i,i] # 0 then nz : nz + 1,
-  check(sconcat(label, ": nonzero divisor count is the rank"), nz, rank(A)),
-  r)$
+  if nz # rank(A) then bad : cons("divisor count is the rank", bad),
+  bad)$
+
+/* One assertion per matrix.  On failure `check` prints the fault list on its
+   "actual:" line, so the properties that broke are still named. */
+%snf_check(label, A) :=
+  check(sconcat(label, ": satisfies the full contract"), %snf_faults(A), [])$
 
 test_signs_and_toplevel() := block([A, M, U],
   print("Task 5: signs and the top-level entry point"),
@@ -931,7 +935,7 @@ Add `test_signs_and_toplevel(),` to `run_all_tests()` after `test_chain(),`.
 - [ ] **Step 2: Run the test to verify it fails**
 
 Run: `maxima --very-quiet -b test_smith_normal_form.mac`
-Expected: a `Results:` line with roughly 309 failures — but note this task's
+Expected: a `Results:` line with roughly 34 failures — but note this task's
 test can also **abort the whole run** rather than report failures, because
 `%snf_check` indexes into the noun form returned by the undefined
 `smith_normal_form`. Either outcome counts as red; if the run aborts, no
@@ -989,7 +993,7 @@ smith_normal_form(A) := %snf_core(A, true)$
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `maxima --very-quiet -b test_smith_normal_form.mac`
-Expected: `Results: 434 passed, 0 failed`.
+Expected: `Results: 159 passed, 0 failed`.
 
 **On the expected counts in this plan:** they are derived by counting the
 assertions in each task's test code, not by having run it. Treat `0 failed`
@@ -1136,7 +1140,7 @@ git commit -m "feat: smith_normal_form_S and elementary_divisors"
 - Modify: `test_smith_normal_form.mac`
 
 **Interfaces:**
-- Consumes: everything public, plus `%snf_check` from Task 5.
+- Consumes: everything public, plus `%snf_faults` from Task 5.
 - Produces: no new module functions — this task is test-only.
 
 Random input is what caught the pivot defect during design; the fixed cases
@@ -1148,35 +1152,14 @@ test covers: the global-namespace leak and input mutation.
 Insert into `test_smith_normal_form.mac`, above `run_all_tests`:
 
 ```maxima
-/* A silent variant of the eight-property contract: it returns the list of
-   properties that broke, so a 300-matrix sweep reports one assertion rather
-   than 3000.  Keep it in step with %snf_check. */
-%snf_faults(A) := block([r, U, S, V, sz, m, n, lim, bad, nz],
-  r : smith_normal_form(A),
-  U : r[1],
-  S : r[2],
-  V : r[3],
-  sz : matrix_size(A),
-  m : sz[1],
-  n : sz[2],
-  lim : min(m, n),
-  bad : [],
-  if not zeromatrixp(expand(U.S.V - A)) then bad : cons("product", bad),
-  if matrix_size(U) # [m,m] then bad : cons("dim U", bad),
-  if matrix_size(S) # [m,n] then bad : cons("dim S", bad),
-  if matrix_size(V) # [n,n] then bad : cons("dim V", bad),
-  if not %snf_is_diagonal(S) then bad : cons("diagonal", bad),
-  for i:1 thru lim do
-    if S[i,i] < 0 then bad : cons("negative", bad),
-  if not %snf_zeros_last(S) then bad : cons("zeros last", bad),
-  if not %snf_chain_holds(S) then bad : cons("chain", bad),
-  if not member(determinant(U), [1,-1]) then bad : cons("det U", bad),
-  if not member(determinant(V), [1,-1]) then bad : cons("det V", bad),
-  nz : 0,
-  for i:1 thru lim do if S[i,i] # 0 then nz : nz + 1,
-  if nz # rank(A) then bad : cons("rank", bad),
-  if smith_normal_form_S(A) # S then bad : cons("S fast path", bad),
-  bad)$
+/* Reuses %snf_faults from Task 5 -- the contract lives in exactly one place.
+   The fast-path agreement is checked alongside it here rather than inside
+   %snf_faults, because %snf_faults is also used by Task 5, where
+   smith_normal_form_S does not yet exist. */
+%snf_sweep_faults(A) := append(
+  %snf_faults(A),
+  if smith_normal_form_S(A) # second(smith_normal_form(A))
+    then ["S fast path agrees"] else [])$
 
 test_random_sweep() := block([faults, A],
   print("Task 7: randomised property sweep"),
@@ -1189,7 +1172,7 @@ test_random_sweep() := block([faults, A],
     n : 1 + random(5),
     rng : [1, 3, 10, 60, 400][1 + random(5)],
     A : genmatrix(lambda([i,j], random(2*rng+1) - rng), m, n),
-    faults : append(faults, %snf_faults(A))),
+    faults : append(faults, %snf_sweep_faults(A))),
   check("150 random matrices satisfy every property", faults, []),
 
   /* deliberately rank-deficient: outer products */
@@ -1199,7 +1182,7 @@ test_random_sweep() := block([faults, A],
     n : 2 + random(4),
     A : genmatrix(lambda([i,j], random(11) - 5), m, 1)
         . genmatrix(lambda([i,j], random(11) - 5), 1, n),
-    faults : append(faults, %snf_faults(A))),
+    faults : append(faults, %snf_sweep_faults(A))),
   check("60 random rank-1 outer products satisfy every property",
         faults, []),
 
@@ -1211,7 +1194,7 @@ test_random_sweep() := block([faults, A],
     A : genmatrix(lambda([i,j], random(21) - 10), m, n),
     kk : 1 + random(m),
     A[kk] : A[1 + random(m)],
-    faults : append(faults, %snf_faults(A))),
+    faults : append(faults, %snf_sweep_faults(A))),
   check("60 random matrices with a duplicated row satisfy every property",
         faults, []),
 
@@ -1223,7 +1206,7 @@ test_random_sweep() := block([faults, A],
     n : 2 + random(3),
     s : [2, 6, 12, 30, 210][1 + random(5)],
     A : s * genmatrix(lambda([i,j], random(9) - 4), m, n),
-    faults : append(faults, %snf_faults(A))),
+    faults : append(faults, %snf_sweep_faults(A))),
   check("60 random scaled matrices satisfy every property", faults, [])
 )$
 
@@ -1470,7 +1453,7 @@ Spec coverage, section by section:
 | Phase 2 — divisibility chain | 4 |
 | Phase 3 — signs | 5 |
 | Coefficient growth | measured in 3 (regression bound) and documented in 8 |
-| Testing — the eight-property validator | 5 (`%snf_check`) |
+| Testing — the property validator | 5 (`%snf_faults`, wrapped by `%snf_check`) |
 | Testing — corpus, exact `S`, shape and degeneracy coverage | 5 |
 | Testing — structural properties (fast-path agreement, divisors, rank, det, transpose symmetry) | 5, 6 |
 | Testing — regressions (tall, sign, global leak, validation) | 3, 5, 7 |
