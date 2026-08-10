@@ -1,0 +1,42 @@
+/* smith_normal_form.mac
+ *
+ * Smith normal form of an integer matrix:  A = U . S . V,  where U and V are
+ * unimodular (det = +-1, so their inverses are integer matrices too) and S is
+ * rectangular diagonal
+ *
+ *     S = diag(d1, ..., dr, 0, ..., 0),   d1 | d2 | ... | dr,   di > 0
+ *
+ * With those sign and divisibility conditions S is UNIQUE for a given A; U and
+ * V are not.  The di are the elementary divisors and r is the rank.
+ *
+ * Public API:
+ *   smith_normal_form(A)    -- [U, S, V] with A = U . S . V
+ *   smith_normal_form_S(A)  -- S alone; never forms U or V
+ *   elementary_divisors(A)  -- [d1, ..., dr], the nonzero divisors
+ *
+ * No external dependencies -- core Maxima only.
+ *
+ * Design: docs/superpowers/specs/2026-08-09-smith-normal-form-design.md
+ *
+ * HOUSE RULE: every assigned name is declared in its block's local list.  A
+ * leaked global is defect 3 of the implementation this replaces.
+ */
+
+/* Reject anything that is not a non-empty matrix of Maxima integers, and
+   return [rows, cols].  Non-integer entries are rejected rather than
+   tolerated: Smith normal form over another ring is a different algorithm
+   with different termination behaviour, so accepting them would return
+   something that is not a Smith normal form of anything. */
+%snf_validate(A) := block([sz, m, n],
+  if not matrixp(A) then
+    error("smith_normal_form: argument is not a matrix:", A),
+  sz : matrix_size(A),
+  m : sz[1],
+  n : sz[2],
+  if m < 1 or n < 1 then
+    error("smith_normal_form: matrix has no entries; size is", sz),
+  for i:1 thru m do
+    for j:1 thru n do
+      if not integerp(A[i,j]) then
+        error("smith_normal_form: entry", [i,j], "is not an integer:", A[i,j]),
+  [m, n])$

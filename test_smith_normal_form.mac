@@ -1,0 +1,73 @@
+/* Test harness for smith_normal_form.mac */
+display2d : false$
+load("smith_normal_form.mac")$
+
+tests_passed : 0$
+tests_failed : 0$
+
+check(test_name, actual, expected) := block(
+  if actual = expected then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name),
+    print("    expected: ", expected),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+/* Three-way dispatch through `is`: prederror defaults to false, so a bare
+   `if actual then ... else ...` on a non-boolean takes NEITHER branch and the
+   assertion vanishes with no PASS, no FAIL and no counter movement. */
+check_bool(test_name, actual) := block([v],
+  v : is(actual),
+  if v = true then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) elseif v = false then (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL (non-boolean): ", test_name),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+/* An error is the CONTRACT for bad input, so it is asserted, not avoided. */
+check_errors(test_name, result_of_errcatch) := block(
+  check_bool(test_name, result_of_errcatch = []))$
+
+test_validate() := block(
+  print("Task 1: input validation"),
+  check("accepts a 2x3 integer matrix",
+        %snf_validate(matrix([1,2,3],[4,5,6])), [2,3]),
+  check("accepts a 1x1 matrix", %snf_validate(matrix([0])), [1,1]),
+  check("accepts negative entries",
+        %snf_validate(matrix([-4,0],[0,-6])), [2,2]),
+  check_errors("rejects a non-matrix",
+               errcatch(%snf_validate(5))),
+  check_errors("rejects a list",
+               errcatch(%snf_validate([1,2,3]))),
+  check_errors("rejects a rational entry",
+               errcatch(%snf_validate(matrix([1,1/2])))),
+  check_errors("rejects a symbolic entry",
+               errcatch(%snf_validate(matrix([1,zz])))),
+  check_errors("rejects a float entry",
+               errcatch(%snf_validate(matrix([1,2.0]))))
+)$
+
+run_all_tests() := block(
+  test_validate(),
+  print(""),
+  print("========================================"),
+  print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
+  print("========================================"),
+  tests_failed = 0
+)$
+
+run_all_tests();
+quit();
