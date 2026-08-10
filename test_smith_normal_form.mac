@@ -480,6 +480,118 @@ test_fast_paths() := block([corpus, A],
                errcatch(elementary_divisors([1,2,3])))
 )$
 
+/* Reuses %snf_faults from Task 5 -- the contract lives in exactly one place.
+   The fast-path agreement is checked alongside it here rather than inside
+   %snf_faults, because %snf_faults is also used by Task 5, where
+   smith_normal_form_S does not yet exist. */
+%snf_sweep_faults(A) := append(
+  %snf_faults(A),
+  if smith_normal_form_S(A) # second(smith_normal_form(A))
+    then ["S fast path agrees"] else [])$
+
+test_random_sweep() := block([faults, A],
+  print("Task 7: randomised property sweep"),
+  set_random_state(make_random_state(20260810)),
+
+  /* general matrices, several shapes and magnitudes */
+  faults : [],
+  for k:1 thru 150 do block([m, n, rng],
+    m : 1 + random(5),
+    n : 1 + random(5),
+    rng : [1, 3, 10, 60, 400][1 + random(5)],
+    A : genmatrix(lambda([i,j], random(2*rng+1) - rng), m, n),
+    faults : append(faults, %snf_sweep_faults(A))),
+  check("150 random matrices satisfy every property", faults, []),
+
+  /* deliberately rank-deficient: outer products */
+  faults : [],
+  for k:1 thru 60 do block([m, n],
+    m : 2 + random(4),
+    n : 2 + random(4),
+    A : genmatrix(lambda([i,j], random(11) - 5), m, 1)
+        . genmatrix(lambda([i,j], random(11) - 5), 1, n),
+    faults : append(faults, %snf_sweep_faults(A))),
+  check("60 random rank-1 outer products satisfy every property",
+        faults, []),
+
+  /* deliberately rank-deficient: a duplicated row */
+  faults : [],
+  for k:1 thru 60 do block([m, n, kk],
+    m : 2 + random(4),
+    n : 2 + random(4),
+    A : genmatrix(lambda([i,j], random(21) - 10), m, n),
+    kk : 1 + random(m),
+    A[kk] : A[1 + random(m)],
+    faults : append(faults, %snf_sweep_faults(A))),
+  check("60 random matrices with a duplicated row satisfy every property",
+        faults, []),
+
+  /* scaled matrices: this is what actually exercises the chain phase, since
+     a common factor forces d1 > 1 and non-trivial divisibility */
+  faults : [],
+  for k:1 thru 60 do block([m, n, s],
+    m : 2 + random(3),
+    n : 2 + random(3),
+    s : [2, 6, 12, 30, 210][1 + random(5)],
+    A : s * genmatrix(lambda([i,j], random(9) - 4), m, n),
+    faults : append(faults, %snf_sweep_faults(A))),
+  check("60 random scaled matrices satisfy every property", faults, [])
+)$
+
+/* REGRESSIONS for the two remaining reference defects. */
+test_hygiene() := block([A, before, leaked],
+  print("Task 7: namespace and input hygiene"),
+
+  /* Defect 3: the reference assigns an undeclared `j` and leaves it set in
+     the global environment.  Each name is tested explicitly -- ev() is
+     banned in this project, so there is no reflecting over a symbol list. */
+  i : 'untouched,
+  j : 'untouched,
+  t : 'untouched,
+  q : 'untouched,
+  g : 'untouched,
+  m : 'untouched,
+  n : 'untouched,
+  r : 'untouched,
+  M : 'untouched,
+  U : 'untouched,
+  V : 'untouched,
+  lim : 'untouched,
+  dirty : 'untouched,
+  pos : 'untouched,
+  best : 'untouched,
+  smith_normal_form(matrix([1,2,3],[4,5,6],[7,8,9])),
+  leaked : [],
+  if i # 'untouched then leaked : cons('i, leaked),
+  if j # 'untouched then leaked : cons('j, leaked),
+  if t # 'untouched then leaked : cons('t, leaked),
+  if q # 'untouched then leaked : cons('q, leaked),
+  if g # 'untouched then leaked : cons('g, leaked),
+  if m # 'untouched then leaked : cons('m, leaked),
+  if n # 'untouched then leaked : cons('n, leaked),
+  if r # 'untouched then leaked : cons('r, leaked),
+  if M # 'untouched then leaked : cons('M, leaked),
+  if U # 'untouched then leaked : cons('U, leaked),
+  if V # 'untouched then leaked : cons('V, leaked),
+  if lim # 'untouched then leaked : cons('lim, leaked),
+  if dirty # 'untouched then leaked : cons('dirty, leaked),
+  if pos # 'untouched then leaked : cons('pos, leaked),
+  if best # 'untouched then leaked : cons('best, leaked),
+  check("no global is left bound after a call", leaked, []),
+  kill(i, j, t, q, g, m, n, r, M, U, V, lim, dirty, pos, best),
+
+  /* the input matrix is never mutated -- matrix assignment aliases in
+     Maxima, so this is a real hazard, not a formality */
+  A : matrix([2,4],[1,3]),
+  before : matrix([2,4],[1,3]),
+  smith_normal_form(A),
+  check("smith_normal_form does not mutate its input", A, before),
+  smith_normal_form_S(A),
+  check("smith_normal_form_S does not mutate its input", A, before),
+  elementary_divisors(A),
+  check("elementary_divisors does not mutate its input", A, before)
+)$
+
 run_all_tests() := block(
   test_validate(),
   test_elementary(),
@@ -487,6 +599,8 @@ run_all_tests() := block(
   test_chain(),
   test_signs_and_toplevel(),
   test_fast_paths(),
+  test_random_sweep(),
+  test_hygiene(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
