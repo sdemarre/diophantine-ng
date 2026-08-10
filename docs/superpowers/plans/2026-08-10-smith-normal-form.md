@@ -833,10 +833,17 @@ Insert into `test_smith_normal_form.mac`, above `run_all_tests`:
   n : sz[2],
   lim : min(m, n),
   bad : [],
-  if not zeromatrixp(expand(U.S.V - A)) then bad : cons("A = U.S.V", bad),
+  /* Shapes first, and bail out if any is wrong.  Every later check either
+     multiplies the three factors together or takes a determinant, and both
+     throw on a mis-shaped matrix -- so a shape fault reported after them
+     would abort the run instead of naming itself.  Measured: a wrong-shaped
+     S makes U.S.V raise "nonconformable matrices", and a non-square U makes
+     determinant raise "matrix must be square". */
   if matrix_size(U) # [m,m] then bad : cons("U is m x m", bad),
   if matrix_size(S) # [m,n] then bad : cons("S is m x n", bad),
   if matrix_size(V) # [n,n] then bad : cons("V is n x n", bad),
+  if bad # [] then return(bad),
+  if not zeromatrixp(expand(U.S.V - A)) then bad : cons("A = U.S.V", bad),
   if not %snf_is_diagonal(S) then bad : cons("S is diagonal", bad),
   for i:1 thru lim do
     if S[i,i] < 0 then bad : cons("S has no negative entry", bad),
