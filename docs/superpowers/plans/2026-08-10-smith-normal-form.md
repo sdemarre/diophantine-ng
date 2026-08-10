@@ -34,7 +34,7 @@ the Maxima core — deliberately, unlike `linear_diophantine_conditions.mac`.
   declared — but every other assigned name must be.
 - **Public API is fixed:** `smith_normal_form(A)` → `[U, S, V]` with
   `A = U . S . V`; `smith_normal_form_S(A)` → `S`;
-  `elementary_divisors(A)` → list of nonzero divisors ascending.
+  `elementary_divisors(A)` → list of nonzero divisors, non-decreasing, each dividing the next.
 - **All internals are `%snf_`-prefixed.**
 - **Test command:** `maxima --very-quiet -b test_smith_normal_form.mac`.
   It ends with `Results: <n> passed, <m> failed`. A run can also die mid-way
@@ -527,10 +527,12 @@ test_diagonalise() := block([A, M, U, V, sz],
   check_bool("pathological 4x5 terminates and stays diagonal",
              %snf_is_diagonal(M)),
   check_bool("pathological 4x5 preserves U.M.V",
-             zeromatrixp(expand(U.M.V - A))),
-  check_bool("pathological 4x5 keeps intermediates small",
-             lmax(map(lambda([e], slength(string(abs(e)))),
-                      flatten(args(M)))) < 40)
+             zeromatrixp(expand(U.M.V - A)))
+  /* No assertion on entry size here: the regression this case guards against
+     is a HANG, not a wrong answer, and any run that reaches this line has
+     already terminated.  A bound on the final M would be unfalsifiable -- the
+     final M is diag(1,-1,-1,-1) whatever the pivot rule, because the blowup
+     lives in the intermediates, which no post-hoc assertion can see. */
 )$
 ```
 
@@ -1091,6 +1093,15 @@ test_fast_paths() := block([corpus, A],
                smith_normal_form_S(transpose(A))
                  = transpose(smith_normal_form_S(A))),
 
+  /* Identity, not just agreement.  Every other fast-path assertion compares
+     smith_normal_form_S against second(smith_normal_form(...)) -- which a
+     projection-out implementation would satisfy too.  Mutation-tested: with
+     only the agreement checks, rewriting smith_normal_form_S as
+     second(%snf_core(A, true)) passes the entire suite.  This is the sole
+     assertion that holds the module to its documented performance promise. */
+  block([r], r : %snf_core(matrix([1,2],[3,4],[5,6]), false),
+    check("core with no transforms forms no transforms",
+          [first(r), third(r)], [false, false])),
   check_errors("S entry point validates its input",
                errcatch(smith_normal_form_S(matrix([1,zz])))),
   check_errors("divisors entry point validates its input",
@@ -1116,7 +1127,8 @@ Append to `smith_normal_form.mac`:
    bookkeeping nor suffers its coefficient growth. */
 smith_normal_form_S(A) := second(%snf_core(A, false))$
 
-/* The nonzero elementary divisors [d1, ..., dr], ascending, d1 | ... | dr.
+/* The nonzero elementary divisors [d1, ..., dr], non-decreasing, each
+   dividing the next: d1 | d2 | ... | dr.
    Empty for the zero matrix. */
 elementary_divisors(A) := block([S, lim, out],
   S : smith_normal_form_S(A),
