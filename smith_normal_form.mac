@@ -175,3 +175,45 @@
     if %snf_pivot(M, t, m, n) = false then stop : true
     else %snf_clear_cross(M, U, V, t, m, n),
   'done)$
+
+/* ------------------------------------------------------------------
+ * Phase 2: divisibility chain.
+ * ------------------------------------------------------------------ */
+
+/* M is diagonal, M[i,i] and M[j,j] are nonzero, i < j.  Replace the pair by
+ * (gcd, lcm) up to sign, using only elementary operations.
+ *
+ * Adding row j to row i makes the 2x2 sub-block on rows {i,j} x columns
+ * {i,j} read [[a, b], [0, b]] -- and because M was diagonal those four
+ * entries are the ONLY nonzero entries in those two rows and two columns, so
+ * full-row and full-column operations stay confined to the block.
+ *
+ * Euclid on columns i and j, driven by row i, then reduces row i to (g, 0)
+ * with g = +-gcd(a,b).  The final division is exact: writing the column
+ * operations as a unimodular C, row j of the block is (0,b).C = b*(row 2 of
+ * C), so all of it is a multiple of b, and g divides b.
+ *
+ * The block is left as diag(g, +-a*b/g): the determinant of the block is
+ * preserved up to sign by unimodular operations, so g * M[j,j] = +-a*b. */
+%snf_fix_pair(M, U, V, i, j) := block([q, g],
+  %snf_row_addmul(M, U, i, j, 1),
+  while M[i,j] # 0 do (
+    q : quotient(M[i,i], M[i,j]),
+    %snf_col_addmul(M, V, i, j, -q),
+    %snf_col_swap(M, V, i, j)),
+  g : M[i,i],
+  q : quotient(M[j,i], g),
+  %snf_row_addmul(M, U, j, i, -q),
+  'done)$
+
+/* Enforce M[i,i] | M[j,j] for every i < j <= r.  Running j over ALL later
+   indices for each i -- rather than adjacent pairs only -- means that after
+   the i-th outer iteration M[i,i] divides every later diagonal entry, so one
+   pass suffices and no convergence loop is needed.  Replacing M[i,i] by a
+   divisor of itself cannot break divisibility already established for an
+   earlier index. */
+%snf_chain(M, U, V, r) := block(
+  for i:1 thru r-1 do
+    for j:i+1 thru r do
+      if remainder(M[j,j], M[i,i]) # 0 then %snf_fix_pair(M, U, V, i, j),
+  'done)$
