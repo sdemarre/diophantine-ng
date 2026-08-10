@@ -88,9 +88,10 @@ it no less than a flat one.
 Nothing in the repository destructures. `test_smith_normal_form.mac` and the
 `README.md` worked example both index — `r[1]`, `r[2]`, `r[3]`,
 `second(...)` — so the example keeps working verbatim. The three-element
-shape is *promised* in exactly three places, all of which this change
-updates: the module header, the `README.md` public-API block, and the plan
-document.
+shape is *promised* in four places, all of which this change updates: the
+module header, the `README.md` public-API block, the plan document, and the
+`2026-08-09-smith-normal-form-design.md` public-API block (the whole-branch
+review caught this last one, missed in the original count).
 
 A second entry point returning the longer list was considered and rejected.
 `smith_normal_form_S` exists to avoid a *cost* — the `U`/`V` coefficient

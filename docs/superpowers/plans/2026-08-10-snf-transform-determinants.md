@@ -724,7 +724,7 @@ Add above `run_all_tests`:
    chosen because it is where the two costs separate: the factorisation is
    quick, determinant(U) was measured at 15.2s, and n = 18 did not finish in
    fifteen minutes.  determinant() is deliberately NOT called here. */
-test_large_n() := block([A, r, U, V, dU, dV, p, ok],
+test_large_n() := block([A, r, U, V, dU, dV, p],
   print("Task 8: signs at a size determinant cannot reach"),
   p : 2147483647,
   set_random_state(make_random_state(20260810)),
@@ -811,3 +811,22 @@ lists — Task 2 and Task 3 both consume them as integers, and Task 1 Step 8
 asserts `member(r[4], [1,-1])`, which is only true of the unwrapped form.
 `%snf_fix_pair`/`%snf_chain` take `sV` alone in both the File Structure table
 and Task 1 Step 5.
+
+## Amendment, 2026-08-10: the length-fault placement in Task 2 Step 1 was wrong
+
+Task 2 Step 1 (around what is now the plan's own lines 599–607) instructs
+adding `if length(r) # 5 then bad : cons("result has five elements", bad),`
+"immediately before `if bad # [] then return(bad),`" — i.e. beside the shape
+faults, which sit below `U : r[1], S : r[2], V : r[3]`. That placement is
+defective: a result of length 2 or less already dies on `r[3]`, a raw Maxima
+"part: fell off the end" error, before execution ever reaches the length
+check. It catches a length of 3 or 4 (where `r[3]` is still in range) but not
+the shorter case the check exists to name.
+
+The correct placement, applied during execution (commit `4345f1c`) and
+completed by the whole-branch review: `bad : []` and the length check go
+directly under `r : smith_normal_form(A)`, above every binding that indexes
+`r` — including `U : r[1], S : r[2], V : r[3]`, not just `dU : r[4], dV :
+r[5]` as first fixed. With an early `return`, because a short list must name
+itself as a fault through the normal FAIL path rather than crash the run on
+an out-of-range index. Nothing may index `r` until the length is known good.

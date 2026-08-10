@@ -320,15 +320,17 @@ test_chain() := block([A, M, U, V, sV, sz],
    than four thousand. */
 %snf_faults(A) := block([r, U, S, V, dU, dV, sz, m, n, lim, bad, nz],
   r : smith_normal_form(A),
+  bad : [],
+  /* Must come before anything else indexes r -- including U/S/V below, not
+     just dU/dV.  A short r would make even r[3] an out-of-range index right
+     there, crashing the run with a raw Maxima error instead of naming this
+     fault through the normal FAIL path.  Nothing may index r until the
+     length is known good. */
+  if length(r) # 5 then
+    return(cons("result has five elements", bad)),
   U : r[1],
   S : r[2],
   V : r[3],
-  bad : [],
-  /* Must come before dU/dV are bound below -- a short r would make r[4] an
-     out-of-range index right there, crashing the run with a raw Maxima
-     error instead of naming this fault through the normal FAIL path. */
-  if length(r) # 5 then
-    return(cons("result has five elements", bad)),
   dU : r[4],
   dV : r[5],
   sz : matrix_size(A),
@@ -521,8 +523,8 @@ test_fast_paths() := block([corpus, A],
      second(%snf_core(A, true)) passes the entire suite.  This is the sole
      assertion that holds the module to its documented performance promise. */
   block([r], r : %snf_core(matrix([1,2],[3,4],[5,6]), false),
-    check("core with no transforms forms no transforms",
-          [first(r), third(r)], [false, false])),
+    check("core with no transforms forms no transforms, and no dU/dV",
+          [first(r), third(r), r[4], r[5]], [false, false, false, false])),
 
   /* ...but the assertion above only proves the core HAS a no-transform path,
      not that smith_normal_form_S takes it: it was measured to still pass with
@@ -534,7 +536,7 @@ test_fast_paths() := block([corpus, A],
     local(%snf_core),
     seen : 'unset,
     %snf_core(A, want_transforms) := (seen : want_transforms,
-                                      [false, matrix([1]), false]),
+                                      [false, matrix([1]), false, false, false]),
     smith_normal_form_S(matrix([1,2],[3,4])),
     check("smith_normal_form_S asks the core for no transforms",
           seen, false)),
@@ -719,7 +721,7 @@ test_hygiene() := block([A, before, leaked],
    chosen because it is where the two costs separate: the factorisation is
    quick, determinant(U) was measured at 15.2s, and n = 18 did not finish in
    fifteen minutes.  determinant() is deliberately NOT called here. */
-test_large_n() := block([A, r, U, V, dU, dV, p, ok],
+test_large_n() := block([A, r, U, V, dU, dV, p],
   print("Task 8: signs at a size determinant cannot reach"),
   p : 2147483647,
   set_random_state(make_random_state(20260810)),

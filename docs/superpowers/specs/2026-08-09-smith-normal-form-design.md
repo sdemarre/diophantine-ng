@@ -77,6 +77,12 @@ smith_normal_form_S(A)  /* -> S          only                */
 elementary_divisors(A)  /* -> [d1, ..., dr]  nonzero divisors, non-decreasing */
 ```
 
+`smith_normal_form(A)`'s return shape is superseded by
+`docs/superpowers/specs/2026-08-10-snf-transform-determinants-design.md`: it
+now returns `[U, S, V, det U, det V]`, not `[U, S, V]`. Nothing else on this
+page changes — `smith_normal_form_S` and `elementary_divisors` are exactly as
+specified here.
+
 `A` is an integer matrix of any shape — square, wide, tall, rank-deficient,
 1×1, all-zero. Entries must be Maxima integers.
 
