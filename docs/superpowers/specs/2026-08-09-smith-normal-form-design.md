@@ -150,23 +150,44 @@ see, the round count does not matter.
 
 ### Phase 1 — diagonalise
 
-For `t` from 1 to `min(m,n)`:
+For `t` from 1 to `min(m,n)`, repeat the following **pass** until it makes no
+change:
 
 1. Find the position `(p,q)` of a **minimum-magnitude nonzero** entry in the
-   active submatrix `M[t..m, t..n]`. If the submatrix is entirely zero, stop —
-   everything from `t` on is already zero and the rank is `t-1`.
+   active submatrix `M[t..m, t..n]`. If the submatrix is entirely zero, this
+   step and every later one is done: `M` is already diagonal from `t` on and
+   the rank is `t-1`.
 2. Swap it to the pivot position: swap rows `t`,`p` and columns `t`,`q`.
-3. Repeat until row `t` and column `t` are clear apart from the pivot:
-   - For each `i > t` with `M[i,t] # 0`: `row i -= quotient(M[i,t], M[t,t]) *
-     row t`. If a nonzero remainder survives, its magnitude is strictly below
-     the pivot's, so swap rows `t` and `i` and restart the sweep.
-   - Symmetrically for each `j > t` with `M[t,j] # 0`, using column
-     operations.
+3. For each `i > t` with `M[i,t] # 0`: `row i -= quotient(M[i,t], M[t,t]) *
+   row t`. Then for each `j > t` with `M[t,j] # 0`: `col j -=
+   quotient(M[t,j], M[t,t]) * col t`.
+4. If any of those left a nonzero remainder behind, run another pass.
 
-Choosing the minimum-magnitude pivot is what makes this terminate quickly and
-keeps intermediate entries small. Termination is guaranteed regardless:
-truncated division leaves `|remainder| < |pivot|`, so each swap strictly
-decreases the positive integer `|M[t,t]|`, which cannot happen forever.
+Termination: truncated division leaves `|remainder| < |pivot|`, so a surviving
+remainder means the next pass's minimum-magnitude pivot is strictly smaller
+than this pass's. `|M[t,t]|` is a positive integer, so this can happen only
+finitely often.
+
+**Re-selecting the pivot on every pass is load-bearing, not an optimisation.**
+The obvious alternative — pick the pivot once per `t`, then swap a surviving
+remainder into the pivot position mid-sweep — is correct but numerically
+catastrophic. Measured: on the random 4×5 integer matrix
+
+```maxima
+matrix([-343,-105,366,-236,217], [-120,31,-309,-137,361],
+       [-156,355,-45,104,-131],  [59,138,-112,251,-65])
+```
+
+it drives intermediate entries past two thousand decimal digits and does not
+finish in ten minutes. The multiplier `quotient(M[i,t], M[t,t])` is huge
+whenever the pivot has been ground small while the rest of the row has not, and
+mid-sweep swaps then feed those inflated rows back in as pivots. Re-selecting
+the global minimum each pass keeps the multipliers proportionate. This matrix
+belongs in the test suite as a regression.
+
+A third variant — clearing each entry by a full two-row Euclidean exchange
+rather than a single remainder step — was also measured, and is worse still: it
+failed to complete the same random corpus at all.
 
 After phase 1, `M` is diagonal with all nonzero entries in positions
 `1..r`, but the signs are arbitrary and the divisibility chain need not hold.
@@ -208,6 +229,28 @@ the sign of the determinant.
 Sign fixing comes last, after the chain, because phase 2's Euclidean step
 leaves its pair correct only up to sign and would otherwise reintroduce
 negatives that phase 3 had already removed.
+
+### Coefficient growth
+
+Entries grow. This is inherent to Smith normal form, not an artefact of the
+choices above: `S[i,i]` is a ratio of gcd's of `i×i` minors, so on an 8×8
+matrix of 7-digit integers a 49-digit elementary divisor is the *right answer*,
+not a blowup. Measured over random matrices with the algorithm above:
+
+| shape | entries bounded by | max digits in `S` | max digits in `U`,`V` |
+|---|---|---|---|
+| 4×5 | 400 | 3 | 29 |
+| 6×6 | 400 | 17 | 78 |
+| 6×6 | 10⁶ | 37 | 311 |
+| 8×8 | 10⁶ | 49 | 582 |
+
+`U` and `V` grow considerably faster than `S`, which is the ordinary
+transform blowup and would need lattice reduction to control. It is also a
+second, quantitative reason for `smith_normal_form_S` and
+`elementary_divisors`: they never form `U` or `V` and so never pay for it.
+
+Controlling `U`/`V` growth is explicitly out of scope. Callers working at a
+scale where it hurts should be using `smith_normal_form_S`.
 
 ## Testing
 
@@ -270,8 +313,17 @@ matrices whose first column is entirely zero, and a matrix with a zero row.
 - `S(transpose(A))` equals `transpose(S(A))` — a cheap independent check that
   catches row/column asymmetry bugs
 
-**Scale.** A matrix with entries large enough that a naive pivot choice would
-blow up intermediate values, asserting the result is still exact.
+**Scale and pathology.** The 4×5 matrix quoted under phase 1, as a direct
+regression against the pivot-selection defect — under the wrong strategy it
+does not terminate. Plus a 2×2 with 9- and 10-digit entries, asserting the
+result is still exact.
+
+**Randomised property sweep.** Several hundred random matrices — shapes 1×1 to
+6×6, entry bounds from ±1 to ±400, plus deliberately rank-deficient families
+(outer products, duplicated rows) and scaled families (`s·B` for
+`s ∈ {2,6,12,30,210}`, which is what exercises phase 2) — each run through the
+same eight-property validator. Random input is what caught the pivot defect;
+fixed cases alone did not.
 
 ## Out of scope
 
