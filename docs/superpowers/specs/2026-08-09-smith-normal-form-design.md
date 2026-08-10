@@ -74,7 +74,7 @@ that `A = U . S . transpose(V)`. The new module uses the standard convention.
 ```maxima
 smith_normal_form(A)    /* -> [U, S, V]  with  A = U . S . V */
 smith_normal_form_S(A)  /* -> S          only                */
-elementary_divisors(A)  /* -> [d1, ..., dr]  nonzero divisors, ascending */
+elementary_divisors(A)  /* -> [d1, ..., dr]  nonzero divisors, non-decreasing */
 ```
 
 `A` is an integer matrix of any shape — square, wide, tall, rank-deficient,

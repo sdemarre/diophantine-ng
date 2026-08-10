@@ -1097,11 +1097,30 @@ test_fast_paths() := block([corpus, A],
      smith_normal_form_S against second(smith_normal_form(...)) -- which a
      projection-out implementation would satisfy too.  Mutation-tested: with
      only the agreement checks, rewriting smith_normal_form_S as
-     second(%snf_core(A, true)) passes the entire suite.  This is the sole
-     assertion that holds the module to its documented performance promise. */
+     second(%snf_core(A, true)) passes the entire suite. */
   block([r], r : %snf_core(matrix([1,2],[3,4],[5,6]), false),
     check("core with no transforms forms no transforms",
           [first(r), third(r)], [false, false])),
+
+  /* AMENDED (post-review, measured).  The assertion above was specified as
+     "the sole assertion that holds the module to its documented performance
+     promise".  That was false: it exercises %snf_core directly, so it proves
+     only that the no-transform path EXISTS, not that smith_normal_form_S
+     takes it.  Re-running the mutation with it in place still gave 212
+     passed / 0 failed.  Closing the hole needs the argument itself observed.
+     local(%snf_core) confines the stub to the inner block and restores the
+     real definition on exit; `seen` is dynamically scoped, so the stub's
+     assignment reaches the block's binding.  Negative control: the mutation
+     now fails exactly this assertion (212 passed / 1 failed). */
+  block([seen],
+    local(%snf_core),
+    seen : 'unset,
+    %snf_core(A, want_transforms) := (seen : want_transforms,
+                                      [false, matrix([1]), false]),
+    smith_normal_form_S(matrix([1,2],[3,4])),
+    check("smith_normal_form_S asks the core for no transforms",
+          seen, false)),
+
   check_errors("S entry point validates its input",
                errcatch(smith_normal_form_S(matrix([1,zz])))),
   check_errors("divisors entry point validates its input",

@@ -210,10 +210,12 @@ test_diagonalise() := block([A, M, U, V, sz],
   check_bool("pathological 4x5 terminates and stays diagonal",
              %snf_is_diagonal(M)),
   check_bool("pathological 4x5 preserves U.M.V",
-             zeromatrixp(expand(U.M.V - A))),
-  check_bool("pathological 4x5 keeps intermediates small",
-             lmax(map(lambda([e], slength(string(abs(e)))),
-                      flatten(args(M)))) < 40)
+             zeromatrixp(expand(U.M.V - A)))
+  /* No assertion on entry size here: the regression this case guards against
+     is a HANG, not a wrong answer, and any run that reaches this line has
+     already terminated.  A bound on the final M would be unfalsifiable -- the
+     final M is diag(1,-1,-1,-1) whatever the pivot rule, because the blowup
+     lives in the intermediates, which no post-hoc assertion can see. */
 )$
 
 /* Does |M[i,i]| divide |M[i+1,i+1]| all along the diagonal? */
@@ -473,6 +475,31 @@ test_fast_paths() := block([corpus, A],
                        string(matrix_size(A))),
                smith_normal_form_S(transpose(A))
                  = transpose(smith_normal_form_S(A))),
+
+  /* Identity, not just agreement.  Every other fast-path assertion compares
+     smith_normal_form_S against second(smith_normal_form(...)) -- which a
+     projection-out implementation would satisfy too.  Mutation-tested: with
+     only the agreement checks, rewriting smith_normal_form_S as
+     second(%snf_core(A, true)) passes the entire suite.  This is the sole
+     assertion that holds the module to its documented performance promise. */
+  block([r], r : %snf_core(matrix([1,2],[3,4],[5,6]), false),
+    check("core with no transforms forms no transforms",
+          [first(r), third(r)], [false, false])),
+
+  /* ...but the assertion above only proves the core HAS a no-transform path,
+     not that smith_normal_form_S takes it: it was measured to still pass with
+     smith_normal_form_S rewritten as second(%snf_core(A, true)).  So spy on
+     the argument itself.  local(%snf_core) confines the stub to this inner
+     block and restores the real definition on exit; `seen` is dynamically
+     scoped, so the stub's assignment reaches this block's binding. */
+  block([seen],
+    local(%snf_core),
+    seen : 'unset,
+    %snf_core(A, want_transforms) := (seen : want_transforms,
+                                      [false, matrix([1]), false]),
+    smith_normal_form_S(matrix([1,2],[3,4])),
+    check("smith_normal_form_S asks the core for no transforms",
+          seen, false)),
 
   check_errors("S entry point validates its input",
                errcatch(smith_normal_form_S(matrix([1,zz])))),

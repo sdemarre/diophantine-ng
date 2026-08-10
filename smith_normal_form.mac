@@ -265,7 +265,8 @@ smith_normal_form(A) := %snf_core(A, true)$
    bookkeeping nor suffers its coefficient growth. */
 smith_normal_form_S(A) := second(%snf_core(A, false))$
 
-/* The nonzero elementary divisors [d1, ..., dr], ascending, d1 | ... | dr.
+/* The nonzero elementary divisors [d1, ..., dr], non-decreasing, each
+   dividing the next: d1 | d2 | ... | dr.
    Empty for the zero matrix. */
 elementary_divisors(A) := block([S, lim, out],
   S : smith_normal_form_S(A),
