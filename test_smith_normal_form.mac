@@ -687,6 +687,58 @@ test_hygiene() := block([A, before, leaked],
   check("elementary_divisors does not mutate its input", A, before)
 )$
 
+/* Determinant of an integer matrix modulo a prime, by Gaussian elimination
+   with every intermediate reduced -- O(n^3) small-integer operations, no
+   coefficient growth.  This is a TEST ORACLE, not part of the module: it is
+   how the large-n case gets a second opinion on det U at a size where
+   determinant() is unaffordable.  Measured: 0.009s at n = 16 against 15.2s
+   for determinant().  One-sided -- it cannot distinguish det = 1 from
+   det = p + 1 -- which is why the small cases keep using determinant(). */
+%snf_det_mod(M, p) := block([n, B, det, piv, f, tmp],
+  n : first(matrix_size(M)),
+  B : copymatrix(M),
+  for i:1 thru n do
+    for j:1 thru n do B[i,j] : mod(B[i,j], p),
+  det : 1,
+  for k:1 thru n do (
+    piv : 0,
+    for i:k thru n while piv = 0 do if B[i,k] # 0 then piv : i,
+    if piv = 0 then return(det : 0),
+    if piv # k then (
+      for j:k thru n do (tmp : B[k,j], B[k,j] : B[piv,j], B[piv,j] : tmp),
+      det : mod(-det, p)),
+    det : mod(det * B[k,k], p),
+    f : inv_mod(B[k,k], p),
+    for i:k+1 thru n do
+      if B[i,k] # 0 then block([c],
+        c : mod(B[i,k] * f, p),
+        for j:k thru n do B[i,j] : mod(B[i,j] - c*B[k,j], p))),
+  det)$
+
+/* The point of tracking the signs rather than computing them.  n = 16 is
+   chosen because it is where the two costs separate: the factorisation is
+   quick, determinant(U) was measured at 15.2s, and n = 18 did not finish in
+   fifteen minutes.  determinant() is deliberately NOT called here. */
+test_large_n() := block([A, r, U, V, dU, dV, p, ok],
+  print("Task 8: signs at a size determinant cannot reach"),
+  p : 2147483647,
+  set_random_state(make_random_state(20260810)),
+  A : genmatrix(lambda([i,j], random(2001) - 1000), 16, 16),
+  r : smith_normal_form(A),
+  U : r[1], V : r[3], dU : r[4], dV : r[5],
+  check_bool("16x16 dU is +-1", member(dU, [1,-1])),
+  check_bool("16x16 dV is +-1", member(dV, [1,-1])),
+  check("16x16 dU agrees with det U mod p",
+        mod(dU, p), %snf_det_mod(U, p)),
+  check("16x16 dV agrees with det V mod p",
+        mod(dV, p), %snf_det_mod(V, p)),
+  /* the oracle is only meaningful if U really did grow -- if this ever
+     drops to a handful of digits the case has stopped testing what it was
+     written to test */
+  check_bool("16x16 U really is a big-integer matrix",
+             lmax(map(lambda([e], slength(string(abs(e)))),
+                      flatten(args(U)))) > 50))$
+
 run_all_tests() := block(
   test_validate(),
   test_elementary(),
@@ -695,6 +747,7 @@ run_all_tests() := block(
   test_signs_and_toplevel(),
   test_fast_paths(),
   test_random_sweep(),
+  test_large_n(),
   test_hygiene(),
   print(""),
   print("========================================"),
