@@ -423,3 +423,74 @@ maxima --very-quiet -b test_linear_diophantine_conditions.mac
 This is a separate test file from the main suite's
 `maxima --very-quiet -b test_diophantine_solver.mac`, run separately for the
 reason given above: only this module's suite needs `qepcad` on `PATH`.
+
+## smith_normal_form
+
+A second companion tool, in its own file (`smith_normal_form.mac`), with **no
+dependencies at all** — core Maxima, no external binary, no loaded packages.
+
+Given an integer matrix `A` it computes the factorisation
+
+```
+A = U . S . V
+```
+
+where `U` and `V` are unimodular (`det = ±1`, so their inverses are integer
+matrices too) and `S` is rectangular diagonal
+
+```
+S = diag(d1, ..., dr, 0, ..., 0),   d1 | d2 | ... | dr,   di > 0
+```
+
+The `di` are the elementary divisors and `r` is the rank. With those sign and
+divisibility conditions **`S` is unique** for a given `A` — `U` and `V` are
+not. Note the convention: `V` is used **directly**, not transposed.
+
+### Public API
+
+```maxima
+smith_normal_form(A)    /* [U, S, V] with A = U . S . V */
+smith_normal_form_S(A)  /* S alone; never forms U or V  */
+elementary_divisors(A)  /* [d1, ..., dr], the nonzero divisors */
+```
+
+`A` may be any shape — square, wide, tall, rank-deficient, 1×1, all-zero.
+Entries must be Maxima integers; anything else raises an error naming the
+offending position, since Smith normal form over another ring is a different
+algorithm.
+
+```maxima
+load("smith_normal_form.mac")$
+
+smith_normal_form_S(matrix([2,0],[0,3]));
+/* matrix([1,0],[0,6]) */
+
+elementary_divisors(matrix([6,0,0],[0,10,0],[0,0,15]));
+/* [1, 30, 30] */
+
+block([r], r : smith_normal_form(matrix([1,2],[3,4],[5,6])),
+       expand(r[1] . r[2] . r[3]));
+/* matrix([1,2],[3,4],[5,6]) */
+```
+
+### Which entry point to use
+
+`U` and `V` grow much faster than `S` — measured on random 8×8 matrices of
+7-digit integers, 582 digits against 49. `S`'s growth is inherent (its entries
+are ratios of gcd's of minors, so a 49-digit divisor there is the right
+answer); the transform growth is not, and controlling it would need lattice
+reduction, which is out of scope. **If you do not need `U` and `V`, use
+`smith_normal_form_S` or `elementary_divisors`** — they never form the
+transforms and so never pay for them.
+
+### Tests
+
+```sh
+maxima --very-quiet -b test_smith_normal_form.mac
+```
+
+Independent of `test_diophantine_solver.mac`. Every matrix case is asserted
+against the full contract — the factorisation, all three dimensions,
+diagonality, non-negativity, zeros last, the divisibility chain, both
+determinants, integrality, and rank agreement — followed by a randomised
+sweep of 330 matrices including rank-deficient and common-factor families.

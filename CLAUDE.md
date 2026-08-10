@@ -48,7 +48,7 @@ Four behaviours worth knowing, all measured here (Maxima 5.49, SBCL):
 
 ## Tests
 
-The whole suite is one batch run, and it is the gate for every change:
+The main suite is one batch run, and it is the gate for every change:
 
 ```sh
 maxima --very-quiet -b test_diophantine_solver.mac
@@ -57,3 +57,16 @@ maxima --very-quiet -b test_diophantine_solver.mac
 It ends with `Results: <n> passed, <m> failed`. Read that line — individual
 assertions print `PASS:`/`FAIL:` above it, and a run can also die mid-way with
 a Maxima error, in which case no `Results:` line is printed at all.
+
+Two sibling modules carry their own independent suites, neither of which is
+covered by the run above:
+
+```sh
+maxima --very-quiet -b test_linear_diophantine_conditions.mac
+maxima --very-quiet -b test_smith_normal_form.mac
+```
+
+Both end with the same `Results: <n> passed, <m> failed` line and the same
+caveat: a run that dies mid-way prints no `Results:` line at all, so its
+absence is a failure. `test_smith_normal_form.mac` takes a couple of minutes —
+most of it the randomised property sweep.
