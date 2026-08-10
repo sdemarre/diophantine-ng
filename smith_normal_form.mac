@@ -40,3 +40,75 @@
       if not integerp(A[i,j]) then
         error("smith_normal_form: entry", [i,j], "is not an integer:", A[i,j]),
   [m, n])$
+
+/* ------------------------------------------------------------------
+ * Elementary operations.
+ *
+ * The invariant is  U . M . V = A.  A row operation E acts on the left,
+ * M := E.M, and is compensated by U := U.E^-1; a column operation F acts on
+ * the right, M := M.F, compensated by V := F^-1.V.  Working those inverses
+ * out once gives the five updates below -- there is deliberately no
+ * general-purpose "apply a 2x2 matrix" helper, because hand-derived 2x2
+ * inverses are the source of the sign defect in the implementation this
+ * replaces.
+ *
+ * U (resp. V) may be `false`, meaning "do not track transforms".  The guard
+ * is matrixp(), never `# false`: with prederror : false an undecidable
+ * predicate makes `if` take NEITHER branch.
+ * ------------------------------------------------------------------ */
+
+/* swap rows i and k of M; compensate by swapping columns i and k of U */
+%snf_row_swap(M, U, i, k) := block([n, tmp],
+  if i = k then return('done),
+  n : second(matrix_size(M)),
+  for j:1 thru n do (
+    tmp : M[i,j], M[i,j] : M[k,j], M[k,j] : tmp),
+  if matrixp(U) then block([mu],
+    mu : first(matrix_size(U)),
+    for a:1 thru mu do (
+      tmp : U[a,i], U[a,i] : U[a,k], U[a,k] : tmp)),
+  'done)$
+
+/* row i := row i + q * row k   (E = I + q*e_ik, E^-1 = I - q*e_ik,
+   so column k of U loses q times column i of U) */
+%snf_row_addmul(M, U, i, k, q) := block([n],
+  if q = 0 or i = k then return('done),
+  n : second(matrix_size(M)),
+  for j:1 thru n do M[i,j] : M[i,j] + q*M[k,j],
+  if matrixp(U) then block([mu],
+    mu : first(matrix_size(U)),
+    for a:1 thru mu do U[a,k] : U[a,k] - q*U[a,i]),
+  'done)$
+
+/* negate row i of M; the operation is its own inverse, so negate column i
+   of U.  Flipping one column of U flips only the sign of its determinant. */
+%snf_row_negate(M, U, i) := block([n],
+  n : second(matrix_size(M)),
+  for j:1 thru n do M[i,j] : -M[i,j],
+  if matrixp(U) then block([mu],
+    mu : first(matrix_size(U)),
+    for a:1 thru mu do U[a,i] : -U[a,i]),
+  'done)$
+
+/* swap columns j and l of M; compensate by swapping rows j and l of V */
+%snf_col_swap(M, V, j, l) := block([m, tmp],
+  if j = l then return('done),
+  m : first(matrix_size(M)),
+  for i:1 thru m do (
+    tmp : M[i,j], M[i,j] : M[i,l], M[i,l] : tmp),
+  if matrixp(V) then block([nv],
+    nv : second(matrix_size(V)),
+    for b:1 thru nv do (
+      tmp : V[j,b], V[j,b] : V[l,b], V[l,b] : tmp)),
+  'done)$
+
+/* col j := col j + q * col l   (F = I + q*e_lj, F^-1 = I - q*e_lj,
+   so row l of V loses q times row j of V) */
+%snf_col_addmul(M, V, j, l, q) := block([m],
+  if q = 0 or j = l then return('done),
+  m : first(matrix_size(M)),
+  for i:1 thru m do M[i,j] : M[i,j] + q*M[i,l],
+  if matrixp(V) then block([nv],
+    nv : second(matrix_size(V)),
+    for b:1 thru nv do V[l,b] : V[l,b] - q*V[j,b]),
+  'done)$
