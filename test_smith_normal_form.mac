@@ -318,11 +318,13 @@ test_chain() := block([A, M, U, V, sV, sz],
    Task 7's randomised sweep calls this same function -- it is deliberately
    silent and list-returning so that 330 matrices cost one assertion rather
    than four thousand. */
-%snf_faults(A) := block([r, U, S, V, sz, m, n, lim, bad, nz],
+%snf_faults(A) := block([r, U, S, V, dU, dV, sz, m, n, lim, bad, nz],
   r : smith_normal_form(A),
   U : r[1],
   S : r[2],
   V : r[3],
+  dU : r[4],
+  dV : r[5],
   sz : matrix_size(A),
   m : sz[1],
   n : sz[2],
@@ -337,6 +339,7 @@ test_chain() := block([A, M, U, V, sV, sz],
   if matrix_size(U) # [m,m] then bad : cons("U is m x m", bad),
   if matrix_size(S) # [m,n] then bad : cons("S is m x n", bad),
   if matrix_size(V) # [n,n] then bad : cons("V is n x n", bad),
+  if length(r) # 5 then bad : cons("result has five elements", bad),
   if bad # [] then return(bad),
   if not zeromatrixp(expand(U.S.V - A)) then bad : cons("A = U.S.V", bad),
   if not %snf_is_diagonal(S) then bad : cons("S is diagonal", bad),
@@ -346,6 +349,8 @@ test_chain() := block([A, M, U, V, sV, sz],
   if not %snf_chain_holds(S) then bad : cons("S satisfies the chain", bad),
   if not member(determinant(U), [1,-1]) then bad : cons("det U is +-1", bad),
   if not member(determinant(V), [1,-1]) then bad : cons("det V is +-1", bad),
+  if dU # determinant(U) then bad : cons("dU is det U", bad),
+  if dV # determinant(V) then bad : cons("dV is det V", bad),
   if not every(lambda([e], integerp(e)),
                append(flatten(args(U)), flatten(args(S)), flatten(args(V))))
     then bad : cons("U, S, V are integer matrices", bad),
@@ -625,6 +630,8 @@ test_hygiene() := block([A, before, leaked],
   stop : 'untouched,
   sz : 'untouched,
   tmp : 'untouched,
+  sU : 'untouched,
+  sV : 'untouched,
   /* All three entry points, not just the first: `S` and `out` are locals of
      elementary_divisors alone, so a leak there would go unseen if only
      smith_normal_form ran.  The sentinel list covers every name any block in
@@ -658,9 +665,11 @@ test_hygiene() := block([A, before, leaked],
   if stop # 'untouched then leaked : cons('stop, leaked),
   if sz # 'untouched then leaked : cons('sz, leaked),
   if tmp # 'untouched then leaked : cons('tmp, leaked),
+  if sU # 'untouched then leaked : cons('sU, leaked),
+  if sV # 'untouched then leaked : cons('sV, leaked),
   check("no global is left bound after a call", leaked, []),
   kill(i, j, t, q, g, m, n, r, M, U, V, lim, dirty, pos, best,
-       bi, bj, mu, nv, out, S, stop, sz, tmp),
+       bi, bj, mu, nv, out, S, stop, sz, tmp, sU, sV),
 
   /* the input matrix is never mutated -- matrix assignment aliases in
      Maxima, so this is a real hazard, not a formality */
