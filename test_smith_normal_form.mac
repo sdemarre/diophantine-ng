@@ -63,47 +63,50 @@ test_validate() := block(
 /* Every operation must preserve U . M . V = A.  That single invariant is the
    whole correctness argument for the algorithm, so it is tested directly on
    each operation rather than only end-to-end. */
-test_elementary() := block([A, M, U, V],
+test_elementary() := block([A, M, U, V, sU, sV],
   print("Task 2: elementary operations"),
   A : matrix([3,-1,4],[1,5,-9],[2,6,5]),
 
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_row_swap(M, U, 1, 3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
+  %snf_row_swap(M, U, sU, 1, 3),
   check_bool("row swap preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("row swap keeps U unimodular", member(determinant(U), [1,-1])),
   check("row swap actually swapped", M[1,1], 2),
+  check("row swap tracks det U", sU[1], determinant(U)),
 
-  M : copymatrix(A), U : ident(3), V : ident(3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
   %snf_row_addmul(M, U, 2, 1, -7),
   check_bool("row addmul preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("row addmul keeps U unimodular", member(determinant(U), [1,-1])),
   check("row addmul actually applied", M[2,1], 1 - 7*3),
 
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_row_negate(M, U, 2),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
+  %snf_row_negate(M, U, sU, 2),
   check_bool("row negate preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("row negate keeps U unimodular", member(determinant(U), [1,-1])),
   check("row negate actually applied", M[2,1], -1),
+  check("row negate tracks det U", sU[1], determinant(U)),
 
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_col_swap(M, V, 2, 3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
+  %snf_col_swap(M, V, sV, 2, 3),
   check_bool("col swap preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("col swap keeps V unimodular", member(determinant(V), [1,-1])),
   check("col swap actually swapped", M[1,2], 4),
+  check("col swap tracks det V", sV[1], determinant(V)),
 
-  M : copymatrix(A), U : ident(3), V : ident(3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
   %snf_col_addmul(M, V, 3, 1, 5),
   check_bool("col addmul preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("col addmul keeps V unimodular", member(determinant(V), [1,-1])),
   check("col addmul actually applied", M[1,3], 4 + 5*3),
 
   /* a long mixed sequence, since single operations can pass by luck */
-  M : copymatrix(A), U : ident(3), V : ident(3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
   %snf_row_addmul(M, U, 3, 1, 4),
   %snf_col_addmul(M, V, 1, 2, -3),
-  %snf_row_swap(M, U, 1, 2),
-  %snf_col_swap(M, V, 1, 3),
-  %snf_row_negate(M, U, 3),
+  %snf_row_swap(M, U, sU, 1, 2),
+  %snf_col_swap(M, V, sV, 1, 3),
+  %snf_row_negate(M, U, sU, 3),
   %snf_col_addmul(M, V, 2, 3, 11),
   %snf_row_addmul(M, U, 1, 3, -2),
   check_bool("mixed sequence preserves U.M.V",
@@ -112,23 +115,29 @@ test_elementary() := block([A, M, U, V],
              member(determinant(U), [1,-1])),
   check_bool("mixed sequence keeps V unimodular",
              member(determinant(V), [1,-1])),
+  check("mixed sequence tracks det U", sU[1], determinant(U)),
+  check("mixed sequence tracks det V", sV[1], determinant(V)),
 
-  /* no-op guards */
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_row_swap(M, U, 2, 2),
+  /* no-op guards.  The sign must NOT move for a call that does nothing --
+     this is why the flip lives after the early return inside the operation,
+     not at the call site. */
+  M : copymatrix(A), U : ident(3), V : ident(3), sU : [1], sV : [1],
+  %snf_row_swap(M, U, sU, 2, 2),
   %snf_row_addmul(M, U, 1, 2, 0),
-  %snf_col_swap(M, V, 3, 3),
+  %snf_col_swap(M, V, sV, 3, 3),
   %snf_col_addmul(M, V, 2, 2, 4),
   check("degenerate operations change nothing", M, A),
   check("degenerate operations leave U alone", U, ident(3)),
   check("degenerate operations leave V alone", V, ident(3)),
+  check("degenerate operations leave the U sign alone", sU, [1]),
+  check("degenerate operations leave the V sign alone", sV, [1]),
 
-  /* transform tracking is optional */
+  /* transform tracking is optional, and so is sign tracking */
   M : copymatrix(A),
-  %snf_row_swap(M, false, 1, 2),
+  %snf_row_swap(M, false, false, 1, 2),
   %snf_row_addmul(M, false, 3, 1, 2),
-  %snf_row_negate(M, false, 1),
-  %snf_col_swap(M, false, 1, 2),
+  %snf_row_negate(M, false, false, 1),
+  %snf_col_swap(M, false, false, 1, 2),
   %snf_col_addmul(M, false, 3, 1, 2),
   check_bool("operations run with no transform to track", matrixp(M))
 )$
@@ -155,7 +164,7 @@ test_elementary() := block([A, M, U, V],
     elseif seen_zero then ok : false,
   ok)$
 
-test_diagonalise() := block([A, M, U, V, sz],
+test_diagonalise() := block([A, M, U, V, sU, sV, sz],
   print("Task 3: diagonalisation"),
 
   check("pivot picks the minimum magnitude, not the first nonzero",
@@ -185,7 +194,8 @@ test_diagonalise() := block([A, M, U, V, sz],
     M : copymatrix(A),
     U : ident(sz[1]),
     V : ident(sz[2]),
-    %snf_diagonalise(M, U, V, sz[1], sz[2]),
+    sU : [1], sV : [1],
+    %snf_diagonalise(M, U, V, sU, sV, sz[1], sz[2]),
     check_bool(sconcat("diagonalise makes ", string(sz), " diagonal"),
                %snf_is_diagonal(M)),
     check_bool(sconcat("diagonalise puts zeros last in ", string(sz)),
@@ -195,7 +205,9 @@ test_diagonalise() := block([A, M, U, V, sz],
     check_bool(sconcat("diagonalise keeps U unimodular for ", string(sz)),
                member(determinant(U), [1,-1])),
     check_bool(sconcat("diagonalise keeps V unimodular for ", string(sz)),
-               member(determinant(V), [1,-1]))),
+               member(determinant(V), [1,-1])),
+    check(sconcat("diagonalise tracks det U and det V for ", string(sz)),
+          [sU[1], sV[1]], [determinant(U), determinant(V)])),
 
   /* REGRESSION, spec phase 1: picking the pivot once per step instead of on
      every pass drives this matrix past 2000-digit intermediates and does not
@@ -206,7 +218,8 @@ test_diagonalise() := block([A, M, U, V, sz],
   M : copymatrix(A),
   U : ident(4),
   V : ident(5),
-  %snf_diagonalise(M, U, V, 4, 5),
+  sU : [1], sV : [1],
+  %snf_diagonalise(M, U, V, sU, sV, 4, 5),
   check_bool("pathological 4x5 terminates and stays diagonal",
              %snf_is_diagonal(M)),
   check_bool("pathological 4x5 preserves U.M.V",
@@ -227,24 +240,25 @@ test_diagonalise() := block([A, M, U, V, sz],
     if M[i,i] # 0 and remainder(M[i+1,i+1], M[i,i]) # 0 then ok : false,
   ok)$
 
-test_chain() := block([A, M, U, V, sz],
+test_chain() := block([A, M, U, V, sV, sz],
   print("Task 4: divisibility chain"),
 
   /* one pair, coprime */
   A : matrix([2,0],[0,3]),
-  M : copymatrix(A), U : ident(2), V : ident(2),
-  %snf_fix_pair(M, U, V, 1, 2),
+  M : copymatrix(A), U : ident(2), V : ident(2), sV : [1],
+  %snf_fix_pair(M, U, V, sV, 1, 2),
   check("fix_pair turns (2,3) into gcd and lcm",
         [abs(M[1,1]), abs(M[2,2])], [1, 6]),
   check_bool("fix_pair leaves M diagonal", %snf_is_diagonal(M)),
   check_bool("fix_pair preserves U.M.V", zeromatrixp(expand(U.M.V - A))),
   check_bool("fix_pair keeps U unimodular", member(determinant(U), [1,-1])),
   check_bool("fix_pair keeps V unimodular", member(determinant(V), [1,-1])),
+  check("fix_pair tracks det V", sV[1], determinant(V)),
 
   /* one pair, sharing a factor */
   A : matrix([6,0],[0,10]),
-  M : copymatrix(A), U : ident(2), V : ident(2),
-  %snf_fix_pair(M, U, V, 1, 2),
+  M : copymatrix(A), U : ident(2), V : ident(2), sV : [1],
+  %snf_fix_pair(M, U, V, sV, 1, 2),
   check("fix_pair turns (6,10) into gcd and lcm",
         [abs(M[1,1]), abs(M[2,2])], [2, 30]),
   check_bool("fix_pair on (6,10) preserves U.M.V",
@@ -252,8 +266,8 @@ test_chain() := block([A, M, U, V, sz],
 
   /* one pair, negative entries */
   A : matrix([-4,0],[0,-6]),
-  M : copymatrix(A), U : ident(2), V : ident(2),
-  %snf_fix_pair(M, U, V, 1, 2),
+  M : copymatrix(A), U : ident(2), V : ident(2), sV : [1],
+  %snf_fix_pair(M, U, V, sV, 1, 2),
   check("fix_pair on negatives gives gcd and lcm in magnitude",
         [abs(M[1,1]), abs(M[2,2])], [2, 12]),
   check_bool("fix_pair on negatives preserves U.M.V",
@@ -261,8 +275,8 @@ test_chain() := block([A, M, U, V, sz],
 
   /* non-adjacent pair inside a larger matrix */
   A : matrix([1,0,0],[0,4,0],[0,0,6]),
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_fix_pair(M, U, V, 2, 3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sV : [1],
+  %snf_fix_pair(M, U, V, sV, 2, 3),
   check("fix_pair works on a non-adjacent pair",
         [abs(M[2,2]), abs(M[3,3])], [2, 12]),
   check_bool("fix_pair on (2,3) leaves M diagonal", %snf_is_diagonal(M)),
@@ -279,10 +293,11 @@ test_chain() := block([A, M, U, V, sz],
     M : copymatrix(A),
     U : ident(sz[1]),
     V : ident(sz[2]),
-    %snf_chain(M, U, V, block([c], c : 0,
-                              for i:1 thru min(sz[1],sz[2]) do
-                                if M[i,i] # 0 then c : c + 1,
-                              c)),
+    sV : [1],
+    %snf_chain(M, U, V, sV, block([c], c : 0,
+                                  for i:1 thru min(sz[1],sz[2]) do
+                                    if M[i,i] # 0 then c : c + 1,
+                                  c)),
     check_bool(sconcat("chain holds for ", string(A)), %snf_chain_holds(M)),
     check_bool(sconcat("chain leaves ", string(A), " diagonal"),
                %snf_is_diagonal(M)),
@@ -291,8 +306,8 @@ test_chain() := block([A, M, U, V, sz],
 
   /* the chain must not disturb an already-correct diagonal */
   A : matrix([1,0,0],[0,2,0],[0,0,4]),
-  M : copymatrix(A), U : ident(3), V : ident(3),
-  %snf_chain(M, U, V, 3),
+  M : copymatrix(A), U : ident(3), V : ident(3), sV : [1],
+  %snf_chain(M, U, V, sV, 3),
   check("chain leaves an already-valid diagonal untouched", M, A)
 )$
 
@@ -344,18 +359,32 @@ test_chain() := block([A, M, U, V, sz],
 %snf_check(label, A) :=
   check(sconcat(label, ": satisfies the full contract"), %snf_faults(A), [])$
 
-test_signs_and_toplevel() := block([A, M, U],
+test_signs_and_toplevel() := block([A, M, U, sU],
   print("Task 5: signs and the top-level entry point"),
 
   A : matrix([-4,0],[0,6]),
   M : copymatrix(A),
-  U : ident(2),
-  %snf_normalise_signs(M, U, 2),
+  U : ident(2), sU : [1],
+  %snf_normalise_signs(M, U, sU, 2),
   check("normalise_signs flips only the negative entry",
         M, matrix([4,0],[0,6])),
   check_bool("normalise_signs preserves U.M", zeromatrixp(expand(U.M - A))),
   check_bool("normalise_signs keeps U unimodular",
              member(determinant(U), [1,-1])),
+  check("normalise_signs tracks det U", sU[1], determinant(U)),
+
+  /* the return shape, and that the tracked signs are the determinants */
+  A : matrix([1,2,3],[4,5,6],[7,8,9]),
+  block([r], r : smith_normal_form(A),
+    check("smith_normal_form returns five elements", length(r), 5),
+    check("element 4 is det U", r[4], determinant(r[1])),
+    check("element 5 is det V", r[5], determinant(r[3])),
+    check_bool("det U is +-1", member(r[4], [1,-1])),
+    check_bool("det V is +-1", member(r[5], [1,-1]))),
+
+  /* the fast path is untouched by the longer list */
+  check("smith_normal_form_S still returns S",
+        smith_normal_form_S(A), second(smith_normal_form(A))),
 
   /* the full contract, over every shape and degeneracy in the spec */
   %snf_check("2x2 rank 1",       matrix([1,2],[2,4])),

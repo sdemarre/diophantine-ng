@@ -1527,3 +1527,12 @@ The one deliberate departure: the spec lists "input is not mutated" under
 structural properties, which lands in Task 7 with the other hygiene
 regressions rather than Task 6, since it shares the aliasing rationale with
 the namespace test.
+
+## Amendment, 2026-08-10: the return shape gained two elements
+
+`smith_normal_form(A)` now returns `[U, S, V, det U, det V]`, not `[U, S, V]`.
+The task list and inlined source above show the three-element shape and the
+pre-change signatures of the elementary operations; both are superseded by
+`docs/superpowers/plans/2026-08-10-snf-transform-determinants.md`. Nothing
+else in this plan changes — `S`, `smith_normal_form_S` and
+`elementary_divisors` are exactly as specified here.
