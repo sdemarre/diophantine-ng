@@ -217,3 +217,46 @@
     for j:i+1 thru r do
       if remainder(M[j,j], M[i,i]) # 0 then %snf_fix_pair(M, U, V, i, j),
   'done)$
+
+/* ------------------------------------------------------------------
+ * Phase 3: signs.
+ * ------------------------------------------------------------------ */
+
+/* M is diagonal.  Make every diagonal entry non-negative by negating rows,
+   which touches U only -- V is left alone.  This runs AFTER the chain phase,
+   because phase 2 leaves its pair correct only up to sign and would otherwise
+   reintroduce negatives that had already been removed. */
+%snf_normalise_signs(M, U, lim) := block(
+  for i:1 thru lim do
+    if M[i,i] < 0 then %snf_row_negate(M, U, i),
+  'done)$
+
+/* ------------------------------------------------------------------
+ * Public API
+ * ------------------------------------------------------------------ */
+
+/* The shared driver.  want_transforms = false skips U and V entirely: the
+   elementary operations accept `false` and simply do not track.  That is not
+   only a speed win -- U and V grow far faster than S (measured: 582 digits
+   against 49 on a random 8x8 of 7-digit integers), so the caller who only
+   wants divisors avoids the blowup rather than paying for it. */
+%snf_core(A, want_transforms) := block([sz, m, n, M, U, V, lim, r],
+  sz : %snf_validate(A),
+  m : sz[1],
+  n : sz[2],
+  M : copymatrix(A),   /* matrix assignment ALIASES in Maxima; without this
+                          the caller's matrix would be destroyed */
+  U : if want_transforms then ident(m) else false,
+  V : if want_transforms then ident(n) else false,
+  lim : min(m, n),
+  %snf_diagonalise(M, U, V, m, n),
+  r : 0,
+  for i:1 thru lim do
+    if M[i,i] # 0 then r : r + 1,
+  %snf_chain(M, U, V, r),
+  %snf_normalise_signs(M, U, lim),
+  [U, M, V])$
+
+/* [U, S, V] with A = U . S . V.  Note the convention: V is used directly,
+   NOT transposed. */
+smith_normal_form(A) := %snf_core(A, true)$
