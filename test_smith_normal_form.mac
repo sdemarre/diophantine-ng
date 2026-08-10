@@ -133,9 +133,93 @@ test_elementary() := block([A, M, U, V],
   check_bool("operations run with no transform to track", matrixp(M))
 )$
 
+/* Is every off-diagonal entry zero? */
+%snf_is_diagonal(M) := block([sz, m, n, ok],
+  sz : matrix_size(M),
+  m : sz[1],
+  n : sz[2],
+  ok : true,
+  for i:1 thru m do
+    for j:1 thru n do
+      if i # j and M[i,j] # 0 then ok : false,
+  ok)$
+
+/* Are the nonzero diagonal entries all before the zero ones? */
+%snf_zeros_last(M) := block([sz, lim, seen_zero, ok],
+  sz : matrix_size(M),
+  lim : min(sz[1], sz[2]),
+  seen_zero : false,
+  ok : true,
+  for i:1 thru lim do
+    if M[i,i] = 0 then seen_zero : true
+    elseif seen_zero then ok : false,
+  ok)$
+
+test_diagonalise() := block([A, M, U, V, sz],
+  print("Task 3: diagonalisation"),
+
+  check("pivot picks the minimum magnitude, not the first nonzero",
+        %snf_pivot(matrix([6,4],[9,-2]), 1, 2, 2), [2,2]),
+  check("pivot searches only the active submatrix",
+        %snf_pivot(matrix([1,0,0],[0,7,3],[0,5,9]), 2, 3, 3), [2,3]),
+  check("pivot returns false on an all-zero submatrix",
+        %snf_pivot(matrix([1,0],[0,0]), 2, 2, 2), false),
+  check("pivot returns false on the zero matrix",
+        %snf_pivot(matrix([0,0],[0,0]), 1, 2, 2), false),
+
+  /* diagonalisation over a range of shapes, checking shape and invariant */
+  for A in [matrix([1,2],[2,4]),
+            matrix([2,4],[1,2]),
+            matrix([0,0],[0,0]),
+            matrix([1,2,3],[4,5,6],[7,8,9]),
+            matrix([1,2],[3,4],[5,6]),
+            matrix([1,2,3],[4,5,6]),
+            matrix([5]),
+            matrix([0]),
+            matrix([0,1],[0,2]),
+            matrix([4,6,0],[0,0,0],[0,0,0]),
+            matrix([2],[4],[6],[8]),
+            matrix([1,2,3,4,5,6,7],[1,0,1,0,1,0,1],[2,4,5,6,1,1,1],
+                   [1,4,2,5,2,0,0],[0,0,1,1,2,2,3])] do (
+    sz : matrix_size(A),
+    M : copymatrix(A),
+    U : ident(sz[1]),
+    V : ident(sz[2]),
+    %snf_diagonalise(M, U, V, sz[1], sz[2]),
+    check_bool(sconcat("diagonalise makes ", string(sz), " diagonal"),
+               %snf_is_diagonal(M)),
+    check_bool(sconcat("diagonalise puts zeros last in ", string(sz)),
+               %snf_zeros_last(M)),
+    check_bool(sconcat("diagonalise preserves U.M.V for ", string(sz)),
+               zeromatrixp(expand(U.M.V - A))),
+    check_bool(sconcat("diagonalise keeps U unimodular for ", string(sz)),
+               member(determinant(U), [1,-1])),
+    check_bool(sconcat("diagonalise keeps V unimodular for ", string(sz)),
+               member(determinant(V), [1,-1]))),
+
+  /* REGRESSION, spec phase 1: picking the pivot once per step instead of on
+     every pass drives this matrix past 2000-digit intermediates and does not
+     terminate.  If this assertion hangs rather than fails, the pivot rule has
+     been changed back. */
+  A : matrix([-343,-105,366,-236,217], [-120,31,-309,-137,361],
+             [-156,355,-45,104,-131],  [59,138,-112,251,-65]),
+  M : copymatrix(A),
+  U : ident(4),
+  V : ident(5),
+  %snf_diagonalise(M, U, V, 4, 5),
+  check_bool("pathological 4x5 terminates and stays diagonal",
+             %snf_is_diagonal(M)),
+  check_bool("pathological 4x5 preserves U.M.V",
+             zeromatrixp(expand(U.M.V - A))),
+  check_bool("pathological 4x5 keeps intermediates small",
+             lmax(map(lambda([e], slength(string(abs(e)))),
+                      flatten(args(M)))) < 40)
+)$
+
 run_all_tests() := block(
   test_validate(),
   test_elementary(),
+  test_diagonalise(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),

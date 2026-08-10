@@ -112,3 +112,66 @@
     nv : second(matrix_size(V)),
     for b:1 thru nv do V[l,b] : V[l,b] - q*V[j,b]),
   'done)$
+
+/* ------------------------------------------------------------------
+ * Phase 1: diagonalise.
+ * ------------------------------------------------------------------ */
+
+/* Position of a minimum-magnitude NONZERO entry of M[t..m, t..n], or false
+   if that submatrix is entirely zero. */
+%snf_pivot(M, t, m, n) := block([best, bi, bj],
+  best : false,
+  bi : 0,
+  bj : 0,
+  for i:t thru m do
+    for j:t thru n do
+      if M[i,j] # 0 and (best = false or abs(M[i,j]) < best) then (
+        best : abs(M[i,j]),
+        bi : i,
+        bj : j),
+  if best = false then false else [bi, bj])$
+
+/* Drive M[t,t] to a nonzero value with the rest of row t and column t zero.
+ *
+ * Each PASS re-selects the minimum-magnitude pivot of the whole active
+ * submatrix, moves it to (t,t), and reduces row t and column t by truncated
+ * division.  A surviving remainder means the next pass's minimum is strictly
+ * smaller than this one's, and |M[t,t]| is a positive integer, so the loop
+ * terminates.
+ *
+ * Re-selecting on every pass is LOAD-BEARING, not an optimisation.  Picking
+ * the pivot once and swapping surviving remainders into place mid-sweep is
+ * equally correct and numerically catastrophic: the multiplier
+ * quotient(M[i,t], M[t,t]) explodes once the pivot has been ground small
+ * while the rest of its row has not, and the inflated rows are then fed back
+ * in as pivots.  Measured on the 4x5 matrix in test_diagonalise: past 2000
+ * decimal digits, no result in ten minutes.  See the spec, phase 1. */
+%snf_clear_cross(M, U, V, t, m, n) := block([dirty, q, pos],
+  dirty : true,
+  while dirty do (
+    dirty : false,
+    pos : %snf_pivot(M, t, m, n),
+    if pos # false then (
+      %snf_row_swap(M, U, t, pos[1]),
+      %snf_col_swap(M, V, t, pos[2]),
+      for i:t+1 thru m do
+        if M[i,t] # 0 then (
+          q : quotient(M[i,t], M[t,t]),
+          %snf_row_addmul(M, U, i, t, -q),
+          if M[i,t] # 0 then dirty : true),
+      for j:t+1 thru n do
+        if M[t,j] # 0 then (
+          q : quotient(M[t,j], M[t,t]),
+          %snf_col_addmul(M, V, j, t, -q),
+          if M[t,j] # 0 then dirty : true))),
+  'done)$
+
+/* Diagonalise M.  Stops as soon as the active submatrix is entirely zero,
+   which is what puts the zero diagonal entries last. */
+%snf_diagonalise(M, U, V, m, n) := block([lim, stop],
+  lim : min(m, n),
+  stop : false,
+  for t:1 thru lim while not stop do
+    if %snf_pivot(M, t, m, n) = false then stop : true
+    else %snf_clear_cross(M, U, V, t, m, n),
+  'done)$
