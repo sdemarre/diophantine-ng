@@ -560,7 +560,23 @@ test_hygiene() := block([A, before, leaked],
   dirty : 'untouched,
   pos : 'untouched,
   best : 'untouched,
+  bi : 'untouched,
+  bj : 'untouched,
+  mu : 'untouched,
+  nv : 'untouched,
+  out : 'untouched,
+  S : 'untouched,
+  stop : 'untouched,
+  sz : 'untouched,
+  tmp : 'untouched,
+  /* All three entry points, not just the first: `S` and `out` are locals of
+     elementary_divisors alone, so a leak there would go unseen if only
+     smith_normal_form ran.  The sentinel list covers every name any block in
+     the module declares local -- that is the whole point of the test, since
+     what it guards against is a future dropped declaration. */
   smith_normal_form(matrix([1,2,3],[4,5,6],[7,8,9])),
+  smith_normal_form_S(matrix([1,2,3],[4,5,6],[7,8,9])),
+  elementary_divisors(matrix([1,2,3],[4,5,6],[7,8,9])),
   leaked : [],
   if i # 'untouched then leaked : cons('i, leaked),
   if j # 'untouched then leaked : cons('j, leaked),
@@ -577,8 +593,18 @@ test_hygiene() := block([A, before, leaked],
   if dirty # 'untouched then leaked : cons('dirty, leaked),
   if pos # 'untouched then leaked : cons('pos, leaked),
   if best # 'untouched then leaked : cons('best, leaked),
+  if bi # 'untouched then leaked : cons('bi, leaked),
+  if bj # 'untouched then leaked : cons('bj, leaked),
+  if mu # 'untouched then leaked : cons('mu, leaked),
+  if nv # 'untouched then leaked : cons('nv, leaked),
+  if out # 'untouched then leaked : cons('out, leaked),
+  if S # 'untouched then leaked : cons('S, leaked),
+  if stop # 'untouched then leaked : cons('stop, leaked),
+  if sz # 'untouched then leaked : cons('sz, leaked),
+  if tmp # 'untouched then leaked : cons('tmp, leaked),
   check("no global is left bound after a call", leaked, []),
-  kill(i, j, t, q, g, m, n, r, M, U, V, lim, dirty, pos, best),
+  kill(i, j, t, q, g, m, n, r, M, U, V, lim, dirty, pos, best,
+       bi, bj, mu, nv, out, S, stop, sz, tmp),
 
   /* the input matrix is never mutated -- matrix assignment aliases in
      Maxima, so this is a real hazard, not a formality */
