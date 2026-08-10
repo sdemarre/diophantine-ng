@@ -414,12 +414,79 @@ test_signs_and_toplevel() := block([A, M, U],
                errcatch(smith_normal_form(matrix([1,zz]))))
 )$
 
+test_fast_paths() := block([corpus, A],
+  print("Task 6: S-only and divisor-only entry points"),
+  corpus : [matrix([1,2],[2,4]),
+            matrix([0,0],[0,0]),
+            matrix([1,2,3],[4,5,6],[7,8,9]),
+            matrix([1,2],[3,4],[5,6]),
+            matrix([1,2,3],[4,5,6]),
+            matrix([5]),
+            matrix([0]),
+            matrix([-2]),
+            matrix([2,0],[0,3]),
+            matrix([6,0,0],[0,10,0],[0,0,15]),
+            matrix([1,2,3,4,5,6,7],[1,0,1,0,1,0,1],[2,4,5,6,1,1,1],
+                   [1,4,2,5,2,0,0],[0,0,1,1,2,2,3]),
+            matrix([9,23,1,0],[3,4,-40,33],[1,0,-28,23],[31,79,1,2])],
+
+  /* the fast path must never diverge from the full one */
+  for A in corpus do
+    check_bool(sconcat("S fast path agrees with the full form for ",
+                       string(matrix_size(A))),
+               smith_normal_form_S(A) = second(smith_normal_form(A))),
+
+  /* divisors are exactly the nonzero diagonal of that S */
+  for A in corpus do block([S, expected, lim],
+    S : smith_normal_form_S(A),
+    lim : min(first(matrix_size(S)), second(matrix_size(S))),
+    expected : [],
+    for i:1 thru lim do
+      if S[i,i] # 0 then expected : endcons(S[i,i], expected),
+    check(sconcat("divisors match the diagonal for ",
+                  string(matrix_size(A))),
+          elementary_divisors(A), expected)),
+
+  check("divisors of diag(6,10,15)",
+        elementary_divisors(matrix([6,0,0],[0,10,0],[0,0,15])), [1,30,30]),
+  check("divisors of a rank-1 matrix",
+        elementary_divisors(matrix([1,2],[2,4])), [1]),
+  check("divisors of the zero matrix",
+        elementary_divisors(matrix([0,0],[0,0])), []),
+  check("divisors of a 1x1 negative",
+        elementary_divisors(matrix([-2])), [2]),
+
+  /* for a NONSINGULAR square matrix the divisors multiply to |det| */
+  for A in [matrix([2,0],[0,3]),
+            matrix([6,0,0],[0,10,0],[0,0,15]),
+            matrix([123456789, 987654321],[1122334455, 5544332211])] do
+    check(sconcat("divisors multiply to |det| for ", string(matrix_size(A))),
+          block([p], p : 1,
+                for d in elementary_divisors(A) do p : p * d,
+                p),
+          abs(determinant(A))),
+
+  /* S(transpose(A)) = transpose(S(A)) -- an independent check that catches
+     row/column asymmetry in the algorithm */
+  for A in corpus do
+    check_bool(sconcat("S commutes with transpose for ",
+                       string(matrix_size(A))),
+               smith_normal_form_S(transpose(A))
+                 = transpose(smith_normal_form_S(A))),
+
+  check_errors("S entry point validates its input",
+               errcatch(smith_normal_form_S(matrix([1,zz])))),
+  check_errors("divisors entry point validates its input",
+               errcatch(elementary_divisors([1,2,3])))
+)$
+
 run_all_tests() := block(
   test_validate(),
   test_elementary(),
   test_diagonalise(),
   test_chain(),
   test_signs_and_toplevel(),
+  test_fast_paths(),
   print(""),
   print("========================================"),
   print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
