@@ -1,0 +1,662 @@
+/* linear_diophantine_conditions.mac
+ *
+ * Given a SOLVED linear Diophantine system
+ *     [x1 = <affine in %z1,%z2,...>, x2 = ..., ...]
+ * report which INTEGER values of the free parameters make every xi satisfy a
+ * set of conditions -- by default, strict positivity.  The free parameters
+ * are DERIVED from eqns (every symbol on a right-hand side that is not a
+ * left-hand side, sorted) -- there is no free-variable argument.
+ *
+ * Two engines split the work: qepcad does real quantifier elimination, in k
+ * subprocess calls for k free parameters (level i projects onto the first i
+ * free variables, existentially quantifying the rest, giving a cylindrical
+ * stack of quantifier-free formulas); Maxima then walks that stack for
+ * integer points using exact rational arithmetic.  Integrality is usually
+ * what decides the answer and qepcad cannot express it -- that split is why
+ * this module exists rather than a single qepcad call.
+ *
+ * Public API:
+ *   linear_diophantine_conditions(eqns)              -- all xi > 0
+ *   linear_diophantine_conditions(eqns, conds)       -- explicit conditions
+ *   linear_diophantine_conditions(eqns, conds, opts) -- ... with options
+ *
+ * The reserved symbol %all stands for every non-free variable, and is valid
+ * only as a condition's left-hand side:
+ *   linear_diophantine_conditions(eqns, [%all < 0])
+ *
+ * Options (opts is a quoted-key assoc list):
+ *   'budget = n   -- max enumeration nodes before giving up; default 10^6.
+ *
+ * Result is a quoted-key assoc list:
+ *   ['status = ..., 'real_status = ..., 'constraints = ..., 'solutions = ...,
+ *    'values = ..., 'searched = ..., 'free_vars = ...]
+ * (an 'error result also carries 'reason and 'detail, and omits
+ * 'real_status -- see below).
+ *
+ * The five statuses:
+ *   'finite    -- search space finite and fully covered; every solution
+ *                 reported.
+ *   'infinite  -- unboundedness proven by the recession-cone test; ONE
+ *                 witness is reported, not every solution.
+ *   'none      -- proven no integer solution.  Paired with
+ *                 'real_status = 'satisfiable, this means the real region is
+ *                 non-empty and integrality alone eliminated it -- qepcad
+ *                 said yes, no integer point exists anyway.  That pairing is
+ *                 this module's reason for existing.
+ *   'exhausted -- the budget ran out, or unboundedness could not be decided
+ *                 (e.g. a disequality condition makes the recession-cone
+ *                 test undecidable, since the ray witness + n*d can cross
+ *                 the excluded hyperplane).  A deliberately honest "I could
+ *                 not tell", never collapsed into 'none.
+ *   'error     -- qepcad missing/failed, or input rejected; carries 'reason
+ *                 and 'detail but no 'real_status.  An error never degrades
+ *                 into 'none.
+ *
+ * Dependencies: loads stringproc and to_poly_solve (the latter for the
+ * %and/%or noun operators used to hold qepcad's formulas symbolically), and
+ * shells out to a qepcad binary that must be on PATH.  This dependency
+ * belongs ONLY to this module -- test_diophantine_solver.mac, the main
+ * suite, needs no external binary and is untouched by it.
+ *
+ * Design: docs/superpowers/specs/2026-08-09-linear-diophantine-conditions-design.md
+ *
+ * HOUSE RULE (items 16/18): symbols used as DATA are quoted on both sides.
+ * Maxima block locals are dynamically scoped, so a bare data symbol means
+ * whatever the caller last bound it to.
+ */
+
+load(stringproc)$
+load(to_poly_solve)$
+
+/* ------------------------------------------------------------------
+ * qepcad availability
+ * ------------------------------------------------------------------ */
+
+%ldc_qepcad_probe : 'unknown$
+
+/* True iff a qepcad binary is on PATH.  Probed once and cached: the whole
+   suite would otherwise pay a subprocess per assertion. */
+%ldc_qepcad_available() := block([rcfile, st, line],
+  if %ldc_qepcad_probe # 'unknown then return(%ldc_qepcad_probe),
+  rcfile : sconcat(maxima_tempdir, "/ldc_probe_", string(random(10^9)), ".rc"),
+  /* every interpolated path is shell-quoted: maxima_tempdir is the user's, and
+     a single space in it would otherwise split the redirection target */
+  system(sconcat("command -v qepcad > /dev/null 2>&1; echo $? > \"", rcfile, "\"")),
+  st : openr(rcfile),
+  line : readline(st),
+  close(st),
+  system(sconcat("rm -f \"", rcfile, "\"")),
+  %ldc_qepcad_probe : is(parse_string(line) = 0),
+  %ldc_qepcad_probe)$
+
+/* ------------------------------------------------------------------
+ * [3] Reading qepcad's answer
+ *
+ * The ONLY parser in the module.  qepcad writes multiplication as
+ * juxtaposition ("11 z1"), uses /\ and \/ for the connectives, /= for
+ * not-equal, and [ ] for grouping -- which is list syntax in Maxima.
+ * ------------------------------------------------------------------ */
+
+/* A token is an OPERAND (number or identifier) iff every character is
+   alphanumeric or underscore.  "and"/"or" pass that test but are operators,
+   so they are excluded BY NAME -- without that exclusion "0" followed by
+   "and" looks like two adjacent operands and the joiner emits "0*and". */
+%ldc_operand_p(tok) := block([i, n, c, ok],
+  if tok = "and" or tok = "or" then return(false),
+  n : slength(tok),
+  if n = 0 then return(false),
+  ok : true,
+  for i : 1 thru n do (
+    c : charat(tok, i),
+    if not (digitcharp(c) or alphacharp(c) or c = "_") then ok : false ),
+  ok)$
+
+/* Re-insert the "*" between adjacent operand tokens; space everywhere else. */
+%ldc_join(toks) := block([acc, i, t],
+  if emptyp(toks) then return(""),
+  acc : first(toks),
+  for i : 2 thru length(toks) do (
+    t : toks[i],
+    if %ldc_operand_p(toks[i-1]) and %ldc_operand_p(t)
+      then acc : sconcat(acc, "*", t)
+      else acc : sconcat(acc, " ", t) ),
+  acc)$
+
+/* Pad a delimiter with spaces so splitting on whitespace isolates it. */
+%ldc_pad(s, d) := ssubst(sconcat(" ", d, " "), d, s)$
+
+%ldc_read(str) := block([s, toks],
+  s : strim(" ", str),
+  if s = "TRUE"  then return(true),
+  if s = "FALSE" then return(false),
+  s : ssubst("(", "[", s),
+  s : ssubst(")", "]", s),
+  s : %ldc_pad(s, "("),
+  s : %ldc_pad(s, ")"),
+  toks : delete("", split(s, " ")),
+  toks : map(lambda([t],
+               if t = "/\\" then "and"
+               elseif t = "\\/" then "or"
+               elseif t = "/=" then "#"
+               else t), toks),
+  subst("%and", "and", subst("%or", "or", parse_string(%ldc_join(toks)))))$
+
+/* ------------------------------------------------------------------
+ * [1a] Deriving the variables, and expanding %all
+ * ------------------------------------------------------------------ */
+
+%ldc_nonfree(eqns) := map(lhs, eqns)$
+
+/* Free variables are sorted, NOT taken in order of appearance: Maxima
+   canonicalises terms before anything can observe them, and listofvars
+   returns a structural order -- measured, listofvars([%z9*3 + %z2, %z1])
+   gives [%z2, %z9, %z1].  Sorting is stable against how the caller wrote
+   the equations.  The order is the qepcad projection order, so it decides
+   the shape of the enumeration tree; it must be deterministic. */
+%ldc_free(eqns) := block([nf, vs],
+  nf : %ldc_nonfree(eqns),
+  vs : listofvars(map(rhs, eqns)),
+  sort(listify(setdifference(setify(vs), setify(nf)))))$
+
+/* %all REL expr  ->  one condition per non-free variable. */
+%ldc_expand(conds, nonfree) := block([out],
+  out : [],
+  for c in conds do
+    if not atom(c) and lhs(c) = '%all
+      then out : append(out, map(lambda([v], apply(op(c), [v, rhs(c)])), nonfree))
+      else out : endcons(c, out),
+  out)$
+
+/* Returns false when the input is well formed, else ['error, reason, detail]. */
+%ldc_check_input(eqns, conds) := block([nf, fv, known, bad],
+  nf : %ldc_nonfree(eqns),
+  /* %all is reserved for a CONDITION's left-hand side.  Anywhere in eqns it
+     would be taken for an ordinary variable name -- as an lhs it becomes a
+     non-free variable that %all then expands to include, which reads as a
+     working call and is not one. */
+  bad : false,
+  for e in eqns do
+    if not freeof('%all, e) then bad : e,
+  if bad # false then return(['error, 'all_misuse, bad]),
+  /* an lhs symbol occurring inside any rhs */
+  bad : false,
+  for e in eqns do
+    for v in listofvars(rhs(e)) do
+      if member(v, nf) then bad : v,
+  if bad # false then return(['error, 'lhs_in_rhs, bad]),
+  fv : %ldc_free(eqns),
+  /* every rhs must be affine in every free variable */
+  bad : false,
+  for e in eqns do
+    for v in fv do
+      if hipow(expand(rhs(e)), v) > 1 then bad : e,
+  if bad # false then return(['error, 'nonlinear, bad]),
+  /* a condition must BE a relation.  This is its own diagnosis: a bare `x1`
+     is a malformed condition, and reporting it as %all misuse names a symbol
+     the caller never wrote. */
+  bad : false,
+  for c in conds do
+    if atom(c) then bad : c,
+  if bad # false then return(['error, 'malformed_condition, bad]),
+  /* %all may appear only as a condition's left-hand side */
+  bad : false,
+  for c in conds do
+    if not freeof('%all, rhs(c)) then bad : c,
+  if bad # false then return(['error, 'all_misuse, bad]),
+  /* conditions may name only non-free variables and %all */
+  known : append(nf, ['%all]),
+  bad : false,
+  for c in %ldc_expand(conds, nf) do
+    for v in listofvars(c) do
+      if not member(v, known) then bad : v,
+  if bad # false then return(['error, 'unknown_symbol, bad]),
+  false)$
+
+/* ------------------------------------------------------------------
+ * [1b] Normalising conditions to integer-coefficient atoms
+ *
+ * Every atom leaves here as  e REL 0  with REL in {>, >=, =, #} and e a
+ * linear expression over the free variables with INTEGER coefficients.
+ * qepcad wants integer coefficients; the walk wants a single canonical
+ * shape so the bound arithmetic has one case per relation, not six.
+ * ------------------------------------------------------------------ */
+
+/* Multiply through by the denominator of the combined rational form.  denom
+   never returns 0, so there is no degenerate case to guard. */
+%ldc_clear_denoms(e) := expand(ratsimp(e * denom(ratsimp(e))))$
+
+/* Any relation -> e REL 0 with REL in {>, >=, =, #}.  Used both on the
+   caller's conditions and, in Task 6, on the relations qepcad hands back
+   inside a level formula -- qepcad writes "< 0" freely and the walk's bound
+   arithmetic handles only the four canonical relations. */
+%ldc_norm_rel(c) := block([e, o],
+  o : op(c),
+  if o = ">" or o = ">=" or o = "=" or o = "#"
+    then e : lhs(c) - rhs(c)
+    else e : rhs(c) - lhs(c),
+  if o = "<"  then o : ">",
+  if o = "<=" then o : ">=",
+  apply(o, [%ldc_clear_denoms(expand(e)), 0]))$
+
+%ldc_atoms(eqns, conds) := block([nf, cs, out],
+  nf  : %ldc_nonfree(eqns),
+  cs  : if emptyp(conds) then [%all > 0] else conds,
+  cs  : %ldc_expand(cs, nf),
+  out : [],
+  for c in cs do
+    out : endcons(
+      %ldc_norm_rel(apply(op(c), [expand(subst(eqns, lhs(c))),
+                                  expand(subst(eqns, rhs(c)))])),
+      out),
+  out)$
+
+/* ------------------------------------------------------------------
+ * [2] Emitting qepcad input, and running it
+ *
+ * NO PARSING on the way out.  The input is already Maxima expressions and
+ * every atom is linear, so coefficients come straight out with ratcoef and
+ * the term list is printed directly.  string()-ing a Maxima expression and
+ * repairing the syntax afterwards would have to cope with juxtaposition and
+ * with "%" being illegal in a qepcad identifier.
+ * ------------------------------------------------------------------ */
+
+/* v -> "v<i>" where i is v's 1-based position in vars.  sublist_indices is
+   used rather than ?position: the latter is a raw Lisp call whose argument
+   conventions are not Maxima list semantics. */
+%ldc_qname(vars, v) := block([ix],
+  ix : sublist_indices(vars, lambda([w], is(w = v))),
+  if emptyp(ix) then error("%ldc_qname: not a free variable", v),
+  sconcat("v", string(first(ix))))$
+
+%ldc_relstr(o) :=
+  if o = ">"  then ">"
+  elseif o = ">=" then ">="
+  elseif o = "="  then "="
+  elseif o = "#"  then "/="
+  else error("%ldc_relstr: unexpected relation", o)$
+
+%ldc_emit_atom(atom, vars) := block([e, s, c, k, first_term],
+  e : lhs(atom),
+  s : "",
+  first_term : true,
+  for v in vars do (
+    c : ratcoef(e, v),
+    if c # 0 then (
+      if first_term then (
+        s : sconcat(s, string(c), " ", %ldc_qname(vars, v)),
+        first_term : false )
+      else if c > 0
+        then s : sconcat(s, " + ", string(c), " ", %ldc_qname(vars, v))
+        else s : sconcat(s, " - ", string(-c), " ", %ldc_qname(vars, v)) ) ),
+  k : subst(map(lambda([v], v = 0), vars), e),
+  if k # 0 then (
+    if first_term then (s : sconcat(s, string(k)), first_term : false)
+    elseif k > 0 then s : sconcat(s, " + ", string(k))
+    else s : sconcat(s, " - ", string(-k)) ),
+  if first_term then s : "0",
+  sconcat(s, " ", %ldc_relstr(op(atom)), " 0"))$
+
+/* The first nfree of vars are free; the rest are existentially quantified.
+   nfree = length(vars) is the full-region call.  qepcad requires free
+   variables FIRST in the variable list, which the sorted order satisfies. */
+%ldc_emit_input(atoms, vars, nfree) := block([vl, body, quant, tail],
+  vl : simplode(map(lambda([v], %ldc_qname(vars, v)), vars), ","),
+  tail : rest(vars, nfree),
+  quant : simplode(
+    map(lambda([v], sconcat("(E ", %ldc_qname(vars, v), ")")), tail), ""),
+  body : simplode(map(lambda([a], %ldc_emit_atom(a, vars)), atoms), " /\\ "),
+  sconcat("[generated by linear_diophantine_conditions]", ascii(10),
+          "(", vl, ")", ascii(10),
+          string(nfree), ascii(10),
+          quant, "[ ", body, " ].", ascii(10),
+          "finish", ascii(10)))$
+
+/* The cylindrical stack: level i is the region projected onto z1..zi.
+   Returns ['ok, [formula_1, ..., formula_k]] or ['fail, reason, detail].
+
+   The two failure modes are distinct and the caller reports them apart: qepcad
+   itself failed, or qepcad answered and the answer would not parse.  Both
+   carry the text that explains them -- for 'qepcad_failed the run's captured
+   output, for 'unreadable_output the raw formula line.  `return` inside the
+   `for` breaks only the loop, so the reason and detail are carried out on
+   locals (the capture-flag idiom) rather than returned from it. */
+%ldc_levels(atoms, vars) := block([out, i, r, f, regmap, reason, detail],
+  out : [], reason : false, detail : false,
+  regmap : map(lambda([v], parse_string(%ldc_qname(vars, v)) = v), vars),
+  for i : 1 thru length(vars) do (
+    r : %ldc_run(%ldc_emit_input(atoms, vars, i)),
+    if first(r) # 'ok then (
+      reason : 'qepcad_failed, detail : second(r), return(0) ),
+    f : errcatch(%ldc_read(second(r))),
+    if emptyp(f) then (
+      reason : 'unreadable_output, detail : second(r), return(0) ),
+    out : endcons(subst(regmap, first(f)), out) ),
+  if reason # false then ['fail, reason, detail]
+  elseif length(out) # length(vars)
+    then ['fail, 'qepcad_failed, "level projection failed"]
+  else ['ok, out])$
+
+/* Escalating cell space.  Measured: qepcad's default is 500000 cells and the
+   largest test system used ~18000, so the default is tried first and the
+   ladder exists only for inputs that outgrow it. */
+%ldc_cell_ladder : [false, 8000000, 64000000]$
+
+/* qepcad's own words for cell exhaustion -- the ONE failure the +N ladder can
+   do anything about.  Measured, from the spec's failure block:
+     Reason for the failure: Too few cells reclaimed. */
+%ldc_exhaustion_marker : "Too few cells reclaimed"$
+
+%ldc_run(input_str) := block(
+  [tag, inpf, outf, rcf, st, line, lines, rc, marker, formula, n, cmd, res, txt],
+  if not %ldc_qepcad_available() then return(['fail, "qepcad not found"]),
+  tag  : sconcat(maxima_tempdir, "/ldc_", string(random(10^9))),
+  inpf : sconcat(tag, ".qep"),
+  outf : sconcat(tag, ".out"),
+  rcf  : sconcat(tag, ".rc"),
+  st : openw(inpf), printf(st, "~a", input_str), close(st),
+  res : ['fail, "not run"],
+  for n in %ldc_cell_ladder do (
+    cmd : if n = false then "qepcad" else sconcat("qepcad +N", string(n)),
+    /* system() returns false, not an exit code -- measured -- so the status
+       is round-tripped through a sentinel file. */
+    system(sconcat(cmd, " < \"", inpf, "\" > \"", outf,
+                   "\" 2>&1; echo $? > \"", rcf, "\"")),
+    st : openr(rcf), rc : parse_string(readline(st)), close(st),
+    lines : [], st : openr(outf),
+    while stringp(line : readline(st)) do lines : cons(line, lines),
+    close(st),
+    lines : reverse(lines),
+    marker : false, formula : false,
+    for l in lines do
+      if marker = true and formula = false and strim(" ", l) # ""
+        then formula : strim(" ", l)
+        elseif ssearch("equivalent quantifier-free", l) # false
+          then marker : true,
+    /* Both signals are required: exit status alone is not known to be
+       reliable across every qepcad failure mode, and the marker alone would
+       accept a truncated run. */
+    if rc = 0 and marker = true and formula # false then (
+      res : ['ok, formula],
+      return(0) )
+    else (
+      txt : simplode(lines, ascii(10)),
+      res : ['fail, txt],
+      /* Escalate ONLY on cell exhaustion.  A malformed input, a missing
+         binary or a syntax error fails identically at every rung, so retrying
+         it just spends two more doomed subprocesses to reach the same
+         verdict. */
+      if ssearch(%ldc_exhaustion_marker, txt) = false then return(0) ) ),
+  system(sconcat("rm -f \"", inpf, "\" \"", outf, "\" \"", rcf, "\"")),
+  res)$
+
+/* ------------------------------------------------------------------
+ * [4] The integer walk
+ *
+ * Atoms arrive as  e REL 0  with REL in {>, >=, =, #}.  For an atom linear
+ * in v alone, a*v + b REL 0 gives:
+ *
+ *   a > 0, strict      v >= floor(-b/a) + 1
+ *   a > 0, non-strict  v >= ceiling(-b/a)
+ *   a < 0, strict      v <= ceiling(-b/a) - 1
+ *   a < 0, non-strict  v <= floor(-b/a)
+ *
+ * The a < 0 rows are where the inequality flips; the floor/ceiling split is
+ * where the exact-integer boundary lives.  ALL EXACT RATIONALS -- a float
+ * here would silently lose the 3264047429229-sized cases.
+ * ------------------------------------------------------------------ */
+
+%ldc_bound(atom, v) := block([e, o, a, b, r],
+  e : lhs(atom),
+  o : op(atom),
+  a : ratcoef(e, v),
+  b : subst(v = 0, e),
+  if a = 0 then (
+    /* v has no linear coefficient.  That is a constant truth check only if v
+       is genuinely absent -- ratcoef can return 0 while v still occurs, so the
+       freeof guard is what distinguishes "no v" from "v, but not linearly". */
+    if not freeof(v, e) then return(['skip]),
+    if o = ">"  then return(if b > 0  then ['true] else ['false]),
+    if o = ">=" then return(if b >= 0 then ['true] else ['false]),
+    if o = "="  then return(if b = 0  then ['true] else ['false]),
+    if o = "#"  then return(if b # 0  then ['true] else ['false]) ),
+  r : -b/a,
+  if o = "=" then
+    return(if integerp(r) then ['fixed, r] else ['false]),
+  if o = "#" then return(['skip]),
+  if a > 0 then (
+    if o = ">"  then ['lo, floor(r) + 1] else ['lo, ceiling(r)] )
+  else (
+    if o = ">"  then ['hi, ceiling(r) - 1] else ['hi, floor(r)] ))$
+
+/* Flatten a level formula into normalised relations.
+
+   A disjunction contributes NO bound at this level -- not a hull, the whole
+   line.  Safe because the original atoms are re-checked at the leaf; the cost
+   is that a bounded region behind a disjunction enumerates as if open-ended.
+   For the conjunctive linear input this module accepts, qepcad returns
+   disjunctions only when the caller used "#".
+
+   A conjunct is not necessarily a relation -- a nested disjunction is one of
+   an %and's arguments too -- and %ldc_norm_rel would compute rhs - lhs on it,
+   producing a garbage "relation" whose %ldc_bound can be a SPURIOUS 'lo that
+   silently prunes valid solutions.  Non-relations are therefore dropped, on
+   the same footing as the %or case above: no bound, and the leaf re-check
+   still enforces the real condition.  op() of a relation is a STRING. */
+%ldc_relation_p(g) :=
+  not atom(g) and member(op(g), [">", ">=", "<", "<=", "=", "#"])$
+
+%ldc_conjuncts(f) :=
+  if f = true then []
+  elseif f = false then 'dead
+  elseif atom(f) then []
+  elseif op(f) = "%and" then map(%ldc_norm_rel, sublist(args(f), %ldc_relation_p))
+  elseif op(f) = "%or" then []
+  else if %ldc_relation_p(f) then [%ldc_norm_rel(f)] else []$
+
+%ldc_walk(levels, atoms, vars, budget) := block(
+  [solutions, searched, truncated, unbounded, early, recurse],
+  solutions : [], searched : 0,
+  truncated : false, unbounded : false, early : false,
+
+  recurse(i, bindings) := block(
+    [v, lf, rels, lo, hi, dead, bd, c, span, start, k],
+    if truncated or early then return(false),
+    if i > length(vars) then (
+      /* Every original atom is now constant.  This is where conditions that
+         bound nothing -- disequalities in particular -- are enforced. */
+      dead : false,
+      for a in atoms do (
+        bd : %ldc_bound(expand(subst(bindings, a)), 'ldc_unused_var),
+        if first(bd) = 'false then dead : true ),
+      if not dead then (
+        solutions : endcons(bindings, solutions),
+        /* An open end somewhere above means this branch cannot be enumerated
+           to completion anyway -- 'infinite reports ONE witness, so stop as
+           soon as one exists rather than burning the whole budget. */
+        if unbounded = true then early : true ),
+      return(true) ),
+    v  : vars[i],
+    /* level i, with the already-fixed variables substituted, is a formula
+       in v alone -- this is what makes a bounded region look bounded here */
+    lf : expand(subst(bindings, levels[i])),
+    rels : %ldc_conjuncts(lf),
+    if rels = 'dead then return(false),
+    lo : false, hi : false, dead : false,
+    for a in rels do (
+      bd : %ldc_bound(a, v),
+      if first(bd) = 'false then dead : true
+      elseif first(bd) = 'lo then
+        lo : if lo = false then second(bd) else max(lo, second(bd))
+      elseif first(bd) = 'hi then
+        hi : if hi = false then second(bd) else min(hi, second(bd))
+      elseif first(bd) = 'fixed then (
+        lo : if lo = false then second(bd) else max(lo, second(bd)),
+        hi : if hi = false then second(bd) else min(hi, second(bd)) ) ),
+    if dead then return(false),
+    if lo = false or hi = false then unbounded : true,
+    /* An open end is enumerated outward from the finite end, or from 0 when
+       both ends are open, until the budget stops it.  Completeness in that
+       situation is established by the recession-cone test, not by the walk. */
+    if lo = false and hi = false then (start : 0, span : budget)
+    elseif lo = false then (start : hi, span : budget)
+    elseif hi = false then (start : lo, span : budget)
+    else (start : lo, span : hi - lo + 1),
+    if span > 0 then
+      for k : 0 thru span - 1 do (
+        if truncated or early then return(false),
+        searched : searched + 1,
+        if searched > budget then (
+          searched : budget, truncated : true, return(false) ),
+        c : if lo # false then start + k
+            elseif hi # false then start - k
+            else (if evenp(k) then start + k/2
+                              else start - (k+1)/2),
+        recurse(i + 1, endcons(v = c, bindings)) ),
+    /* THE INVARIANT, not an off-by-one.  A level with an open end has no last
+       candidate: its span is the budget, so running the loop to completion --
+       or never entering it at all, with a non-positive budget -- still leaves
+       candidates beyond the budget unexamined.  That is an incomplete
+       enumeration whatever the node counter says, and reporting it as complete
+       is what lets 'exhausted collapse into 'none.  The one exception is
+       'early: the walk stopped on a witness deliberately, having found what
+       'infinite needs, so nothing was left unexamined by shortfall. */
+    if (lo = false or hi = false) and early # true then truncated : true,
+    true),
+
+  recurse(1, []),
+  ['solutions = solutions, 'searched = searched,
+   'truncated = truncated, 'unbounded = unbounded, 'early = early])$
+
+/* ------------------------------------------------------------------
+ * [5] Unboundedness, properly
+ *
+ * An unbounded real region does NOT imply infinitely many integer points --
+ * the strip 0 < z1 < 1 is unbounded in z2 and contains no integer point at
+ * all.  Without this test the walk would search such a strip until the
+ * budget ran out and report 'exhausted where a truthful answer exists.
+ *
+ * For each atom a.z + c > 0 a recession direction must satisfy a.d >= 0.
+ * If a non-zero rational d exists, scale it to integers: witness + n*d is
+ * integral and feasible for every n >= 0, so 'infinite is PROVEN.
+ * ------------------------------------------------------------------ */
+
+%ldc_recession(atoms, vars) := block([hom, body, vl, quant, inp, r, f, bad],
+  if not %ldc_qepcad_available() then return('unknown),
+  /* a disequality's recession behaviour is not decided by the cone: the ray
+     witness + n*d can cross the excluded hyperplane.  Refuse rather than
+     guess -- 'unknown costs an 'exhausted downstream, a wrong answer here
+     would cost a false 'infinite. */
+  bad : false,
+  for a in atoms do if op(a) = "#" then bad : true,
+  if bad = true then return('unknown),
+  /* drop the constant term of each atom; an equality keeps a.d = 0, every
+     other relation (here always >/>=) is relaxed to the non-strict a.d >= 0 */
+  hom : map(lambda([a],
+              block([e], e : lhs(a) - subst(map(lambda([v], v = 0), vars), lhs(a)),
+                    if op(a) = "=" then e = 0 else e >= 0)),
+            atoms),
+  vl    : simplode(map(lambda([v], %ldc_qname(vars, v)), vars), ","),
+  quant : simplode(map(lambda([v], sconcat("(E ", %ldc_qname(vars, v), ")")), vars), ""),
+  body  : simplode(map(lambda([a], %ldc_emit_atom(a, vars)), hom), " /\\ "),
+  /* ... and require the direction to be non-zero */
+  body : sconcat(body, " /\\ [ ",
+           simplode(map(lambda([v], sconcat(%ldc_qname(vars, v), " /= 0")), vars),
+                    " \\/ "),
+           " ]"),
+  inp : sconcat("[recession cone]", ascii(10),
+                "(", vl, ")", ascii(10), "0", ascii(10),
+                quant, "[ ", body, " ].", ascii(10), "finish", ascii(10)),
+  r : %ldc_run(inp),
+  if first(r) # 'ok then return('unknown),
+  f : %ldc_read(second(r)),
+  if f = true then true elseif f = false then false else 'unknown)$
+
+/* ------------------------------------------------------------------
+ * Public entry point
+ * ------------------------------------------------------------------ */
+
+%ldc_error(reason, detail) :=
+  ['status = 'error, 'reason = reason, 'detail = detail,
+   'constraints = [], 'solutions = [], 'values = [],
+   'searched = 0, 'free_vars = []]$
+
+/* Substitute a solution back into the equations to get the xi values. */
+%ldc_values(eqns, binding) :=
+  map(lambda([e], lhs(e) = expand(subst(binding, rhs(e)))), eqns)$
+
+linear_diophantine_conditions(eqns, [extra]) := block(
+  [conds, opts, budget, bad, fv, atoms, r, levels, formula, region,
+   w, sols, status, real_status, rec],
+  conds : if length(extra) >= 1 then extra[1] else [],
+  opts  : if length(extra) >= 2 then extra[2] else [],
+  budget : if assoc('budget, opts) # false then assoc('budget, opts) else 10^6,
+
+  bad : %ldc_check_input(eqns, conds),
+  if bad # false then return(%ldc_error(second(bad), third(bad))),
+
+  fv : %ldc_free(eqns),
+  atoms : %ldc_atoms(eqns, conds),
+
+  /* No free variables: qepcad is never invoked.  Every atom is constant. */
+  if emptyp(fv) then (
+    bad : false,
+    for a in atoms do
+      if first(%ldc_bound(a, 'dummy_unused)) = 'false then bad : true,
+    if bad = true then
+      return(['status = 'none, 'real_status = 'unsatisfiable,
+              'constraints = [], 'solutions = [], 'values = [],
+              'searched = 0, 'free_vars = []])
+    else
+      return(['status = 'finite, 'real_status = 'satisfiable,
+              'constraints = [], 'solutions = [[]],
+              'values = [%ldc_values(eqns, [])],
+              'searched = 0, 'free_vars = []]) ),
+
+  if not %ldc_qepcad_available() then
+    return(%ldc_error('qepcad_not_found, "qepcad is not on PATH")),
+
+  /* k calls: level i projects onto fv[1..i].  One all-free call is NOT
+     enough -- see the plan header and the spec's "Why k calls and not one". */
+  r : %ldc_levels(atoms, fv),
+  /* the reason is %ldc_levels' to choose -- 'qepcad_failed and
+     'unreadable_output are different diagnoses and carry different text */
+  if first(r) # 'ok then return(%ldc_error(second(r), third(r))),
+  levels : second(r),
+  formula : last(levels),
+
+  if formula = false then
+    return(['status = 'none, 'real_status = 'unsatisfiable,
+            'constraints = [], 'solutions = [], 'values = [],
+            'searched = 0, 'free_vars = fv]),
+
+  region : if formula = true then []
+           elseif op(formula) = "%and" then args(formula)
+           else [formula],
+  real_status : 'satisfiable,
+
+  /* Walk the LEVEL STACK -- level i supplies z_i's bounds once z1..z(i-1) are
+     fixed.  The original atoms ride along and are re-checked at the leaf, so
+     conditions that bound nothing at any level are still enforced. */
+  w : %ldc_walk(levels, atoms, fv, budget),
+  sols : assoc('solutions, w),
+
+  /* Order matters.  'early means the walk stopped on the first witness of an
+     unbounded branch, so it MUST be resolved before 'truncated -- otherwise a
+     genuinely infinite solution set is reported as "I gave up". */
+  if assoc('early, w) = true then (
+    rec : %ldc_recession(atoms, fv),
+    status : if rec = true then 'infinite else 'exhausted )
+  elseif assoc('truncated, w) = true
+         or (emptyp(sols) and assoc('unbounded, w) = true) then status : 'exhausted
+  elseif emptyp(sols) then status : 'none
+  else status : 'finite,
+
+  /* 'infinite reports one witness; 'finite reports every solution. */
+  if status = 'infinite then sols : [first(sols)],
+
+  ['status = status, 'real_status = real_status,
+   'constraints = region,
+   'solutions = sols,
+   'values = map(lambda([b], %ldc_values(eqns, b)), sols),
+   'searched = assoc('searched, w),
+   'free_vars = fv])$

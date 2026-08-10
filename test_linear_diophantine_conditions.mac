@@ -1,0 +1,477 @@
+/* Test harness for linear_diophantine_conditions.mac */
+display2d : false$
+load("linear_diophantine_conditions.mac")$
+
+tests_passed : 0$
+tests_failed : 0$
+tests_skipped : 0$
+
+check(test_name, actual, expected) := block(
+  if actual = expected then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name),
+    print("    expected: ", expected),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+/* Three-way dispatch through `is`, per item 19: prederror defaults to false,
+   so a bare `if actual then ... else ...` on a non-boolean takes NEITHER
+   branch and the assertion vanishes with no PASS, no FAIL and no counter
+   movement. */
+check_bool(test_name, actual) := block([v],
+  v : is(actual),
+  if v = true then (
+    tests_passed : tests_passed + 1,
+    print("  PASS: ", test_name)
+  ) elseif v = false then (
+    tests_failed : tests_failed + 1,
+    print("  FAIL: ", test_name)
+  ) else (
+    tests_failed : tests_failed + 1,
+    print("  FAIL (non-boolean): ", test_name),
+    print("    actual:   ", actual)
+  ),
+  true
+)$
+
+skip(test_name) := block(
+  tests_skipped : tests_skipped + 1,
+  print("  SKIP: ", test_name, " (qepcad not available)"),
+  true
+)$
+
+test_probe() := block(
+  print("Task 1: qepcad probe"),
+  check_bool("probe returns a boolean",
+             %ldc_qepcad_available() = true or %ldc_qepcad_available() = false),
+  check_bool("probe is memoised after the first call",
+             %ldc_qepcad_probe # 'unknown)
+)$
+
+test_reader() := block(
+  print("Task 2: qepcad output reader"),
+  check("TRUE",  %ldc_read("TRUE"),  true),
+  check("FALSE", %ldc_read("FALSE"), false),
+  check("juxtaposition and conjunction",
+        %ldc_read("11 z1 + 8 > 0 /\\ 3 z1 + 2 < 0"),
+        (11*z1 + 8 > 0) %and (3*z1 + 2 < 0)),
+  check("three conjuncts survive",
+        length(args(%ldc_read(
+          "z1 - 1811845 > 0 /\\ 64 z2 + 1801499 z1 - 3264047429229 > 0 /\\ 31 z2 + 872606 z1 - 1581031891236 < 0"))),
+        3),
+  check("big coefficient is exact",
+        %ldc_read("92 z2 - 2913 > 0"),
+        92*z2 - 2913 > 0),
+  check("brackets, /= and \\/",
+        %ldc_read("[ d1 /= 0 \\/ d2 >= 0 ]"),
+        (d1 # 0) %or (d2 >= 0)),
+  check("nested brackets",
+        %ldc_read("[a > 0 /\\ b < 0] \\/ [c >= 0]"),
+        ((a > 0) %and (b < 0)) %or (c >= 0)),
+  check("leading/trailing whitespace tolerated",
+        %ldc_read("   11 z1 + 8 > 0   "),
+        11*z1 + 8 > 0)
+)$
+
+%ldc_t_sys1 : [x1 = 92*%z2 + 3444*%z1 - 617,
+               x2 = -3*%z2 - 114*%z1 + 25,
+               x4 = -12*%z2 - 450*%z1 + 80,
+               x5 = -3*%z1 - 2,
+               x3 = 11*%z1 + 8]$
+
+test_vars_and_all() := block(
+  print("Task 3: variable derivation and %all expansion"),
+  check("non-free variables in equation order",
+        %ldc_nonfree(%ldc_t_sys1), [x1, x2, x4, x5, x3]),
+  check("free variables sorted",
+        %ldc_free(%ldc_t_sys1), [%z1, %z2]),
+  check("free vars sorted independently of writing order",
+        %ldc_free([a = %z9*3 + %z2, b = %z1]), [%z1, %z2, %z9]),
+  check("%all expands to one condition per non-free variable",
+        %ldc_expand([%all > 0], [x1, x2]), [x1 > 0, x2 > 0]),
+  check("%all works for every relation",
+        %ldc_expand([%all <= 0], [x1, x2]), [x1 <= 0, x2 <= 0]),
+  check("%all composes with specific conditions",
+        %ldc_expand([%all < 0, x1 > 100], [x1, x2]),
+        [x1 < 0, x2 < 0, x1 > 100]),
+  check("conditions without %all pass through",
+        %ldc_expand([x1 > 100], [x1, x2]), [x1 > 100]),
+  check("%all on a right-hand side is an error",
+        first(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'error),
+  check("%all misuse names the reason",
+        second(%ldc_check_input(%ldc_t_sys1, [x1 > %all])), 'all_misuse),
+  /* %all is valid ONLY as a condition's left-hand side -- an equation's
+     left-hand side is misuse too, and conds is not the only place to look */
+  check("%all as an equation's lhs is an error",
+        second(%ldc_check_input([%all = %z1], [%all > 0])), 'all_misuse),
+  check("%all inside an equation's rhs is an error",
+        second(%ldc_check_input([x1 = %z1 + %all], [])), 'all_misuse),
+  /* a bare non-relation is a malformed condition, NOT %all misuse: reporting
+     it as all_misuse names a symbol the caller never wrote */
+  check("a non-relation condition is malformed, not %all misuse",
+        second(%ldc_check_input(%ldc_t_sys1, [x1])), 'malformed_condition),
+  check("unknown symbol in a condition is an error",
+        second(%ldc_check_input(%ldc_t_sys1, [zzz > 0])), 'unknown_symbol),
+  check("lhs symbol inside an rhs is an error",
+        second(%ldc_check_input([x1 = %z1, x2 = x1 + 1], [])), 'lhs_in_rhs),
+  check("nonlinear rhs is an error",
+        second(%ldc_check_input([x1 = %z1^2], [])), 'nonlinear),
+  check("well-formed input passes", %ldc_check_input(%ldc_t_sys1, []), false)
+)$
+
+test_normalise() := block(
+  print("Task 4: normalisation"),
+  check("x > 0 substitutes the rhs",
+        %ldc_atoms([x1 = 11*%z1 + 8], [x1 > 0]), [11*%z1 + 8 > 0]),
+  check("< is flipped to >",
+        %ldc_atoms([x1 = %z1], [x1 < 0]), [-%z1 > 0]),
+  check("<= is flipped to >=",
+        %ldc_atoms([x1 = %z1], [x1 <= 0]), [-%z1 >= 0]),
+  check("a non-zero bound is moved left",
+        %ldc_atoms([x1 = %z1], [x1 > 100]), [%z1 - 100 > 0]),
+  check("denominators are cleared",
+        %ldc_atoms([x1 = %z1/3 + 1/2], [x1 > 0]), [2*%z1 + 3 > 0]),
+  check("equality is preserved",
+        %ldc_atoms([x1 = %z1], [x1 = 5]), [%z1 - 5 = 0]),
+  check("disequality is preserved",
+        %ldc_atoms([x1 = %z1], [x1 # 5]), [%z1 - 5 # 0]),
+  check("default conditions are positivity of all",
+        %ldc_atoms([x1 = %z1, x2 = %z2], []), [%z1 > 0, %z2 > 0]),
+  check("%all reaches normalisation",
+        %ldc_atoms([x1 = %z1, x2 = %z2], [%all < 0]), [-%z1 > 0, -%z2 > 0])
+)$
+
+test_emit() := block([inp],
+  print("Task 5: qepcad emitter"),
+  check("coefficients are emitted, not stringified Maxima",
+        %ldc_emit_atom(3444*%z1 + 92*%z2 - 617 > 0, [%z1, %z2]),
+        "3444 v1 + 92 v2 - 617 > 0"),
+  check("negative coefficients",
+        %ldc_emit_atom(-3*%z1 - 2 > 0, [%z1]), "-3 v1 - 2 > 0"),
+  check("zero coefficient is omitted",
+        %ldc_emit_atom(11*%z1 + 8 > 0, [%z1, %z2]), "11 v1 + 8 > 0"),
+  check(">= survives", %ldc_emit_atom(%z1 >= 0, [%z1]), "1 v1 >= 0"),
+  check("# becomes /=", %ldc_emit_atom(%z1 # 0, [%z1]), "1 v1 /= 0"),
+  inp : %ldc_emit_input([11*%z1 + 8 > 0], [%z1], 1),
+  check_bool("input declares the variable list",
+             ssearch("(v1)", inp) # false),
+  check_bool("input ends with finish",
+             ssearch("finish", inp) # false),
+  check_bool("nfree < length(vars) emits a quantifier",
+             ssearch("(E v2)", %ldc_emit_input([%z1 + %z2 > 0], [%z1, %z2], 1)) # false),
+  check_bool("nfree = length(vars) emits no quantifier",
+             ssearch("(E ", %ldc_emit_input([%z1 + %z2 > 0], [%z1, %z2], 2)) = false)
+)$
+
+test_run() := block([r, sys2],
+  print("Task 5: qepcad runner"),
+  if not %ldc_qepcad_available() then (
+    skip("qepcad runner"), return(true) ),
+  r : %ldc_run(%ldc_emit_input([11*%z1 + 8 > 0, -3*%z1 - 2 > 0], [%z1], 1)),
+  check("runner succeeds", first(r), 'ok),
+  check("region is the expected interval",
+        %ldc_read(second(r)), (11*v1 + 8 > 0) %and (3*v1 + 2 < 0)),
+  /* THE CASE THAT JUSTIFIES k CALLS: the level-1 projection of system 2
+     carries an upper bound on v1 that the full-region formula omits. */
+  sys2 : [-4*%z2 - 112593*%z1 + 204001718688 > 0,
+          64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+          -31*%z2 - 872606*%z1 + 1581031891236 > 0,
+          6*%z1 - 10871070 > 0],
+  r : %ldc_run(%ldc_emit_input(sys2, [%z1, %z2], 1)),
+  check("level 1 bounds v1 on BOTH sides",
+        %ldc_read(second(r)),
+        (v1 - 1811845 > 0) %and (21*v1 - 38048867 < 0)),
+
+  /* A FAILING run must carry qepcad's own words out to the caller: this is
+     the one failure mode nobody can debug without them.  An empty atom list
+     emits an empty formula body, which qepcad rejects. */
+  r : %ldc_levels([], [%z1]),
+  check("a failed projection fails", first(r), 'fail),
+  check("a failed projection names qepcad_failed", second(r), 'qepcad_failed),
+  check_bool("qepcad_failed carries the captured output, not a constant string",
+             stringp(third(r)) and slength(third(r)) > 0
+               and third(r) # "level projection failed"),
+  check_bool("the detail is qepcad's own output",
+             ssearch("Enter", third(r)) # false),
+
+  /* the precondition of the 'unreadable_output path: %ldc_read raises on text
+     it cannot parse, so %ldc_levels' errcatch has something to catch */
+  check("unparseable qepcad text raises rather than returning junk",
+        errcatch(%ldc_read("3 + + > 0")), [])
+)$
+
+test_bounds() := block([z],
+  print("Task 6: bound arithmetic"),
+  /* the boundary that matters: exact integer root, strict vs non-strict */
+  check("2z-4>0  gives z >= 3",  %ldc_bound(2*z - 4 > 0,  z), ['lo, 3]),
+  check("2z-4>=0 gives z >= 2",  %ldc_bound(2*z - 4 >= 0, z), ['lo, 2]),
+  /* non-integer root */
+  check("2z-5>0  gives z >= 3",  %ldc_bound(2*z - 5 > 0,  z), ['lo, 3]),
+  check("2z-5>=0 gives z >= 3",  %ldc_bound(2*z - 5 >= 0, z), ['lo, 3]),
+  /* negative divisor must flip the inequality */
+  check("-2z+4>0  gives z <= 1", %ldc_bound(-2*z + 4 > 0,  z), ['hi, 1]),
+  check("-2z+4>=0 gives z <= 2", %ldc_bound(-2*z + 4 >= 0, z), ['hi, 2]),
+  check("-2z+5>0  gives z <= 2", %ldc_bound(-2*z + 5 > 0,  z), ['hi, 2]),
+  check("-2z+5>=0 gives z <= 2", %ldc_bound(-2*z + 5 >= 0, z), ['hi, 2]),
+  /* equalities */
+  check("2z-4=0 fixes z to 2",   %ldc_bound(2*z - 4 = 0, z), ['fixed, 2]),
+  check("2z-5=0 is unsatisfiable over the integers",
+        %ldc_bound(2*z - 5 = 0, z), ['false]),
+  /* constants */
+  check("true constant",  %ldc_bound(5 > 0, z),  ['true]),
+  check("false constant", %ldc_bound(-5 > 0, z), ['false]),
+  /* big coefficients stay exact */
+  check("big coefficients are exact",
+        %ldc_bound(64*z - 3264047429229 > 0, z), ['lo, 51000741082])
+)$
+
+test_conjuncts() := block(
+  print("Task 6: conjunct extraction"),
+  check("true formula has no constraints", %ldc_conjuncts(true), []),
+  check("false formula is dead", %ldc_conjuncts(false), 'dead),
+  check("single relation is normalised",
+        %ldc_conjuncts(21*%z1 - 38048867 < 0), [38048867 - 21*%z1 > 0]),
+  check("conjunction is split and normalised",
+        %ldc_conjuncts((%z1 - 5 > 0) %and (2*%z1 - 30 < 0)),
+        [%z1 - 5 > 0, 30 - 2*%z1 > 0]),
+  check("disjunction contributes no bound at this level",
+        %ldc_conjuncts((a > 0) %or (b > 0)), []),
+  /* a nested disjunction is an argument of the %and too, and is NOT a
+     relation -- normalising it yields a garbage bound that prunes solutions */
+  check("a non-relational conjunct is dropped, not normalised",
+        %ldc_conjuncts((%z1 - 1 > 0) %and ((%z1 - 3 > 0) %or (3 - %z1 > 0))),
+        [%z1 - 1 > 0]),
+  check("a bare non-relation formula contributes no bound",
+        %ldc_conjuncts(%z1 + 1), [])
+)$
+
+test_walk() := block([r, lv],
+  print("Task 6: integer walk"),
+  /* system 1 reduced to its %z1 constraints: no integer in (-8/11, -2/3).
+     One free variable, so the level stack has a single entry. */
+  lv : [(11*%z1 + 8 > 0) %and (3*%z1 + 2 < 0)],
+  r : %ldc_walk(lv, [11*%z1 + 8 > 0, -3*%z1 - 2 > 0], [%z1], 1000),
+  check("empty interval yields no solutions", assoc('solutions, r), []),
+  check("and is not truncated", assoc('truncated, r), false),
+  check("and is not unbounded", assoc('unbounded, r), false),
+
+  /* THE REGRESSION FOR k-CALL PROJECTION.  Level 1 bounds %z1 on both sides;
+     level 2 is the full region, which does NOT bound %z1 above.  Walking the
+     level stack must give 'finite behaviour -- bounded, not truncated. */
+  lv : [(%z1 - 1811845 > 0) %and (21*%z1 - 38048867 < 0),
+        (%z1 - 1811845 > 0)
+          %and (64*%z2 + 1801499*%z1 - 3264047429229 > 0)
+          %and (31*%z2 + 872606*%z1 - 1581031891236 < 0)],
+  r : %ldc_walk(lv,
+                [64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+                 -(31*%z2 + 872606*%z1 - 1581031891236) > 0,
+                 %z1 - 1811845 > 0],
+                [%z1, %z2], 1000),
+  check("system 2 finds both solutions",
+        sort(assoc('solutions, r)),
+        sort([[%z1 = 1811847, %z2 = 107353], [%z1 = 1811849, %z2 = 51056]])),
+  check("system 2 is not truncated", assoc('truncated, r), false),
+  check("system 2 is not unbounded", assoc('unbounded, r), false),
+  check("system 2 searched 5 z1 candidates + 2 z2 candidates",
+        assoc('searched, r), 7),
+
+  /* budget */
+  r : %ldc_walk([(%z1 > 0) %and (10^9 - %z1 > 0)],
+                [%z1 > 0, 10^9 - %z1 > 0], [%z1], 10),
+  check("budget truncates", assoc('truncated, r), true),
+  check("budget is respected", assoc('searched, r), 10),
+
+  /* unboundedness is noticed, and the walk stops on the first witness rather
+     than burning the budget -- otherwise an infinite solution set would be
+     reported as "I gave up" */
+  r : %ldc_walk([%z1 - 1 > 0], [%z1 - 1 > 0], [%z1], 10^6),
+  check("missing upper bound is flagged", assoc('unbounded, r), true),
+  check("walk stops early on an unbounded branch", assoc('early, r), true),
+  check("early stop does not exhaust the budget", assoc('searched, r), 1),
+  check("early stop is not truncation", assoc('truncated, r), false),
+
+  /* both ends open: the level bounds nothing, and the only witnesses are
+     positive.  A one-directional walk downward from 0 never reaches them. */
+  r : %ldc_walk([true], [%z1 - 3 > 0, 5 - %z1 > 0], [%z1], 100),
+  check("both ends open reaches positive witnesses",
+        assoc('solutions, r), [[%z1 = 4]]),
+
+  /* a disequality bounds nothing but must still be enforced at the leaf */
+  r : %ldc_walk([(%z1 - 1 > 0) %and (4 - %z1 > 0)],
+                [%z1 - 1 > 0, 4 - %z1 > 0, %z1 - 3 # 0], [%z1], 100),
+  check("disequality is enforced at the leaf",
+        assoc('solutions, r), [[%z1 = 2]])
+)$
+
+test_recession() := block([jklm],
+  print("Task 7: recession cone"),
+  if not %ldc_qepcad_available() then (
+    skip("recession cone"), return(true) ),
+  /* bounded region -> trivial cone.  Measured: qepcad returns FALSE. */
+  jklm : [%z1 - 1811845 > 0,
+          64*%z2 + 1801499*%z1 - 3264047429229 > 0,
+          -(31*%z2 + 872606*%z1 - 1581031891236) > 0],
+  check("bounded region has trivial recession cone",
+        %ldc_recession(jklm, [%z1, %z2]), false),
+  /* a half-plane is unbounded */
+  check("half-plane is unbounded",
+        %ldc_recession([%z1 - 1 > 0], [%z1]), true),
+  check("an equality is not relaxed to an inequality",
+        %ldc_recession([%z1 = 0], [%z1]), false),
+  check("a disequality makes the cone undecidable",
+        %ldc_recession([%z1 - 3 # 0], [%z1]), 'unknown)
+)$
+
+test_toplevel() := block([r],
+  print("Task 8: top-level assembly"),
+  /* no free variables at all -- qepcad is never invoked */
+  r : linear_diophantine_conditions([x1 = 5, x2 = 7]),
+  check("constant system, conditions met", assoc('status, r), 'finite),
+  check("one empty solution", assoc('solutions, r), [[]]),
+  r : linear_diophantine_conditions([x1 = 5, x2 = -7]),
+  check("constant system, conditions unmet", assoc('status, r), 'none),
+  /* errors never degrade into 'none */
+  r : linear_diophantine_conditions([x1 = %z1^2]),
+  check("nonlinear is an error", assoc('status, r), 'error),
+  check("nonlinear reason", assoc('reason, r), 'nonlinear),
+  check("error carries no real_status", assoc('real_status, r), false),
+  check("error carries an empty free_vars, not a missing one",
+        assoc('free_vars, r), []),
+  r : linear_diophantine_conditions([x1 = %z1], [zzz > 0]),
+  check("unknown symbol is an error", assoc('status, r), 'error),
+  check("unknown symbol reason", assoc('reason, r), 'unknown_symbol),
+  r : linear_diophantine_conditions([x1 = %z1], [x1]),
+  check("a bare condition is an error", assoc('status, r), 'error),
+  check("a bare condition reason", assoc('reason, r), 'malformed_condition),
+  check("the malformed condition itself is the detail", assoc('detail, r), x1),
+  /* %all in eqns must be rejected before qepcad is ever reached, not answered */
+  r : linear_diophantine_conditions([%all = %z1], [%all > 0]),
+  check("%all in eqns is an error end to end", assoc('status, r), 'error),
+  check("%all in eqns names all_misuse", assoc('reason, r), 'all_misuse)
+)$
+
+%ldc_t_sys2 : [J = -4*%z2 - 112593*%z1 + 204001718688,
+               K = 64*%z2 + 1801499*%z1 - 3264047429229,
+               L = -31*%z2 - 872606*%z1 + 1581031891236,
+               M = 6*%z1 - 10871070]$
+
+test_golden() := block([r, vals],
+  print("Task 9: golden end-to-end cases"),
+  if not %ldc_qepcad_available() then (
+    skip("golden cases"), return(true) ),
+
+  /* --- system 1, all positive: real region non-empty, NO integer point ---
+     x3 > 0 and x5 > 0 confine %z1 to (-8/11, -2/3), width 2/33.
+     Equivalently 3*x3 + 11*x5 = 2, unreachable for positive integers. */
+  r : linear_diophantine_conditions(%ldc_t_sys1),
+  check("sys1 positive: no integer solution", assoc('status, r), 'none),
+  check("sys1 positive: but the REALS are satisfiable",
+        assoc('real_status, r), 'satisfiable),
+
+  /* --- system 1, all negative: the reals are unsatisfiable outright ---
+     x3 < 0 needs %z1 < -8/11 while x5 < 0 needs %z1 > -2/3.
+     Same verdict as above, completely different reason. */
+  r : linear_diophantine_conditions(%ldc_t_sys1, [%all < 0]),
+  check("sys1 negative: no integer solution", assoc('status, r), 'none),
+  check("sys1 negative: and the REALS are unsatisfiable",
+        assoc('real_status, r), 'unsatisfiable),
+
+  /* --- system 2: exactly two integer solutions ---
+     %z1 is confined to (1811845, 38048867/21), five candidates, of which
+     two admit an integer %z2. */
+  r : linear_diophantine_conditions(%ldc_t_sys2),
+  check("sys2: finite", assoc('status, r), 'finite),
+  check("sys2: exactly two solutions", length(assoc('solutions, r)), 2),
+  check("sys2: the solutions",
+        sort(assoc('solutions, r)),
+        sort([[%z1 = 1811847, %z2 = 107353], [%z1 = 1811849, %z2 = 51056]])),
+
+  /* INDEPENDENT VERIFICATION: re-substitute into the ORIGINAL equations and
+     check positivity with plain Maxima arithmetic, so a bug in the walk
+     cannot validate itself. */
+  for b in assoc('solutions, r) do (
+    vals : map(lambda([e], expand(subst(b, rhs(e)))), %ldc_t_sys2),
+    check_bool(sconcat("sys2: every value positive for ", string(b)),
+               every(lambda([v], is(v > 0)), vals)) ),
+  check("sys2: reported values match, variable by variable",
+        sort(assoc('values, r)),
+        sort([[J = 5, K = 16, L = 11, M = 12],
+              [J = 7, K = 6, L = 6, M = 24]]))
+)$
+
+test_edge_cases() := block([r],
+  print("Task 9: edge cases"),
+  if not %ldc_qepcad_available() then (
+    skip("edge cases"), return(true) ),
+  /* unconstrained -> qepcad returns TRUE */
+  r : linear_diophantine_conditions([x1 = %z1], [%z1 - %z1 >= 0]),
+  check_bool("trivially true system is not 'none",
+             assoc('status, r) # 'none),
+  /* the status is deterministic, so pin it: the region is all of R, the walk
+     stops on the origin, and the recession cone is the whole line */
+  check("trivially true system is 'infinite", assoc('status, r), 'infinite),
+  check("trivially true system witnesses the origin",
+        assoc('solutions, r), [[%z1 = 0]]),
+  /* unbounded with solutions -> proven infinite */
+  r : linear_diophantine_conditions([x1 = %z1]),
+  check("half-line is infinite", assoc('status, r), 'infinite),
+  check("infinite reports one witness", length(assoc('solutions, r)), 1),
+  /* budget */
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 10^9 - %z1], [], ['budget = 10]),
+  check("budget yields 'exhausted", assoc('status, r), 'exhausted),
+  check_bool("'exhausted is NOT 'none", assoc('status, r) # 'none),
+
+  /* An open-ended level that exhausts its budget without finding anything is
+     'exhausted -- "I could not tell" -- never 'none.  %z1 = 100, %z2 = 1 is a
+     real solution that a budget of 5 cannot reach.  A 'none here paired with
+     'real_status = 'satisfiable would tell the caller "integrality killed it",
+     the module's headline claim, when the walk merely stopped early. */
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 100*%z2 - %z1],
+                                    [x1 > 0, x2 = 0], ['budget = 5]),
+  check("open-ended budget exhaustion is 'exhausted", assoc('status, r), 'exhausted),
+  check_bool("open-ended budget exhaustion is NOT 'none", assoc('status, r) # 'none),
+  r : linear_diophantine_conditions([x1 = %z1, x2 = 100*%z2 - %z1],
+                                    [x1 > 0, x2 = 0], ['budget = 200]),
+  check("a larger budget reaches the solution",
+        assoc('solutions, r), [[%z1 = 100, %z2 = 1]]),
+  /* measured: the region is a half-line in %z1, so the recession cone is
+     non-trivial and the witness proves 'infinite, not 'finite */
+  check("a larger budget proves the half-line infinite",
+        assoc('status, r), 'infinite),
+  /* a budget that enumerates NOTHING cannot have proven anything empty */
+  r : linear_diophantine_conditions([x1 = %z1], [], ['budget = 0]),
+  check_bool("a zero budget is not 'none", assoc('status, r) # 'none),
+  check("a zero budget is 'exhausted", assoc('status, r), 'exhausted),
+  r : linear_diophantine_conditions([x1 = %z1], [], ['budget = -3]),
+  check("a negative budget is 'exhausted too", assoc('status, r), 'exhausted)
+)$
+
+run_all_tests() := block(
+  test_probe(),
+  test_reader(),
+  test_vars_and_all(),
+  test_normalise(),
+  test_emit(),
+  test_run(),
+  test_bounds(),
+  test_conjuncts(),
+  test_walk(),
+  test_recession(),
+  test_toplevel(),
+  test_golden(),
+  test_edge_cases(),
+  print(""),
+  print("========================================"),
+  print("Results: ", tests_passed, " passed, ", tests_failed, " failed"),
+  print("Skipped: ", tests_skipped),
+  print("========================================"),
+  tests_failed = 0
+)$
+
+run_all_tests();
+quit();

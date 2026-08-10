@@ -322,3 +322,104 @@ maxima --very-quiet -b test_diophantine_solver.mac
 - **Local solubility** is checked over small primes to reject globally insoluble equations cheaply. It is *not* consulted on the one-variable path, whose root enumeration is already exact and complete; `test_solubility` still answers there if asked directly.
 - **Linear** forms use the extended GCD; **finite** forms use divisor enumeration; the **hyperbolic** case uses a from-scratch Pell fundamental-solution solver (Maxima ships `cf()` but no Pell solver).
 - The **closed form** decouples the coupled affine recurrence via Cayley–Hamilton into two scalar second-order recurrences, closed by `solve_rec`.
+
+## linear_diophantine_conditions
+
+A companion tool, in its own file (`linear_diophantine_conditions.mac`),
+answering a different question. Given an already-**solved** linear
+Diophantine system — left-hand sides are the non-free variables, right-hand
+sides affine in one or more free integer parameters `%z1, %z2, ...` — it
+reports which **integer** values of the free parameters make every non-free
+variable satisfy a set of conditions, strict positivity by default.
+
+Two engines split the work: **qepcad** does real quantifier elimination, in
+`k` subprocess calls for `k` free parameters — level `i` projects onto the
+first `i` free parameters and existentially quantifies the rest, yielding a
+cylindrical stack of quantifier-free formulas. Maxima then walks that stack
+for integer points using exact rational arithmetic. Integrality is usually
+what decides the answer, and qepcad cannot express it — that split is the
+tool's reason for existing. A region can be a perfectly good non-empty slice
+of real space and still contain no integer point at all.
+
+### Dependency
+
+This module — and only this module — shells out to a `qepcad` binary that
+must be on `PATH`; it also loads the Maxima-shipped `stringproc` and
+`to_poly_solve` packages (the latter for the `%and`/`%or` noun operators used
+to hold qepcad's formulas symbolically). **`test_diophantine_solver.mac`, the
+main test suite, is untouched by this and depends on no external binary** —
+the qepcad requirement belongs solely to `linear_diophantine_conditions.mac`
+and its own test file.
+
+### Public API
+
+```maxima
+linear_diophantine_conditions(eqns)              /* every non-free var > 0 */
+linear_diophantine_conditions(eqns, conds)       /* explicit conditions */
+linear_diophantine_conditions(eqns, conds, opts) /* ... plus options */
+```
+
+`eqns` is the solved system; `conds` is a list of relations (`>`, `>=`, `<`,
+`<=`, `=`, `#`) over the non-free variables; `opts` is a quoted-key assoc
+list, currently just `['budget = n]` (default `10^6`), the maximum number of
+enumeration nodes the integer walk will examine before giving up. Free
+parameters are **derived** from `eqns` (every symbol in a right-hand side
+that is not a left-hand side, sorted) — there is no free-variable argument.
+
+The reserved symbol `%all` stands in for every non-free variable and is valid
+only as a condition's left-hand side:
+
+```maxima
+linear_diophantine_conditions(eqns, [%all < 0]);  /* every xi negative */
+```
+
+### The five statuses
+
+| `'status` | meaning | `'solutions` |
+|---|---|---|
+| `'finite` | search space finite and fully covered | every solution |
+| `'infinite` | unboundedness proven (recession-cone test) | one witness only |
+| `'none` | proven no integer solution | `[]` |
+| `'exhausted` | budget ran out, or unboundedness could not be decided | partial, not exhaustive |
+| `'error` | qepcad missing/failed, or input rejected | `[]`, plus `'reason` and `'detail` |
+
+**`'none` with `'real_status = 'satisfiable` means the real region is
+non-empty and integrality alone eliminated it** — qepcad said yes, no integer
+point exists anyway. That pairing, distinguishing it from `'none` +
+`'real_status = 'unsatisfiable` (qepcad already said no), is the reason this
+tool exists rather than a call to qepcad alone.
+
+`'exhausted` is a deliberately honest "I could not tell" and is never
+downgraded to `'none`: a disequality (`#`) condition, for instance, makes the
+recession-cone test itself undecidable, since the ray `witness + n*d` can
+cross the excluded hyperplane — the status ladder maps that to `'exhausted`,
+never to a false `'infinite`.
+
+`'error` results carry `'reason` and `'detail` (plus `'free_vars = []` and
+the other placeholders, all empty) but deliberately carry **no**
+`'real_status` — an error means qepcad's verdict was never obtained, and an
+error must never quietly degrade into `'none`.
+
+### Example
+
+```maxima
+load("linear_diophantine_conditions.mac")$
+linear_diophantine_conditions(
+  [J = -4*%z2 - 112593*%z1 + 204001718688,
+   K = 64*%z2 + 1801499*%z1 - 3264047429229,
+   L = -31*%z2 - 872606*%z1 + 1581031891236,
+   M = 6*%z1 - 10871070]);
+/* status = finite, two solutions:
+     %z1 = 1811847, %z2 = 107353  ->  [J,K,L,M] = [5, 16, 11, 12]
+     %z1 = 1811849, %z2 =  51056  ->  [J,K,L,M] = [7,  6,  6, 24]  */
+```
+
+### Tests
+
+```sh
+maxima --very-quiet -b test_linear_diophantine_conditions.mac
+```
+
+This is a separate test file from the main suite's
+`maxima --very-quiet -b test_diophantine_solver.mac`, run separately for the
+reason given above: only this module's suite needs `qepcad` on `PATH`.
